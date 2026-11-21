@@ -243,7 +243,7 @@ interface InternalPendingExitPlan {
   reject: (error: Error) => void
 }
 
-const PROTOCOL_VERSION = 3
+const SUPPORTED_PROTOCOL_VERSIONS = [3, 4]
 const DEFAULT_TRANSPORT_TIMEOUT_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000
 const MAX_STDERR_TAIL = 16 * 1024
@@ -277,6 +277,30 @@ const SESSION_DEFAULTS: CopilotJsonObject = {
   enableFileChangeTracking: true,
   enableConfigDiscovery: true,
   envValueMode: "direct",
+}
+
+/** Protocol 4 groups session configuration; the session RPC names stay the same. */
+function protocol4SessionOptions(options: CopilotJsonObject): CopilotJsonObject {
+  const {
+    streaming, includeSubAgentStreamingEvents, requestPermission, requestUserInput,
+    requestElicitation, requestExitPlanMode, requestAutoModeSwitch, hooks,
+    enableFileChangeTracking, envValueMode, reasoningEffort, ...rest
+  } = options
+  return {
+    ...rest,
+    events: { ...(isRecord(rest.events) ? rest.events : {}), streaming, includeSubAgentStreamingEvents },
+    permissions: { ...(isRecord(rest.permissions) ? rest.permissions : {}), request: requestPermission },
+    interaction: {
+      ...(isRecord(rest.interaction) ? rest.interaction : {}),
+      requestUserInput, requestElicitation, requestExitPlanMode, requestAutoModeSwitch,
+    },
+    hooks: isRecord(hooks) ? hooks : { hasHandlers: hooks },
+    filesystem: { ...(isRecord(rest.filesystem) ? rest.filesystem : {}), trackFileChanges: enableFileChangeTracking },
+    mcp: { ...(isRecord(rest.mcp) ? rest.mcp : {}), envValueMode },
+    ...(reasoningEffort === undefined ? {} : {
+      inference: { ...(isRecord(rest.inference) ? rest.inference : {}), reasoningEffort },
+    }),
+  }
 }
 
 const defaultSpawn: CopilotRuntimeSpawn = (command, args, options) =>
@@ -346,6 +370,7 @@ export class CopilotRuntime {
   private startPromise: Promise<void> | null = null
   private shutdownPromise: Promise<Error[]> | null = null
   private stopped = false
+  private protocolVersion: number | null = null
   private permissionModeRpc: "unknown" | "stable" | "current" = "unknown"
   private quotaSnapshot: { value: CopilotAccountQuota; fetchedAt: number } | null = null
   private quotaRead: Promise<CopilotAccountQuota> | null = null
@@ -1027,13 +1052,15 @@ export class CopilotRuntime {
       if (
         !isRecord(response)
         || response.ok !== true
-        || response.protocolVersion !== PROTOCOL_VERSION
+        || typeof response.protocolVersion !== "number"
+        || !SUPPORTED_PROTOCOL_VERSIONS.includes(response.protocolVersion)
       ) {
         const actual = isRecord(response) ? String(response.protocolVersion) : "unknown"
         throw new CopilotRuntimeError(
-          `Unsupported Copilot CLI protocol ${actual}; expected ${PROTOCOL_VERSION}`,
+          `Unsupported Copilot CLI protocol ${actual}; expected ${SUPPORTED_PROTOCOL_VERSIONS.join(" or ")}`,
         )
       }
+      this.protocolVersion = response.protocolVersion
     } catch (error) {
       const failure = startupFailure ?? errorFrom(error)
       this.discardTransport(connection, child, failure)
@@ -1046,6 +1073,9 @@ export class CopilotRuntime {
 
   private async request<T>(method: string, params: CopilotJsonObject): Promise<T> {
     await this.ensureStarted()
+    if (this.protocolVersion === 4 && (method === "session.create" || method === "session.resume")) {
+      params = protocol4SessionOptions(params)
+    }
     const connection = this.connection
     if (!connection) throw new CopilotRuntimeError("Copilot CLI connection closed")
     const child = this.child
@@ -1401,6 +1431,7 @@ export class CopilotRuntime {
     this.child = null
     this.messageWriter = null
     this.permissionModeRpc = "unknown"
+    this.protocolVersion = null
     try {
       connection.dispose()
     } catch {

@@ -196,8 +196,8 @@ describe("CopilotRuntime", () => {
     await expect(runtime.shutdown()).resolves.toEqual([])
   })
 
-  it("starts lazily, performs one protocol handshake, and lists models", async () => {
-    const harness = createHarness()
+  it.each([3, 4])("starts lazily, performs one protocol %i handshake, and lists models", async (protocol) => {
+    const harness = createHarness(protocol)
     harness.handle("models.list", () => ({
       models: [
         { id: "gpt-5", name: "GPT-5" },
@@ -357,12 +357,13 @@ describe("CopilotRuntime", () => {
     )
   })
 
-  it("rejects an incompatible protocol and terminates the CLI", async () => {
-    const harness = createHarness(4)
+  it.each([2, 5, 3.5, "4", null])("rejects incompatible protocol %s and terminates the CLI", async (protocol) => {
+    const harness = createHarness()
+    harness.handle("connect", () => ({ ok: true, protocolVersion: protocol }))
     harness.handle("models.list", () => ({ models: [] }))
 
     await expect(harness.runtime.listModels()).rejects.toThrow(
-      "Unsupported Copilot CLI protocol 4; expected 3",
+      `Unsupported Copilot CLI protocol ${protocol}; expected 3 or 4`,
     )
     expect(harness.process.killed).toBe(true)
   })
@@ -390,8 +391,8 @@ describe("CopilotRuntime", () => {
     expect(harness.runtime.getActiveSessionIds()).toEqual([])
   })
 
-  it("creates, resumes, sends, aborts, destroys, and deletes sessions", async () => {
-    const harness = createHarness()
+  it.each([3, 4])("creates, resumes, sends, aborts, destroys, and deletes protocol %i sessions", async (protocol) => {
+    const harness = createHarness(protocol)
     harness.handle("session.create", (params) => {
       const value = objectParams(params)
       return { sessionId: value.sessionId, workspacePath: "/workspace" }
@@ -421,6 +422,7 @@ describe("CopilotRuntime", () => {
       sessionId: "created",
       workingDirectory: "/workspace",
       model: "gpt-5",
+      reasoningEffort: "high",
     })
     await harness.runtime.resumeSession("resumed", { continuePendingWork: true })
     await expect(harness.runtime.send("resumed", "hello")).resolves.toBe("message-1")
@@ -466,10 +468,8 @@ describe("CopilotRuntime", () => {
     expect(harness.runtime.getActiveSessionIds()).toEqual([])
 
     const create = harness.calls.find(({ method }) => method === "session.create")
-    expect(create?.params).toMatchObject({
-      sessionId: "created",
-      workingDirectory: "/workspace",
-      model: "gpt-5",
+    const configuration: CopilotJsonObject = protocol === 3 ? {
+      reasoningEffort: "high",
       streaming: false,
       requestPermission: true,
       requestUserInput: true,
@@ -479,8 +479,32 @@ describe("CopilotRuntime", () => {
       hooks: false,
       includeSubAgentStreamingEvents: false,
       enableFileChangeTracking: true,
-      enableConfigDiscovery: true,
       envValueMode: "direct",
+    } : {
+      inference: { reasoningEffort: "high" },
+      events: { streaming: false, includeSubAgentStreamingEvents: false },
+      permissions: { request: true },
+      interaction: {
+        requestUserInput: true, requestElicitation: false,
+        requestExitPlanMode: true, requestAutoModeSwitch: false,
+      },
+      hooks: { hasHandlers: false },
+      filesystem: { trackFileChanges: true },
+      mcp: { envValueMode: "direct" },
+    }
+    expect(create?.params).toEqual({
+      sessionId: "created",
+      workingDirectory: "/workspace",
+      model: "gpt-5",
+      enableConfigDiscovery: true,
+      ...configuration,
+    })
+    const resumeConfiguration = { ...configuration }
+    delete resumeConfiguration.reasoningEffort
+    delete resumeConfiguration.inference
+    expect(harness.calls.find(({ method }) => method === "session.resume")?.params).toEqual({
+      sessionId: "resumed", continuePendingWork: true, enableConfigDiscovery: true,
+      ...resumeConfiguration,
     })
     expect(harness.calls.find(({ method }) => method === "session.send")?.params).toEqual({
       sessionId: "resumed",
@@ -613,8 +637,8 @@ describe("CopilotRuntime", () => {
     })
   })
 
-  it("tracks permission events, hydrates pending requests, and sends decisions", async () => {
-    const harness = createHarness()
+  it.each([3, 4])("tracks protocol %i permission events, hydrates pending requests, and sends decisions", async (protocol) => {
+    const harness = createHarness(protocol)
     harness.handle("session.create", (params) => ({
       sessionId: objectParams(params).sessionId,
     }))
@@ -676,8 +700,8 @@ describe("CopilotRuntime", () => {
     ])
   })
 
-  it("holds user input requests until the matching answer arrives", async () => {
-    const harness = createHarness()
+  it.each([3, 4])("holds protocol %i user input requests until the matching answer arrives", async (protocol) => {
+    const harness = createHarness(protocol)
     harness.handle("session.create", (params) => ({
       sessionId: objectParams(params).sessionId,
     }))
@@ -737,8 +761,8 @@ describe("CopilotRuntime", () => {
     }
   })
 
-  it("holds exit-plan callbacks until the matching response arrives", async () => {
-    const harness = createHarness()
+  it.each([3, 4])("holds protocol %i exit-plan callbacks until the matching response arrives", async (protocol) => {
+    const harness = createHarness(protocol)
     harness.handle("session.create", (params) => ({
       sessionId: objectParams(params).sessionId,
     }))
