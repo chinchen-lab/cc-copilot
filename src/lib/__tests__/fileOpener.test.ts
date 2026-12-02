@@ -13,6 +13,7 @@ import { copyToClipboard } from "@/lib/utils"
 import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
 import {
   __resetFileOpenerForTest,
+  isBuiltInEditorEnabled,
   openFile,
   openProject,
   registerBuiltInFileOpener,
@@ -21,6 +22,7 @@ import {
   setBuiltInEditorEnabled,
   type FileOpenTarget,
 } from "@/lib/fileOpener"
+import { rememberServerMode } from "@/lib/serverMode"
 import { NO_CAPABILITIES } from "../../../shared/contracts/identity"
 
 const mockJsonFetch = vi.mocked(jsonFetch)
@@ -79,6 +81,28 @@ describe("resolveBuiltInEditorTarget", () => {
 
   it("rejects an empty path", () => {
     expect(resolveBuiltInEditorTarget({ kind: "file", path: "" }, "/repo")).toBeNull()
+  })
+
+  it("resolves relative paths against the active project", () => {
+    expect(resolveBuiltInEditorTarget({ kind: "file", path: "src/app.ts", line: 7 }, "/repo")).toEqual({
+      root: "/repo",
+      file: "src/app.ts",
+      mode: "edit",
+      line: 7,
+    })
+    expect(resolveBuiltInEditorTarget({ kind: "file", path: "./docs/../README.md" }, "/repo")).toEqual({
+      root: "/repo",
+      file: "README.md",
+      mode: "edit",
+      line: undefined,
+    })
+    expect(resolveBuiltInEditorTarget({ kind: "file", path: "../shared/utils.ts" }, "/repo/app")).toEqual({
+      root: "/repo/shared",
+      file: "utils.ts",
+      mode: "edit",
+      line: undefined,
+    })
+    expect(resolveBuiltInEditorTarget({ kind: "file", path: "src/app.ts" }, null)).toBeNull()
   })
 })
 
@@ -154,6 +178,43 @@ describe("openFile", () => {
 
     expect(opener).not.toHaveBeenCalled()
     expect(mockJsonFetch).toHaveBeenCalledOnce()
+  })
+
+  it("uses the built-in workspace automatically on a standalone self-hosted server", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+
+    expect(isBuiltInEditorEnabled()).toBe(true)
+    openFile("/repo/src/app.ts", { line: 9 })
+
+    expect(opener).toHaveBeenCalledWith({ kind: "file", path: "/repo/src/app.ts", line: 9 })
+    expect(mockJsonFetch).not.toHaveBeenCalled()
+  })
+
+  it("uses the built-in workspace automatically for a remote browser host", () => {
+    const originalLocation = window.location
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, hostname: "192.168.1.50" },
+      writable: true,
+      configurable: true,
+    })
+    try {
+      const opener = vi.fn(() => true)
+      registerBuiltInFileOpener(opener)
+
+      expect(isBuiltInEditorEnabled()).toBe(true)
+      openFile("/repo/src/app.ts")
+
+      expect(opener).toHaveBeenCalledWith({ kind: "file", path: "/repo/src/app.ts" })
+      expect(mockJsonFetch).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, "location", {
+        value: originalLocation,
+        writable: true,
+        configurable: true,
+      })
+    }
   })
 })
 

@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown"
 import {
   markdownComponents,
   markdownPlugins,
+  markdownUrlTransform,
   preprocessMediaPaths,
 } from "@/components/timeline/markdown-components"
 import { cn } from "@/lib/utils"
@@ -93,7 +94,7 @@ function humanizeKey(key: string): string {
 function MarkdownText({ children }: { children: string }) {
   const text = useMemo(() => preprocessMediaPaths(children), [children])
   return (
-    <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>
+    <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
       {text}
     </ReactMarkdown>
   )

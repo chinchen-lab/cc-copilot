@@ -1,6 +1,9 @@
-import type { Components, Options } from "react-markdown"
+import { createContext, useContext } from "react"
+import { defaultUrlTransform, type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { useSessionContextOptional } from "@/contexts/SessionContext"
 import { openFile } from "@/lib/fileOpener"
+import { resolveHostPath } from "@/lib/paths"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { LocalImage } from "./LocalImage"
 import { LocalVideo } from "./LocalVideo"
@@ -22,11 +25,57 @@ interface LocalFileTarget {
   column?: number
 }
 
-/** Parse an absolute filesystem link, including optional :line:column or #LxCy. */
-export function parseLocalFileHref(href: string | undefined): LocalFileTarget | null {
+/** Optional base directory for resolving relative Markdown file links (e.g. the previewed file's folder). */
+export const MarkdownLinkBaseDirContext = createContext<string | null>(null)
+
+const WINDOWS_DRIVE_RE = /^\/?[a-z]:[\\/]/i
+const URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
+const RELATIVE_FILE_WITH_LINE_RE = /^[^/\\?#:][^/\\?#]*\.[^/\\?#:]+:\d+(?::\d+|-\d+)?(?:#.*)?$/i
+const RESERVED_APP_PREFIXES = /^\/(?:api|hub|shared|d|preview|team|assets)(?:\/|$)/i
+const SESSION_DIR_PREFIX_RE = /^\/(?:-|[^/]+__)/
+
+function extractSameOriginFilePath(raw: string): string | null {
+  if (typeof window === "undefined") return null
+  if (!/^https?:\/\//i.test(raw)) return null
+  try {
+    const parsed = new URL(raw)
+    if (parsed.origin !== window.location.origin || parsed.search) return null
+    const pathname = parsed.pathname
+    if (!pathname || pathname === "/" || RESERVED_APP_PREFIXES.test(pathname) || SESSION_DIR_PREFIX_RE.test(pathname)) {
+      return null
+    }
+    const segments = pathname.split("/").filter(Boolean)
+    if (segments.length < 2) return null
+    return `${pathname}${parsed.hash}`
+  } catch {
+    return null
+  }
+}
+
+function toFileHref(target: LocalFileTarget): string {
+  const normalized = target.path.replace(/\\/g, "/")
+  const leading = normalized.startsWith("/") ? normalized : `/${normalized}`
+  const encoded = leading.split("/").map((segment) => encodeURIComponent(segment)).join("/")
+  const location = target.line
+    ? `#L${target.line}${target.column ? `C${target.column}` : ""}`
+    : ""
+  return `file://${encoded}${location}`
+}
+
+/**
+ * Parse a local filesystem link (absolute POSIX/Windows paths, `file://` URLs,
+ * same-origin host-path URLs, or — when `baseDir` is known — relative paths),
+ * including optional `:line[:column]` / `:line-end` or `#Lx[Cy][-Lz[Cw]]` locations.
+ */
+export function parseLocalFileHref(
+  href: string | undefined,
+  baseDir?: string | null,
+): LocalFileTarget | null {
   if (!href) return null
 
-  let target = href
+  let target = href.trim()
+  if (!target || target.startsWith("#") || target.startsWith("//")) return null
+
   if (target.toLowerCase().startsWith("file://")) {
     try {
       const fileUrl = new URL(target)
@@ -34,28 +83,43 @@ export function parseLocalFileHref(href: string | undefined): LocalFileTarget | 
     } catch {
       return null
     }
+  } else {
+    const sameOriginTarget = extractSameOriginFilePath(target)
+    if (sameOriginTarget) target = sameOriginTarget
   }
 
   const isPosixPath = target.startsWith("/") && !target.startsWith("//")
-  const isWindowsPath = /^\/?[a-z]:[\\/]/i.test(target)
-  if (!isPosixPath && !isWindowsPath) return null
+  const isWindowsPath = WINDOWS_DRIVE_RE.test(target)
+  const hasNonFileScheme = URI_SCHEME_RE.test(target) && !RELATIVE_FILE_WITH_LINE_RE.test(target)
+  const isRelativePath = !isPosixPath
+    && !isWindowsPath
+    && Boolean(baseDir)
+    && !target.includes("?")
+    && !hasNonFileScheme
+
+  if (!isPosixPath && !isWindowsPath && !isRelativePath) return null
 
   let line: number | undefined
   let column: number | undefined
 
-  const fragmentLocation = target.match(/#L(\d+)(?:C(\d+))?$/i)
+  const fragmentLocation = target.match(/#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/i)
   if (fragmentLocation) {
     line = Number(fragmentLocation[1])
     column = fragmentLocation[2] ? Number(fragmentLocation[2]) : undefined
     target = target.slice(0, -fragmentLocation[0].length)
   } else {
-    const suffixLocation = target.match(/:(\d+)(?::(\d+))?$/)
+    const hashIndex = target.indexOf("#")
+    if (hashIndex !== -1) target = target.slice(0, hashIndex)
+
+    const suffixLocation = target.match(/:(\d+)(?::(\d+)|-\d+)?$/)
     if (suffixLocation) {
       line = Number(suffixLocation[1])
       column = suffixLocation[2] ? Number(suffixLocation[2]) : undefined
       target = target.slice(0, -suffixLocation[0].length)
     }
   }
+
+  if (!target) return null
 
   try {
     target = decodeURIComponent(target)
@@ -66,12 +130,28 @@ export function parseLocalFileHref(href: string | undefined): LocalFileTarget | 
   // file:///C:/path is represented as /C:/path by URL.pathname.
   if (/^\/[a-z]:[\\/]/i.test(target)) target = target.slice(1)
 
+  if (isRelativePath && baseDir) {
+    target = resolveHostPath(baseDir, target)
+  }
+
   return { path: target, line, column }
 }
 
 /**
- * Opens filesystem links in the configured code editor and web URLs in the
- * default browser (Electron intercepts window.open for external navigation).
+ * Custom `urlTransform` for `ReactMarkdown` that preserves local file links
+ * (`file://...`, Windows drive paths, and `filename:line` references) that
+ * `defaultUrlTransform` would otherwise strip as unknown protocols, while
+ * keeping its XSS guard for `javascript:` / `data:` URLs.
+ */
+export function markdownUrlTransform(url: string, key?: string): string {
+  if (key === "href" && parseLocalFileHref(url, "/") !== null) return url
+  return defaultUrlTransform(url)
+}
+
+/**
+ * Opens filesystem links in the configured code editor (or built-in file
+ * workspace) and web URLs in the default browser (Electron intercepts
+ * window.open for external navigation).
  */
 function ExternalLink({
   href,
@@ -79,7 +159,10 @@ function ExternalLink({
   ...props
 }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   const canAccessHostFiles = useCapability("hostFiles")
-  const fileTarget = parseLocalFileHref(href)
+  const explicitBaseDir = useContext(MarkdownLinkBaseDirContext)
+  const sessionCtx = useSessionContextOptional()
+  const baseDir = explicitBaseDir ?? sessionCtx?.session?.cwd ?? null
+  const fileTarget = parseLocalFileHref(href, baseDir)
 
   if (fileTarget && !canAccessHostFiles) {
     return <span className="text-muted-foreground" title={href}>{children}</span>
@@ -99,12 +182,17 @@ function ExternalLink({
     }
   }
 
+  const resolvedHref = fileTarget ? toFileHref(fileTarget) : href
+  const title = fileTarget
+    ? `${fileTarget.path}${fileTarget.line ? `:${fileTarget.line}${fileTarget.column ? `:${fileTarget.column}` : ""}` : ""}`
+    : href
+
   return (
     <a
-      href={href}
+      href={resolvedHref}
       onClick={handleClick}
       className="text-primary underline decoration-primary/30 hover:decoration-primary/60 cursor-pointer transition-colors"
-      title={href}
+      title={title}
       {...props}
     >
       {children}

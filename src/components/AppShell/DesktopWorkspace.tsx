@@ -288,7 +288,7 @@ export function DesktopWorkspace({
     session,
     sessionAddress: sessionSource ? { dirName: sessionSource.dirName, fileName: sessionSource.fileName } : null,
     sessionChangeKey: state.sessionChangeKey,
-    projectPath: project.currentCwd ?? null,
+    projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
     hasFileChanges: project.hasFileChanges,
     canAccessHostFiles: can("hostFiles"),
     canUseBrowser: can("browser"),

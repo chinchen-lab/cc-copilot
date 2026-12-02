@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
-import { markdownComponents, markdownPlugins } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 
 function compactHeading(Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
   return function CompactHeading({ children }: { children?: ReactNode }) {
@@ -57,6 +57,7 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
     <ReactMarkdown
       components={compactHeadings ? compactStreamingMarkdownComponents : streamingMarkdownComponents}
       remarkPlugins={markdownPlugins}
+      urlTransform={markdownUrlTransform}
     >
       {text}
     </ReactMarkdown>

@@ -163,7 +163,7 @@ export function useProjectWorkspace({
     currentCwd,
     showPreview,
     showProjectFiles: Boolean(
-      currentCwd && activeWorkspacePanel === BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles,
+      (currentCwd || projectFiles?.root) && activeWorkspacePanel === BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles,
     ),
     projectFilesRoot: projectFiles?.root,
     projectFilesRequest: projectFiles?.request ?? null,

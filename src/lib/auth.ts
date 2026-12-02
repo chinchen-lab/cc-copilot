@@ -4,6 +4,7 @@ import { withBase } from "./device"
 import { announceGate } from "./gateEvents"
 import { announceRefusal } from "./sessionAccessEvents"
 import { knownSignIn, rememberSignIn } from "./serverSignIn"
+import { parseServerMode, rememberServerMode } from "./serverMode"
 import { setHttpBrowserMode } from "./browserCrypto"
 import { MINT_FAILURE_CODES } from "../../shared/contracts/hub"
 import { isCogpitEdition, type CogpitEdition, type SignInMode } from "../../shared/contracts/identity"
@@ -60,8 +61,9 @@ function probeServerHello(): Promise<ServerHello> {
   })
     .then(async (res) => {
       if (!res.ok) throw new Error(`Hello handshake failed (${res.status})`)
-      const data = await res.json() as { edition?: unknown; signIn?: unknown; setupRequired?: unknown; httpOnly?: unknown }
+      const data = await res.json() as { edition?: unknown; signIn?: unknown; setupRequired?: unknown; httpOnly?: unknown; mode?: unknown }
       setHttpBrowserMode(data.httpOnly === true)
+      rememberServerMode(parseServerMode(data.mode))
       const signIn: SignInMode = data.signIn === "account" ? "account" : "password"
       rememberSignIn(signIn)
       return {
@@ -72,6 +74,7 @@ function probeServerHello(): Promise<ServerHello> {
     })
     .catch(() => {
       setHttpBrowserMode(false)
+      rememberServerMode(null)
       helloPromise = null
       return PERSONAL_HELLO
     })
@@ -106,6 +109,7 @@ export function getServerSignIn(): Promise<SignInMode> {
 
 export function __resetServerHelloForTest(): void {
   setHttpBrowserMode(false)
+  rememberServerMode(null)
   helloPromise = null
   rememberSignIn(null)
 }

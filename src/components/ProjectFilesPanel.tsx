@@ -40,7 +40,8 @@ import { LineCounts } from "@/components/shared/ChangeCounts"
 import { HighlightedEditor } from "@/components/shared/HighlightedEditor"
 import { EditDiffView } from "@/components/timeline/EditDiffView"
 import { LocalImage } from "@/components/timeline/LocalImage"
-import { markdownComponents, markdownPlugins } from "@/components/timeline/markdown-components"
+import { MarkdownLinkBaseDirContext, markdownComponents, markdownPlugins, markdownUrlTransform } from "@/components/timeline/markdown-components"
+import { parentDirectory, resolveHostPath } from "@/lib/paths"
 import { ProjectFileTree, type FileStatusMark } from "@/components/ProjectFileTree"
 import { Spinner } from "@/components/ui/Spinner"
 import { Switch } from "@/components/ui/switch"
@@ -279,7 +280,10 @@ export function ProjectFilesPanel({
     }
   }, [cwd, query, reloadToken, showTree, includeIgnored])
 
+  const appliedRequestRef = useRef(0)
+
   useEffect(() => {
+    appliedRequestRef.current = 0
     setSelectedPath(null)
     setContent("")
     setSavedContent("")
@@ -416,7 +420,6 @@ export function ProjectFilesPanel({
   // An open request routed here from elsewhere in the app (a file-change card,
   // a markdown link, the git diff button). The token guards against re-applying
   // the same request when unrelated state changes.
-  const appliedRequestRef = useRef(0)
   useEffect(() => {
     if (!openRequest || openRequest.token === appliedRequestRef.current) return
     appliedRequestRef.current = openRequest.token
@@ -547,6 +550,10 @@ export function ProjectFilesPanel({
     const file = changedFiles.get(path)
     return file ? { code: gitStatusCode(file), ...gitStatusStyle(file) } : null
   }, [changedFiles])
+  const previewBaseDir = useMemo(
+    () => (selectedPath ? parentDirectory(resolveHostPath(cwd, selectedPath)) : cwd),
+    [cwd, selectedPath],
+  )
   const previewComponents = useMemo(() => ({
     ...markdownComponents,
     img: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
@@ -895,7 +902,11 @@ export function ProjectFilesPanel({
                       <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center"><Spinner /></div>}>
                         <StyledMarkdownPreview content={content} cwd={cwd} filePath={selectedPath} />
                       </Suspense>
-                    ) : <ReactMarkdown components={previewComponents} remarkPlugins={markdownPlugins}>{content}</ReactMarkdown>}
+                    ) : (
+                      <MarkdownLinkBaseDirContext.Provider value={previewBaseDir}>
+                        <ReactMarkdown components={previewComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{content}</ReactMarkdown>
+                      </MarkdownLinkBaseDirContext.Provider>
+                    )}
                   </div>
                 ) : (
                   <HighlightedEditor

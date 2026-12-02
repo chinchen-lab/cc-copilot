@@ -59,7 +59,7 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
     session,
     sessionAddress: sessionSource ? { dirName: sessionSource.dirName, fileName: sessionSource.fileName } : null,
     sessionChangeKey: state.sessionChangeKey,
-    projectPath: project.currentCwd ?? null,
+    projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
     hasFileChanges: project.hasFileChanges,
     canAccessHostFiles,
     canUseBrowser,

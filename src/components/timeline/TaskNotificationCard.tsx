@@ -2,7 +2,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { useState, type ReactNode } from "react"
 import { Bell, ChevronDown, ChevronRight } from "lucide-react"
 import ReactMarkdown from "react-markdown"
-import { markdownComponents, markdownPlugins } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 import { parseTaskNotifications, type TaskNotification } from "@/lib/userMessageContent"
 import { cn } from "@/lib/utils"
 import { CompletedIcon, FailedIcon, RunningIcon } from "@/components/ui/StatusIcons"
@@ -73,7 +73,7 @@ export function TaskNotificationCard({ notification, action }: { notification: T
               <CollapsibleContent>
                 <div className="mt-2 border-t border-border/30 pt-2 text-sm text-foreground/90">
                   {notification.result && (
-                    <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>
+                    <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
                       {notification.result}
                     </ReactMarkdown>
                   )}

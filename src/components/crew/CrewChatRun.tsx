@@ -4,7 +4,7 @@ import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { ArrowRight, Bot, ChevronDown, ChevronUp, CircleDot, GitCommitHorizontal, GitPullRequest, UserRound } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
-import { markdownComponents } from "@/components/timeline/markdown-components"
+import { markdownComponents, markdownUrlTransform } from "@/components/timeline/markdown-components"
 import { MarkdownCodeBlock } from "@/components/timeline/MarkdownCodeBlock"
 import type { AgentKind } from "@/lib/agents"
 import { agentIcon } from "@/lib/agents/presentation"
@@ -106,7 +106,7 @@ export const CrewChatBody = memo(function CrewChatBody({ text: source, mentions,
   return (
     <Clamp>
       <div className="text-[0.8125rem] leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
-        <ReactMarkdown remarkPlugins={plugins} components={components}>{text}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={markdownUrlTransform}>{text}</ReactMarkdown>
       </div>
     </Clamp>
   )

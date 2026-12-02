@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown"
 import type { ToolCall } from "../../../shared/session/types"
 import type { SkillMeta } from "@/hooks/useSkillMetadata"
 import { ToolCallCard } from "./ToolCallCard"
-import { markdownComponents, markdownPlugins } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -90,7 +90,7 @@ export const PlanModeBlock = memo(function PlanModeBlock({
       <CollapsibleContent>
         <div className="px-3 pb-2">
           <div className="prose prose-sm dark:prose-invert max-w-none border-t pt-2">
-            <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>
+            <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents} urlTransform={markdownUrlTransform}>
               {plan}
             </ReactMarkdown>
           </div>

@@ -20,6 +20,7 @@ import {
   openProject,
   setBuiltInEditorEnabled,
 } from "@/lib/fileOpener"
+import { rememberServerMode } from "@/lib/serverMode"
 
 const mockAuthFetch = vi.mocked(authFetch)
 const mockJsonFetch = vi.mocked(jsonFetch)
@@ -268,6 +269,26 @@ describe("useProjectWorkspace", () => {
         "/api/open-in-editor",
         expect.objectContaining({ path: "/repo/src/app.ts", mode: "file" }),
       )
+    })
+
+    it("opens a file in the right-side workspace on standalone servers without useBuiltInEditor", () => {
+      const { result } = renderHook(() => useTestWorkspace({
+        ...baseOptions,
+        sessionCwd: null,
+      }))
+      rememberServerMode("standalone")
+
+      act(() => openFile("/repo/src/app.ts", { line: 8 }))
+
+      expect(result.current.showProjectFiles).toBe(true)
+      expect(result.current.projectFilesRoot).toBe("/repo/src")
+      expect(result.current.projectFilesRequest).toEqual({
+        file: "app.ts",
+        mode: "edit",
+        line: 8,
+        token: 1,
+      })
+      expect(mockJsonFetch).not.toHaveBeenCalled()
     })
   })
 })

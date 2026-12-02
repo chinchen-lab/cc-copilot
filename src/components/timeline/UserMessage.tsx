@@ -2,7 +2,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { useState, useMemo, useCallback, memo, type ReactNode } from "react"
 import { ChevronDown, ChevronRight, Eye, EyeOff, Hand, Maximize2, Terminal, Pencil, Users } from "lucide-react"
 import ReactMarkdown from "react-markdown"
-import { markdownComponents, markdownPlugins } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 import type { UserContent } from "../../../shared/session/types"
 import { getUserMessageText, getUserMessageImages } from "../../../shared/session/parser"
 import { parseAgentEnvelope } from "../../../shared/session/agentEnvelope"
@@ -46,7 +46,7 @@ function ExpandedCommandContent({ loading, content }: { loading: boolean; conten
       </span>
     )
   } else if (content) {
-    inner = <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{content}</ReactMarkdown>
+    inner = <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{content}</ReactMarkdown>
   } else {
     inner = <span className="text-muted-foreground/60 font-mono">{t("Could not load command content")}</span>
   }
@@ -308,7 +308,7 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
 
         {visibleText && (
           <div className="max-w-none overflow-hidden break-words text-sm leading-relaxed">
-            <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{visibleText}</ReactMarkdown>
+            <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{visibleText}</ReactMarkdown>
           </div>
         )}
         {displayText.length > 500 && (

@@ -16,6 +16,7 @@ import { onGate } from "@/lib/gateEvents"
 import { GATE_HEADER } from "../../../shared/contracts/identity"
 import { SESSION_ACCESS_CHANGED_EVENT, SESSION_ACCESS_LOST_EVENT } from "@/lib/sessionAccessEvents"
 import { isHttpBrowserMode } from "@/lib/browserCrypto"
+import { isStandaloneServer } from "@/lib/serverMode"
 
 function setHostname(hostname: string) {
   Object.defineProperty(window, "location", {
@@ -153,6 +154,18 @@ describe("auth", () => {
         new Response(JSON.stringify({ app: "cogpit" }), { status: 200 }),
       )
       await expect(getServerSignIn()).resolves.toBe("password")
+    })
+
+    it("records standalone server mode from /api/hello and clears it on reset", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ app: "cogpit", mode: "standalone" }), { status: 200 }),
+      )
+
+      await getServerHello()
+      expect(isStandaloneServer()).toBe(true)
+
+      __resetServerHelloForTest()
+      expect(isStandaloneServer()).toBe(false)
     })
   })
 

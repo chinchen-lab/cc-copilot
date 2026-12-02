@@ -9,7 +9,8 @@
 import { jsonFetch } from "@/lib/auth"
 import { can } from "@/lib/capabilities"
 import { isRemoteDeviceActive } from "@/lib/device"
-import { parentDirectory, relativePathWithin } from "@/lib/paths"
+import { isAbsoluteHostPath, parentDirectory, relativePathWithin, resolveHostPath } from "@/lib/paths"
+import { isRemoteBrowserHost, isStandaloneServer, rememberServerMode } from "@/lib/serverMode"
 import { copyToClipboard } from "@/lib/utils"
 
 /** "diff" shows the file against its committed version instead of its contents. */
@@ -47,7 +48,7 @@ export function setBuiltInEditorEnabled(enabled: boolean): void {
 }
 
 export function isBuiltInEditorEnabled(): boolean {
-  return builtInEditorEnabled
+  return builtInEditorEnabled || isStandaloneServer() || isRemoteBrowserHost()
 }
 
 // ── Built-in workspace registration ─────────────────────────────────────
@@ -95,17 +96,21 @@ export function resolveBuiltInEditorTarget(
   projectCwd?: string | null,
 ): BuiltInEditorTarget | null {
   if (!target.path) return null
-  if (target.kind === "project") return { root: target.path, file: null, mode: "edit" }
+  const resolvedPath = isAbsoluteHostPath(target.path)
+    ? target.path
+    : projectCwd ? resolveHostPath(projectCwd, target.path) : null
+  if (!resolvedPath) return null
+  if (target.kind === "project") return { root: resolvedPath, file: null, mode: "edit" }
 
   if (projectCwd) {
-    const projectRelative = relativePathWithin(projectCwd, target.path)
+    const projectRelative = relativePathWithin(projectCwd, resolvedPath)
     if (projectRelative) {
       return { root: projectCwd, file: projectRelative, mode: viewFor(target), line: target.line }
     }
   }
 
-  const root = parentDirectory(target.path)
-  const file = relativePathWithin(root, target.path)
+  const root = parentDirectory(resolvedPath)
+  const file = relativePathWithin(root, resolvedPath)
   if (!file) return null
   return { root, file, mode: viewFor(target), line: target.line }
 }
@@ -117,7 +122,7 @@ function viewFor(target: { mode?: FileOpenMode }): "edit" | "diff" {
 // ── Routing ─────────────────────────────────────────────────────────────
 
 function handledInternally(target: FileOpenTarget): boolean {
-  return builtInEditorEnabled && builtInOpener !== null && builtInOpener(target)
+  return isBuiltInEditorEnabled() && builtInOpener !== null && builtInOpener(target)
 }
 
 /** Fire-and-forget host action; the host surfaces its own failures. */
@@ -167,4 +172,5 @@ function postProjectAction(endpoint: string, project: ProjectRef): void {
 export function __resetFileOpenerForTest(): void {
   builtInEditorEnabled = false
   builtInOpener = null
+  rememberServerMode(null)
 }

@@ -2,8 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import ReactMarkdown from "react-markdown"
 import { authUrl, jsonFetch } from "@/lib/auth"
-import { markdownComponents, parseLocalFileHref, preprocessMediaPaths } from "../markdown-components"
+import {
+  MarkdownLinkBaseDirContext,
+  markdownComponents,
+  markdownUrlTransform,
+  parseLocalFileHref,
+  preprocessMediaPaths,
+} from "../markdown-components"
 import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
+import { __resetFileOpenerForTest, registerBuiltInFileOpener } from "@/lib/fileOpener"
+import { rememberServerMode } from "@/lib/serverMode"
 import { NO_CAPABILITIES } from "../../../../shared/contracts/identity"
 
 vi.mock("@/lib/auth", () => ({
@@ -14,14 +22,17 @@ vi.mock("@/lib/auth", () => ({
 
 const mockedAuthUrl = vi.mocked(authUrl)
 
-afterEach(() => __resetCapabilitiesForTest())
+afterEach(() => {
+  __resetCapabilitiesForTest()
+  __resetFileOpenerForTest()
+})
 
 describe("markdown file links", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it("parses encoded absolute paths and editor locations", () => {
+  it("parses encoded absolute paths, file:// URLs, line ranges, and relative paths", () => {
     expect(parseLocalFileHref("/Users/me/My%20Project/src/app.ts:42:7")).toEqual({
       path: "/Users/me/My Project/src/app.ts",
       line: 42,
@@ -32,10 +43,154 @@ describe("markdown file links", () => {
       line: 12,
       column: 3,
     })
+    expect(parseLocalFileHref("file:///Users/me/project/src/app.ts#L12-L20")).toEqual({
+      path: "/Users/me/project/src/app.ts",
+      line: 12,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("file:///C:/repo/src/app.ts#L12C3-L20C5")).toEqual({
+      path: "C:/repo/src/app.ts",
+      line: 12,
+      column: 3,
+    })
+    expect(parseLocalFileHref("/Users/me/project/src/app.ts:10-20")).toEqual({
+      path: "/Users/me/project/src/app.ts",
+      line: 10,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("/Users/me/project/docs/guide.md#install")).toEqual({
+      path: "/Users/me/project/docs/guide.md",
+      line: undefined,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("src/app.ts:42", "/Users/me/project")).toEqual({
+      path: "/Users/me/project/src/app.ts",
+      line: 42,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("README.md:10", "/Users/me/project")).toEqual({
+      path: "/Users/me/project/README.md",
+      line: 10,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("./usage.md#overview", "/Users/me/project/docs")).toEqual({
+      path: "/Users/me/project/docs/usage.md",
+      line: undefined,
+      column: undefined,
+    })
   })
 
-  it("does not treat web URLs as local files", () => {
-    expect(parseLocalFileHref("https://example.com/src/app.ts:42")).toBeNull()
+  it("does not treat web URLs, anchors, or unsafe schemes as local files", () => {
+    expect(parseLocalFileHref("https://example.com/src/app.ts:42", "/repo")).toBeNull()
+    expect(parseLocalFileHref("mailto:dev@example.com", "/repo")).toBeNull()
+    expect(parseLocalFileHref("javascript:alert(1)", "/repo")).toBeNull()
+    expect(parseLocalFileHref("data:text/html,hi", "/repo")).toBeNull()
+    expect(parseLocalFileHref("foo.bar:alert(1)", "/repo")).toBeNull()
+    expect(parseLocalFileHref("#section", "/repo")).toBeNull()
+    expect(parseLocalFileHref("//example.com/app.ts", "/repo")).toBeNull()
+  })
+
+  it("preserves file:// and Windows/colon file links in markdownUrlTransform while stripping unsafe schemes", () => {
+    expect(markdownUrlTransform("file:///Users/me/project/src/app.ts#L12-L20", "href")).toBe(
+      "file:///Users/me/project/src/app.ts#L12-L20",
+    )
+    expect(markdownUrlTransform("C:/repo/src/app.ts:42", "href")).toBe("C:/repo/src/app.ts:42")
+    expect(markdownUrlTransform("README.md:10", "href")).toBe("README.md:10")
+    expect(markdownUrlTransform("javascript:alert(1)", "href")).toBe("")
+    expect(markdownUrlTransform("data:text/html,hi", "href")).toBe("")
+    expect(markdownUrlTransform("foo.bar:alert(1)", "href")).toBe("")
+    expect(markdownUrlTransform("https://example.com/docs", "href")).toBe("https://example.com/docs")
+  })
+
+  it("opens file:// links directly in the right-side file workspace on self-hosted standalone", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+
+    render(
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+        {"[Open app.ts](file:///Users/me/project/src/app.ts#L12-L20)"}
+      </ReactMarkdown>,
+    )
+
+    fireEvent.click(screen.getByRole("link", { name: "Open app.ts" }))
+
+    expect(opener).toHaveBeenCalledWith({
+      kind: "file",
+      path: "/Users/me/project/src/app.ts",
+      line: 12,
+      column: undefined,
+    })
+    expect(jsonFetch).not.toHaveBeenCalled()
+  })
+
+  it("resolves relative markdown links against MarkdownLinkBaseDirContext", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+
+    render(
+      <MarkdownLinkBaseDirContext.Provider value="/Users/me/project/docs">
+        <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+          {"[Usage](usage.md#overview) and [App](../src/app.ts:42)"}
+        </ReactMarkdown>
+      </MarkdownLinkBaseDirContext.Provider>,
+    )
+
+    fireEvent.click(screen.getByRole("link", { name: "Usage" }))
+    expect(opener).toHaveBeenLastCalledWith({
+      kind: "file",
+      path: "/Users/me/project/docs/usage.md",
+      line: undefined,
+      column: undefined,
+    })
+
+    fireEvent.click(screen.getByRole("link", { name: "App" }))
+    expect(opener).toHaveBeenLastCalledWith({
+      kind: "file",
+      path: "/Users/me/project/src/app.ts",
+      line: 42,
+      column: undefined,
+    })
+  })
+
+  it("renders local file links with file:// href instead of origin-prefixed paths and handles same-origin file URLs", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+
+    const origin = window.location.origin
+    const sameOriginFileUrl = `${origin}/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts#L18`
+
+    expect(parseLocalFileHref(sameOriginFileUrl)).toEqual({
+      path: "/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts",
+      line: 18,
+      column: undefined,
+    })
+    expect(parseLocalFileHref(`${origin}/api/config`)).toBeNull()
+    expect(parseLocalFileHref(`${origin}/shared/sess-1`)).toBeNull()
+    expect(parseLocalFileHref(`${origin}/-Users-foo/sess-1`)).toBeNull()
+    expect(parseLocalFileHref("https://other-host.example/Users/me/file.ts")).toBeNull()
+
+    render(
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+        {`[MetroAudio](/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts) and [FullUrl](${sameOriginFileUrl})`}
+      </ReactMarkdown>,
+    )
+
+    const rootRelativeLink = screen.getByRole("link", { name: "MetroAudio" })
+    expect(rootRelativeLink.getAttribute("href")).toBe(
+      "file:///Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts",
+    )
+
+    fireEvent.click(screen.getByRole("link", { name: "FullUrl" }))
+    expect(opener).toHaveBeenCalledWith({
+      kind: "file",
+      path: "/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts",
+      line: 18,
+      column: undefined,
+    })
+    expect(jsonFetch).not.toHaveBeenCalled()
   })
 
   it("opens an absolute markdown file link in the configured editor", () => {

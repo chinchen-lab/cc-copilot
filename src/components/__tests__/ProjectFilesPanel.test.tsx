@@ -608,5 +608,20 @@ describe("ProjectFilesPanel", () => {
       await user.click(screen.getByRole("button", { name: "Discard changes" }))
       expect(await screen.findByLabelText("Preview of README.md")).toBeInTheDocument()
     })
+
+    it("applies a routed open request reliably under React StrictMode", async () => {
+      const { StrictMode } = await import("react")
+      render(
+        <StrictMode>
+          <ProjectFilesPanel
+            cwd="/workspace/cogpit"
+            onClose={vi.fn()}
+            openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }}
+          />
+        </StrictMode>,
+      )
+
+      expect(await screen.findByRole("textbox", { name: "Editing src/App.tsx" })).toBeInTheDocument()
+    })
   })
 })

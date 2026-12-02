@@ -3,7 +3,7 @@ import { memo, useMemo } from "react"
 import { Check, Copy } from "lucide-react"
 import ReactMarkdown from "react-markdown"
 import { Button } from "@/components/ui/button"
-import { markdownComponents, markdownPlugins, preprocessMediaPaths } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform, preprocessMediaPaths } from "./markdown-components"
 import { CogpitBlockScope } from "./cogpit-blocks/kinds"
 import { shortenModel } from "@/lib/format"
 import { useCopyWithFeedback } from "@/hooks/useCopyWithFeedback"
@@ -68,7 +68,7 @@ export const AssistantText = memo(function AssistantText({
       </div>}
       <div className={cn("overflow-hidden break-words text-sm", compact && "leading-relaxed")}>
         <CogpitBlockScope.Provider value={blockScope}>
-          <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{markdownText}</ReactMarkdown>
+          <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{markdownText}</ReactMarkdown>
         </CogpitBlockScope.Provider>
       </div>
     </div>

@@ -9,7 +9,7 @@ import { buildAgentLabelMap, buildParentToolByAgent, orderAgentsByParent } from 
 import { useSubagentContent } from "@/hooks/useSubagentContent"
 import { useSessionContext } from "@/contexts/SessionContext"
 import ReactMarkdown from "react-markdown"
-import { markdownComponents, markdownPlugins, preprocessMediaPaths } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform, preprocessMediaPaths } from "./markdown-components"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { capabilitiesForDirName } from "@/lib/agents"
@@ -301,7 +301,7 @@ function AgentReturnItem({
         {/* Final returned text — what the sub-agent handed back to the parent */}
         {hasText ? (
           <div className="text-xs break-words overflow-hidden">
-            <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>
+            <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
               {markdownText}
             </ReactMarkdown>
           </div>

@@ -2,7 +2,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { memo, useState } from "react"
 import { ChevronDown, ChevronRight, History } from "lucide-react"
 import ReactMarkdown from "react-markdown"
-import { markdownComponents, markdownPlugins } from "./markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
@@ -34,7 +34,7 @@ export const RecapBanner = memo(function RecapBanner({ content }: Props) {
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="prose prose-sm dark:prose-invert max-w-none border-t px-3 pb-2 pt-2">
-          <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>
+          <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents} urlTransform={markdownUrlTransform}>
             {content}
           </ReactMarkdown>
         </div>
