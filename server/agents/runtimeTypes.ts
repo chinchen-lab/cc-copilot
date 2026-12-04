@@ -57,6 +57,9 @@ export interface StartSessionRequest extends AgentTurnSettings {
   /** Session title, applied however the agent supports it. */
   name?: string
   worktreeName?: string
+  signal?: AbortSignal
+  /** Awaited in the initialized cwd before the first provider prompt. */
+  beforeFirstTurn?: (identity: { sessionId?: string; cwd: string; nativeWorktree?: boolean }) => Promise<void>
   /**
    * Told the new session's id once, as soon as the runtime knows it and before
    * anything that can still fail, so a start that fails after the agent has
@@ -78,7 +81,10 @@ export interface StartedSession {
   /** Transcript path relative to the agent's sessions root. */
   fileName: string
   filePath: string
-  /** Transcript bytes already on disk, when the spawn managed to read them. */
+  /**
+   * Transcript bytes already on disk, when the spawn managed to read them.
+   * Only older clients read it; the current one loads the tail instead.
+   */
   initialContent?: string
 }
 
@@ -164,11 +170,10 @@ export interface AcceptedAnswer {
   onDelivered?: () => void
 }
 
-/** Where to fork a session: the transcript as loaded, and the turn to keep through. */
+/** Where to fork a session: its transcript lines, and the line the first dropped turn starts on (null keeps every turn). */
 export interface ForkPoint {
   lines: string[]
-  turnIndex?: number
-  turnUuid?: string
+  cutLine: number | null
 }
 
 export interface ForkedSession {
@@ -293,8 +298,13 @@ export interface AgentRuntime {
   shutdown(): Promise<void>
 }
 
+const startingSessions = new Set<string>()
+export function isSessionStarting(sessionId: string): boolean { return startingSessions.has(sessionId) }
+export function finishSessionStartup(sessionId: string): void { startingSessions.delete(sessionId) }
+
 /** Hand a start's new session id to its caller, which only observes the start and so cannot break it. */
 export function reportSessionId(req: StartSessionRequest, sessionId: string): void {
+  if (req.beforeFirstTurn) startingSessions.add(sessionId)
   try {
     req.onSessionId?.(sessionId)
   } catch (error) {

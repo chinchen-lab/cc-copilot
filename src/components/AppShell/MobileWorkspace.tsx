@@ -3,16 +3,20 @@ import { lazy, Suspense, useCallback, useState } from "react"
 import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
 import { LayoutGrid, Puzzle, SlidersHorizontal } from "lucide-react"
 import { useAppContext } from "@/contexts/AppContext"
-import { useSessionContext } from "@/contexts/SessionContext"
+import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { BuiltInPanelServicesProvider } from "@/components/workspace-panels/BuiltInPanelServices"
 import { MobileWorkspacePanels } from "@/components/workspace-panels/MobileWorkspacePanels"
+import { StatusPanelProvider } from "@/components/board/StatusPanelContext"
+import { ViewPanelProvider } from "@/components/views/ViewPanelContext"
+import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
 import type { WorkspacePanelContext } from "@/plugin-api"
 import { useRuntimePlugins } from "@/plugins/useRuntimePlugins"
 import { RuntimePluginContributions } from "@/plugins/RuntimePluginContributions"
 import { useRuntimeWorkspacePanels } from "@/plugins/runtimeWorkspacePanels"
 import { resolvePluginPanelPreference } from "@/plugins/panelAliases"
 import { useCapability } from "@/hooks/useCapability"
-import { formatProjectPromptContext } from "./desktopView"
+import { projectContextItem } from "./desktopView"
+import type { ComposerAttachment, ComposerContextItem } from "../../../shared/session/composerContext"
 import { LazyViewFallback, MissionControlView } from "./SharedAppViews"
 import type { MobileAppShellProps } from "./mobileTypes"
 
@@ -22,8 +26,9 @@ const ConfigBrowser = lazy(() => import("@/components/ConfigBrowser").then((modu
 export function MobileWorkspace({ navigation, sessionView, project, active }: MobileAppShellProps & { active: boolean }) {
   const { t } = useTranslation()
   const { state } = useAppContext()
-  const { session, sessionSource } = useSessionContext()
-  const openCrew = useOpenSessionCrew(session?.sessionId ?? null)
+  const { sessionSource } = useSessionControls()
+  const sessionId = useOpenSession((open) => open?.sessionId ?? null)
+  const openCrew = useOpenSessionCrew(sessionId)
   const canAccessHostFiles = useCapability("hostFiles")
   const canUseBrowser = useCapability("browser")
   const canConfigure = useCapability("configWrite")
@@ -47,6 +52,14 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
     setUtility(value)
   }
 
+  function addComposerContext(item: ComposerContextItem, attachments?: ComposerAttachment[]): string | null {
+    const input = sessionView.chatInputRef.current
+    if (!input) return "Open a session or start a new one to add context"
+    const refusal = input.addContext(item, attachments)
+    navigation.actions.handleMobileTabChange("chat")
+    return refusal
+  }
+
   function composePrompt(text: string) {
     const input = sessionView.chatInputRef.current
     const current = input?.getText().trimEnd() ?? ""
@@ -56,7 +69,7 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
   }
 
   const context: WorkspacePanelContext = {
-    session,
+    sessionId,
     sessionAddress: sessionSource ? { dirName: sessionSource.dirName, fileName: sessionSource.fileName } : null,
     sessionChangeKey: state.sessionChangeKey,
     projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
@@ -66,6 +79,10 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
     supportsWorktrees: project.supportsWorktrees,
     openSession: navigation.handlers.handleLoadSessionScrollAware,
     composePrompt,
+    addFileContext: (value) => {
+      const item = projectContextItem(value)
+      return item ? addComposerContext(item) : "The reference has no text to add"
+    },
     crew: openCrew,
   }
 
@@ -77,7 +94,13 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
       projectFilesNavigationRef: project.projectFilesNavigationRef,
       backgroundAgents: project.backgroundAgents,
       searchInputRef: sessionView.searchInputRef,
-      addProjectContext: (value) => composePrompt(formatProjectPromptContext(value)),
+      addProjectContext: (value) => {
+        const item = projectContextItem(value)
+        if (!item) return composePrompt(`@${value.path}`)
+        sessionView.chatInputRef.current?.addContext(item)
+        navigation.actions.handleMobileTabChange("chat")
+      },
+      addComposerContext,
       jumpToTurn: navigation.handlers.handleMobileJumpToTurn,
       toggleServer: (...args) => {
         project.processPanel.handleToggleServer(...args)
@@ -91,6 +114,11 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
         navigation.actions.handleDashboardSelect(session.dirName, `${session.sessionId}.jsonl`)
       },
     }}>
+      <ViewPanelProvider
+        shown={active && panels.activeWorkspacePanel === BUILT_IN_WORKSPACE_PANEL_IDS.views}
+        onReveal={() => panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.views)}
+      >
+      <StatusPanelProvider openSessionId={sessionId} onReveal={() => panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.status)}>
       <MobileWorkspacePanels
         panels={workspacePanels}
         context={context}
@@ -101,7 +129,7 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
         actions={[
           ...(canConfigure ? [{ id: "plugins", title: "Plugins", icon: Puzzle, active: false, onSelect: () => setPluginsOpen(true) }] : []),
           { id: "mission", title: "Mission Control", icon: LayoutGrid, active: selectedUtility === "mission", onSelect: () => openUtility("mission") },
-          ...(canConfigure ? [{ id: "config", title: "Config", icon: SlidersHorizontal, active: selectedUtility === "config", onSelect: () => openUtility("config") }] : []),
+          ...(canConfigure ? [{ id: "config", title: "Agent files", icon: SlidersHorizontal, active: selectedUtility === "config", onSelect: () => openUtility("config") }] : []),
         ]}
         actionContent={selectedUtility === "mission" ? (
           <div className="flex h-full min-h-0 flex-col"><MissionControlView navigation={navigation} /></div>
@@ -111,6 +139,8 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
           </Suspense>
         ) : null}
       />
+      </StatusPanelProvider>
+      </ViewPanelProvider>
       {pluginsOpen && canConfigure && <Suspense fallback={null}>
         <PluginsDialog client={runtimePlugins.client} state={runtimePlugins} currentPath={project.currentCwd ?? null} initialPluginId={pluginSettingsId}
           onClose={() => { setPluginsOpen(false); setPluginSettingsId(undefined) }} />

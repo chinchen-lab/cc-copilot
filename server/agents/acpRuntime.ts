@@ -1,3 +1,5 @@
+import { isSessionStarting } from "./runtimeTypes"
+import { beforeFirstTurn } from "./startup"
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
@@ -188,6 +190,7 @@ function mapPermissionMode(mode: string): string {
   return mode === "acceptEdits" ? "accept-edits" : mode
 }
 async function send(id: string, request: SendRequest) {
+  if (isSessionStarting(id)) return { delivery: "busy" as const }
   if (request.onlyWhileRunning) return { delivery: "busy" as const }
   if (sending.has(id)) return { delivery: "busy" as const }
   sending.add(id)
@@ -322,6 +325,7 @@ async function respond(sessionId: string, requestId: string, decision: ApprovalD
 export const acpRuntime: AgentRuntime = {
   kind: "acp", descriptor,
   async start(request) {
+    request.signal?.throwIfAborted()
     const connected = await connect()
     const native = await bounded(connected.agent.request("session/new", { cwd: request.cwd, mcpServers: [] }, { cancellationSignal: AbortSignal.timeout(30000) }), 30000)
     const id = randomUUID()
@@ -333,8 +337,9 @@ export const acpRuntime: AgentRuntime = {
     const liveSession: LiveSession = { nativeId: native.sessionId, cwd: request.cwd, filePath: path.filePath, running: false, fullAccess: request.permissions?.mode === "bypassPermissions", configOptions: native.configOptions ?? undefined }
     sessions.set(id, liveSession)
     reportSessionId(request, id)
+    try { await beforeFirstTurn(request, { sessionId: id, cwd: request.cwd }) } catch (error) { sessions.delete(id); throw error }
     if (request.message || request.images?.length) { const outcome = await send(id, request); void outcome.completion?.catch(() => {}) }
-    return { sessionId: id, dirName, ...path, initialContent: readFileSync(path.filePath, "utf8") }
+    return { sessionId: id, dirName, cwd: request.cwd, ...path, initialContent: readFileSync(path.filePath, "utf8") }
   },
   send,
   async interrupt(id) {

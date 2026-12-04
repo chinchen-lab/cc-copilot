@@ -6,10 +6,13 @@
 import { CLICKUP_CONFIG_FILE } from "../server/lib/clickupConfig"
 import { createServerComposition } from "../server/app-server"
 import { getConfig } from "../server/config"
+import { detachFromParentCogpit } from "../server/lib/parentCogpit"
 import { removePortFile, setServerPort, writePortFile } from "../server/lib/portFile"
 import { setDesktopAttention } from "../server/lib/desktopAttention"
 import { startSessionActivityMonitor } from "../server/lib/sessionActivityMonitor"
 import { startDelegatedRequestWatcher } from "../server/sessionHosts/delegatedRequests"
+import { startSlack } from "../server/slack"
+import { flushSessionCatalog, startSessionCatalogAfterFirstResponse } from "../server/sessionCatalog"
 import { LOCAL_READER, markNotificationsRead } from "../server/lib/notificationHistory"
 import { isDesktopAttentionMessage, isNotificationClickedMessage } from "../shared/notifications"
 
@@ -23,6 +26,7 @@ let starting = false
 
 async function start({ staticDir, userDataDir, isDev }: WorkerConfig): Promise<void> {
   try {
+    detachFromParentCogpit()
     const { httpServer } = await createServerComposition(staticDir, userDataDir, {
       mode: "electron",
       legacyClickUpPath: CLICKUP_CONFIG_FILE,
@@ -34,6 +38,7 @@ async function start({ staticDir, userDataDir, isDev }: WorkerConfig): Promise<v
     const listenHost = networkEnabled ? "0.0.0.0" : "127.0.0.1"
     const listenPort = (isDev || networkEnabled) ? 19384 : 0
 
+    startSessionCatalogAfterFirstResponse(httpServer)
     await new Promise<void>((resolve) => {
       httpServer.listen(listenPort, listenHost, () => resolve())
     })
@@ -52,10 +57,13 @@ async function start({ staticDir, userDataDir, isDev }: WorkerConfig): Promise<v
     setServerPort(port)
     writePortFile(port)
     process.on("exit", removePortFile)
+    // The app ends the worker with SIGTERM on quit; keep what the session catalog learned.
+    process.once("SIGTERM", () => { void flushSessionCatalog().finally(() => process.exit(0)) })
 
     console.log(`[server-worker] CC-Copilot server listening on http://${listenHost}:${port}`)
     startSessionActivityMonitor()
     startDelegatedRequestWatcher()
+    startSlack()
     process.parentPort.postMessage({ type: "ready", port })
   } catch (err) {
     console.error("[server-worker] Failed to start server:", err)

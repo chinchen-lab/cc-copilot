@@ -1,35 +1,43 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
-import { ChevronLeft, ChevronRight, FolderOpen, Pencil, Search, X } from "lucide-react"
+import { openAgentCheck } from "@/components/AgentCheck/AgentCheckHost"
+import { ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Pencil, Search, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { BrandLogo } from "@/components/BrandLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Empty, EmptyHeader, EmptyDescription } from "@/components/ui/empty"
-import { memberStatus, type CrewPendingInput } from "@/components/LiveSessions/crew"
+import { memberStatus, type CrewPendingInput, type MemberState } from "@/components/LiveSessions/crew"
 import { crewSessionTitle } from "@/components/LiveSessions/crew"
 import { STATUS_DOT } from "@/components/LiveSessions/statusDot"
 import { sessionGroupKey, sessionTitle } from "@/components/LiveSessions/sessionListView"
 import type { ActiveSessionInfo } from "@/components/LiveSessions/types"
 import { usePendingHumanInput } from "@/contexts/PendingHumanInputContext"
 import { useSessionInventory } from "@/contexts/SessionInventoryContext"
+import { useAgentCheck } from "@/hooks/useAgentCheck"
 import { useListedPermissions } from "@/hooks/useListedPermissions"
 import { useProjectNames } from "@/hooks/useProjectNames"
 import { useSessionNames } from "@/hooks/useSessionNames"
 import { agentKindForDirName, projectDirNameFor } from "@/lib/agents"
 import { formatRelativeTime, parseWorktreePath, projectName } from "@/lib/format"
+import { shortcutLabel } from "@/lib/keybindings"
 import { revealSessionById } from "@/lib/revealSession"
 import { cn } from "@/lib/utils"
-import { HomeComposer, type HomeProject, type HomeStart } from "./HomeComposer"
+import { agentSummary, dismissGetStarted, EXAMPLE_TASKS, getStartedDismissed, showsGetStarted } from "./firstRun"
+import { GetStarted } from "./GetStarted"
+import { HomeComposer, type HomeGuideControls, type HomeProject, type HomeStart } from "./HomeComposer"
 import { HomeRequestPrompt } from "./HomeRequestPrompt"
 import { YourProjects } from "./YourProjects"
 import { homeQueue, homeRequestId, homeSessionRows, homeSessions, recentHomeProjects, searchHomeSessions, type HomeRequest, type HomeSession } from "./homeView"
 
-const CELL: Record<string, string> = {
-  working: "bg-success shadow-[0_0_0_1.5px_color-mix(in_oklch,var(--success)_25%,transparent)]",
-  "needs-you": "bg-warning",
+const MEMBER_DOT: Record<MemberState, string> = {
+  "needs-you": STATUS_DOT.attention,
+  working: STATUS_DOT.working,
   done: "bg-muted-foreground/40",
 }
+const MEMBER_STATE: Record<MemberState, string> = { "needs-you": "needs you", working: "working", done: "done" }
+/** How many working or waiting members a collapsed crew names. */
+const CREW_CHIPS = 3
 
 export interface MissionHomeProps {
   onOpenSession: (dirName: string, fileName: string) => void
@@ -39,6 +47,8 @@ export interface MissionHomeProps {
   onSelectProject?: (dirName: string) => void
   /** Starting a session from the home; without it the composer stays hidden. */
   start?: HomeStart
+  /** The server started on a machine with no earlier Cogpit data: a new install gets the getting-started card. */
+  freshInstall?: boolean
 }
 
 /**
@@ -67,7 +77,7 @@ function isShortcutTarget(event: globalThis.KeyboardEvent): boolean {
  * reachable in short windows and at larger text sizes. The queue takes a
  * column only while something is waiting.
  */
-export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, start }: MissionHomeProps) {
+export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, start, freshInstall = false }: MissionHomeProps) {
   const { t } = useTranslation()
   const inventory = useSessionInventory()
   const input = usePendingHumanInput()
@@ -104,7 +114,7 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
       entry.session.firstUserMessage,
       entry.landed?.title,
       entry.landed && `#${entry.landed.number}`,
-      ...entry.members.map((member) => nameOf(member.sessionId)),
+      ...entry.crew.map(({ member }) => nameOf(member.sessionId)),
     ])
     : homeSessions(rows)
   const recent = recentHomeProjects(rows, (session) => suggestedProject(session, projectNames))
@@ -113,7 +123,11 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
     if (session) onOpenSession(session.dirName, session.fileName)
     else void revealSessionById(sessionId)
   }
-  const running = inventory.processes.filter((process) => process.sessionId).length
+  // Agents of the sessions listed here; the machine's other agent processes are not the user's work in Cogpit.
+  const running = inventory.processes.filter((process) => process.sessionId && byId.has(process.sessionId)).length
+  const [guideDismissed, setGuideDismissed] = useState(getStartedDismissed)
+  const guideShown = Boolean(start)
+    && showsGetStarted({ freshInstall, sessionCount: inventory.sessions.length, dismissed: guideDismissed })
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -130,13 +144,28 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl shrink-0 flex-col gap-8 px-6 pt-16 lg:px-10">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-2">
             <BrandLogo />
-            <h1 className="text-sm font-medium text-muted-foreground">{t("Mission Control")}</h1>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h1 className="text-sm font-medium text-foreground">{t("Mission Control")}</h1>
+              <p className="text-sm text-muted-foreground">{t("Start a task here, and answer anything your agents are waiting on.")}</p>
+            </div>
           </div>
-          {running > 0 && <p className="text-xs text-muted-foreground">{running} {running === 1 ? t("agent") : t("agents")} {t(" running on this machine")}</p>}
+          {running > 0 && <p className="text-xs text-muted-foreground">{running} {running === 1 ? t("agent") : t("agents")} {t("running")}</p>}
         </div>
-        {start && <HomeComposer recent={recent} start={start} />}
+        {start && (
+          <HomeComposer
+            recent={recent}
+            start={start}
+            guide={guideShown ? (controls) => (
+              <FirstRunGuide controls={controls} onDismiss={() => { dismissGetStarted(); setGuideDismissed(true) }} />
+            ) : undefined}
+            examples={guideShown ? EXAMPLE_TASKS : undefined}
+          />
+        )}
+        <p className="-mt-4 hidden text-right text-[11px] text-muted-foreground/70 sm:block">
+          {t("Press")} <kbd className="font-sans">{shortcutLabel("keyboardShortcuts")}</kbd> {t("for shortcuts")} · <kbd className="font-sans">{shortcutLabel("commandPalette")}</kbd> {t("for commands")}
+        </p>
       </div>
       <div className="shrink-0">
         <div
@@ -171,6 +200,28 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
         </div>
       </div>
     </div>
+  )
+}
+
+/** The getting-started card, with the agent check it ticks from. */
+function FirstRunGuide({ controls, onDismiss }: { controls: HomeGuideControls; onDismiss: () => void }) {
+  const check = useAgentCheck()
+  const agent = agentSummary(check.agents, check.error)
+  const { recheck } = check
+  // Someone off installing or signing in comes back to a fresh answer.
+  useEffect(() => {
+    if (agent.ready) return
+    window.addEventListener("focus", recheck)
+    return () => window.removeEventListener("focus", recheck)
+  }, [agent.ready, recheck])
+  return (
+    <GetStarted
+      agent={agent}
+      projectName={controls.project?.name ?? null}
+      folderButton={controls.folderButton}
+      onCheckAgents={openAgentCheck}
+      onDismiss={onDismiss}
+    />
   )
 }
 
@@ -442,22 +493,6 @@ function SessionRow({
 
   return (
     <li className="group/row relative border-t border-border/70 first:border-t-0">
-      {entry.members.length > 0 && (
-        <div role="group" aria-label={t("{0} crew", { "0": title })} className="flex flex-wrap gap-1 px-3 pt-3">
-          {entry.members.map((member, cellIndex) => (
-            <button
-              key={member.sessionId}
-              type="button"
-              aria-label={t("Open {0}", { "0": nameOf(member.sessionId) ?? "crew member" })}
-              title={`${nameOf(member.sessionId)}: ${entry.cells[cellIndex]}`}
-              onClick={() => onOpen(member.sessionId)}
-              className="flex size-5 items-center justify-center rounded-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className={cn("size-2 rounded-[2px]", CELL[entry.cells[cellIndex]!])} />
-            </button>
-          ))}
-        </div>
-      )}
       {draft === null ? (
         <button
           type="button"
@@ -494,6 +529,7 @@ function SessionRow({
           {details}
         </div>
       )}
+      {entry.crew.length > 0 && <CrewStrip entry={entry} title={title} nameOf={nameOf} onOpen={onOpen} />}
       {draft === null && (
         <Button
           variant="ghost"
@@ -501,14 +537,90 @@ function SessionRow({
           aria-label={t("Rename {0}", { "0": title })}
           title={t("Rename")}
           onClick={() => setDraft(title)}
-          className={cn(
-            "absolute right-2 text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100",
-            entry.members.length > 0 ? "top-[42px]" : "top-2.5",
-          )}
+          className="absolute right-2 top-2.5 text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100"
         >
           <Pencil data-icon="icon" />
         </Button>
       )}
     </li>
+  )
+}
+
+/**
+ * A session's crew under its row: the members working or waiting on the user
+ * by name, and the whole crew, however large, one click away.
+ */
+function CrewStrip({
+  entry,
+  title,
+  nameOf,
+  onOpen,
+}: {
+  entry: HomeSession
+  title: string
+  nameOf: (sessionId: string) => string | undefined
+  onOpen: (sessionId: string) => void
+}) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const live = entry.crew.filter(({ state }) => state !== "done")
+  const named = live.slice(0, CREW_CHIPS)
+  const viaOf = (member: ActiveSessionInfo) => {
+    const parentId = member.crew?.parentId
+    return parentId && parentId !== entry.session.sessionId ? nameOf(parentId) : undefined
+  }
+  return (
+    <div className="-mt-1.5 flex flex-col gap-1.5 px-3 pb-3">
+      <div role="group" aria-label={t("{0} crew", { "0": title })} className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {!expanded && named.map(({ member, state }) => (
+          <button
+            key={member.sessionId}
+            type="button"
+            aria-label={t("Open {0}", { "0": nameOf(member.sessionId) ?? t("crew member") })}
+            onClick={() => onOpen(member.sessionId)}
+            className="flex max-w-56 items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className={cn("size-1.5 shrink-0 rounded-full", MEMBER_DOT[state])} aria-hidden="true" />
+            <span className="truncate">{nameOf(member.sessionId) ?? t("Crew member")}</span>
+          </button>
+        ))}
+        {!expanded && live.length > named.length && (
+          <span className="text-xs tabular-nums text-muted-foreground">+{live.length - named.length} {t("more")}</span>
+        )}
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="text-muted-foreground"
+        >
+          <ChevronDown data-icon="inline-start" className={cn("transition-transform", expanded && "rotate-180")} />
+          {expanded ? t("Hide crew") : t("Show crew ({0})", { "0": entry.crew.length })}
+        </Button>
+      </div>
+      {expanded && (
+        <ul aria-label={t("{0} crew members", { "0": title })} className="flex max-h-72 flex-col overflow-y-auto rounded-md border border-border/70">
+          {entry.crew.map(({ member, state }) => (
+            <li key={member.sessionId}>
+              <button
+                type="button"
+                aria-label={t("Open {0}", { "0": nameOf(member.sessionId) ?? t("crew member") })}
+                onClick={() => onOpen(member.sessionId)}
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
+              >
+                <span className={cn("size-1.5 rounded-full", MEMBER_DOT[state])} aria-hidden="true" />
+                <span className="truncate">
+                  {nameOf(member.sessionId) ?? t("Crew member")}
+                  {viaOf(member) && <span className="text-muted-foreground"> · {t("via")} {viaOf(member)}</span>}
+                </span>
+                <span className={cn("tabular-nums text-muted-foreground", state === "needs-you" && "text-warning")}>
+                  {state === "done" ? formatRelativeTime(member.lastActivityAt || member.lastModified) : t(MEMBER_STATE[state])}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

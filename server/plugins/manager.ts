@@ -2,7 +2,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path"
 import { createHash } from "node:crypto"
 import { realpath } from "node:fs/promises"
 import type { IncomingMessage } from "node:http"
-import { connectionResourceDependencies, evaluateCompatibility, supportsPluginHost, parseIntegrationRequest, parseJson, parseMethodResult, SETTINGS_STORAGE_KEY, validateSettings, type PluginMedia, type PluginIntegrationRequest, type ClientRuntimeDescriptor, type ConnectionDefinition, type JsonValue, type PluginRequest } from "@cogpit/plugin-contracts"
+import { CONTRACT_LIMITS, connectionResourceDependencies, isDraftMethod, evaluateCompatibility, supportsPluginHost, parseIntegrationRequest, parseJson, parseMethodResult, SETTINGS_STORAGE_KEY, validateSettings, type PluginMedia, type PluginIntegrationRequest, type ClientRuntimeDescriptor, type ConnectionDefinition, type JsonValue, type PluginRequest } from "@cogpit/plugin-contracts"
 import type { PluginScope, PluginStoreSnapshot } from "../../shared/contracts/plugins"
 import type { PluginConnectionSnapshot, PluginConnectionTarget, PluginResourceSelection } from "../../shared/contracts/pluginConnections"
 import { getInstanceId } from "../routes/hello"
@@ -15,7 +15,7 @@ import { inspectPackage } from "./package"
 import { PluginConnectionStore, type PluginDataNamespace, type SavedPluginConnection } from "./connectionStore"
 import { PluginStateStore } from "./stateStore"
 import { PluginDataError, type DataGuard } from "./privateStore"
-import { createConnectionExecutor, type ConnectionTransport, type HostConnection, type ConnectionResult, type ResourceOption } from "./connectionExecutor"
+import { createConnectionExecutor, select, type ConnectionTransport, type HostConnection, type ConnectionResult, type ResourceOption } from "./connectionExecutor"
 import { pluginHttpsTransport } from "./httpsTransport"
 import type { AppPluginSeed } from "./seeds"
 import type { LegacyHostClassification } from "./legacyHost"
@@ -26,15 +26,20 @@ import { executeGitHubIntegration, GitHubRouteError } from "./integrations/githu
 import { executeVercelIntegration, VercelDeploymentsRouteError } from "./integrations/vercel"
 import { CloudflareRouteError, executeCloudflareIntegration } from "./integrations/cloudflare"
 import type { PluginIntegrationExecutor } from "./integrationTypes"
+import { WorktreeSetupService, type WorktreeSetupGrant } from "./integrations/worktreeSetup/service"
+import { registerWorktreeStartupStep } from "../sessionStartup/readiness"
+import { assertWorktreeStartAccess } from "../sessionStartup/authorization"
+import { RouteError } from "../lib/routeError"
 import { PluginSessionNavigation } from "./sessionNavigation"
 import type { GitHubPullSessionsResponse } from "../../shared/contracts/github"
 import { legacyProjectLink, projectForPath, validateLegacyClickUp } from "./legacyClickUp"
 import { registerPluginSkills } from "./skillContext"
+import { startReviewSession, type ReviewSessionRequest } from "../prReview/start"
 
 export interface PluginManagerOptions { integrationExecutor?: PluginIntegrationExecutor; transport?: ConnectionTransport; environment?: Readonly<Record<string, string | undefined>>; officialRoots?: ReadonlyMap<string, Buffer>; appSeeds?: readonly AppPluginSeed[]; legacyHost?: LegacyHostClassification; crashHook?: (step: string) => void | Promise<void> }
 export interface PluginAdminOptions { authorize: DataGuard; signal?: AbortSignal }
 export type PluginUninstallInput = { pluginId: string; expectedRevision: number } & ({ deleteData?: false } | { deleteData: true; expectedConnectionRevision: number })
-export interface LegacyPluginCaller { request: IncomingMessage; projectId: string | null; projectPath: string | null; options: PluginAdminOptions; call: (operation: string, args: Record<string, string | number | boolean>) => Promise<JsonValue> }
+export interface LegacyPluginCaller { request: IncomingMessage; projectId: string | null; projectPath: string | null; options: PluginAdminOptions; call: (operation: string, args: Record<string, string | number | boolean>) => Promise<JsonValue>; media: (handle: string, operation: string, args: Record<string, string | number | boolean>) => Promise<PluginMedia>; dictate: (audio: PluginMedia) => Promise<{ text: string }> }
 type ConnectionTarget = PluginConnectionTarget & { connectionId: string }
 type ConnectionMutation = ConnectionTarget & { expectedRevision: number }
 const allowed = () => {}
@@ -70,6 +75,8 @@ export class PluginManager {
   private readonly legacyRateKeys = new Map<string, string>()
   private readonly root: string
   private unregisterSkills?: () => void
+  private unregisterWorktreeSetup?: () => void
+  readonly worktreeSetup = new WorktreeSetupService({ current: (projectCwd) => this.worktreeSetupGrant(projectCwd) })
 
   constructor(root: string, private readonly options: PluginManagerOptions = {}) {
     this.root = resolve(root)
@@ -85,9 +92,9 @@ export class PluginManager {
         appSeeds: this.options.appSeeds,
         legacyHost: this.options.legacyHost,
         crashHook: this.options.crashHook,
-        beforeChange: async (pluginId) => { this.installationChanges.add(pluginId); this.leases.revokeMatching({ pluginId }); await Promise.all([this.connections?.drain(), this.state?.drain()]) },
+        beforeChange: async (pluginId) => { this.installationChanges.add(pluginId); this.leases.revokeMatching({ pluginId }); this.worktreeSetup.abort(pluginId); await Promise.all([this.connections?.drain(), this.state?.drain()]) },
         afterMutation: () => this.installationChanges.clear(),
-        onCompromised: () => this.leases.revokeMatching({}),
+        onCompromised: () => { this.leases.revokeMatching({}); this.worktreeSetup.abort() },
       })
       if (!this.storeValue.snapshot().available) return
       const compromised = () => { this.error = "Plugin private storage is unavailable"; this.leases.revokeMatching({}) }
@@ -96,6 +103,7 @@ export class PluginManager {
       for (const scope of this.connections.pendingClears()) { await this.state.clear(scope); await this.connections.finishClear(scope) }
       await this.completeDataDeletions()
       this.unregisterSkills = registerPluginSkills(path => this.skillInstructions(path))
+      this.unregisterWorktreeSetup = registerWorktreeStartupStep(this.worktreeSetup.step)
       if (this.connections.legacy()?.automaticFailed) this.reportMigrationIssue(LEGACY_IMPORT_WARNING)
     } catch {
       this.error = "Plugin private storage is unavailable"
@@ -113,6 +121,51 @@ export class PluginManager {
     if (this.error) return { available: false, error: this.error, recoveryCode: "STORE_UNAVAILABLE", revision: 0, plugins: [], publishers: [] }
     const snapshot = this.storeValue?.snapshot() ?? { available: false, error: "Plugin storage is unavailable", revision: 0, plugins: [], publishers: [] }
     return snapshot.available && this.migrationIssue ? { ...snapshot, error: this.migrationIssue } : snapshot
+  }
+  /** Whether the plugin's selected package carries release or official provenance, re-read from the current store. */
+  privileged(pluginId: string): boolean { return this.snapshot().privilegedPluginIds?.includes(pluginId) ?? false }
+
+  private assertPrivileged(pluginId: string): void {
+    if (!this.privileged(pluginId)) throw new PluginDataError("PERMISSION_REQUIRED", "This integration is available only to the package bundled with Cogpit")
+  }
+
+  /**
+   * Saves a setup command the user confirmed in Cogpit's own dialog after the
+   * plugin on this lease proposed it. Only the trusted parent calls this.
+   */
+  async confirmWorktreeSetup(req: IncomingMessage, leaseId: string, proposalId: string, signal?: AbortSignal) {
+    const lease = this.resolveLease(req, leaseId)
+    const context = await this.context(req, { pluginId: lease.pluginId, projectId: lease.projectKey }, { authorize: () => { this.resolveLease(req, leaseId) }, signal }, lease)
+    try {
+      const grant = context.plugin.manifest.permissions.integrations.find(value => value.id === "worktreeSetup")
+      if (!grant?.operations.includes("propose")) throw new PluginDataError("PERMISSION_REQUIRED", "Worktree setup has not been granted")
+      this.assertPrivileged(context.plugin.id)
+      if (!context.workspacePath) throw new PluginDataError("RESOURCE_REQUIRED", "Select a workspace before configuring setup")
+      const workspacePath = context.workspacePath
+      assertWorktreeStartAccess(req)
+      return await this.worktreeSetup.confirm(proposalId, { pluginId: context.plugin.id, principal: context.scope.principalId, workspacePath, request: req, authorize: async () => {
+        await context.guard()
+        if (this.safeMode) throw new PluginDataError("STALE_ACTIVATION", "Plugin execution is disabled on this host")
+        if (await realpath(workspacePath) !== workspacePath) throw new PluginDataError("STALE_ACTIVATION", "The selected workspace is unavailable")
+        this.assertPrivileged(context.plugin.id)
+        assertWorktreeStartAccess(req)
+      } })
+    } finally { context.dispose() }
+  }
+
+  /** Read for every worktree startup and before every setup command; no installed grant means recipes are neither read nor run. */
+  async worktreeSetupGrant(projectCwd: string): Promise<WorktreeSetupGrant | null> {
+    if (this.closed || this.error || this.safeMode) return null
+    const snapshot = this.snapshot()
+    if (!snapshot.available) return null
+    const plugin = snapshot.plugins.find(value => value.enabled && snapshot.privilegedPluginIds?.includes(value.id) && value.manifest.permissions.integrations.some(grant => grant.id === "worktreeSetup"))
+    if (!plugin) return null
+    if (this.installationChanges.has(plugin.id)) throw new PluginDataError("STALE_ACTIVATION", "Worktree setup is being changed; start the session again")
+    if (plugin.scope.type !== "all") {
+      const project = projectForPath(await realpath(projectCwd), await this.projects.list(true))
+      if (!project || !plugin.scope.projectIds.includes(project.id)) return null
+    }
+    return { pluginId: plugin.id, digest: plugin.selectedDigest, name: plugin.manifest.name }
   }
   reportMigrationIssue(message: string): void { this.migrationIssue = message.slice(0, 500) }
   get connectionRevision(): number { try { return this.connections?.revision ?? 0 } catch { return 0 } }
@@ -398,14 +451,19 @@ export class PluginManager {
       await guard()
       await this.maybeImportLegacy(request, { pluginId: plugin.id, projectId }, options)
       await guard()
-      const call = async (operation: string, args: Record<string, string | number | boolean>): Promise<JsonValue> => {
+      const leased = async <R>(run: (leaseId: string) => Promise<R>): Promise<R> => {
         await guard()
         if (this.connections?.changing) throw new PluginDataError("STALE_ACTIVATION", "Plugin configuration is changing")
         const lease = this.leases.create(binding, { pluginId: plugin.id, digest: plugin.selectedDigest, projectKey: projectId, workspacePath: projectPath, contextEpoch: "legacy", grantsRevision: snapshot.revision, connectionRevision: this.connectionRevision })
-        try { const value = await this.call(request, lease.id, { protocol: 1, type: "request", id: "legacy", method: "connections.request", params: { handle: "clickup", operationId: operation, args } }, { signal: input.signal }); await guard(); return value }
+        try { const value = await run(lease.id); await guard(); return value }
         finally { try { this.leases.revoke(binding, lease.id) } catch { /* Revocation may already have canceled the operation. */ } }
       }
-      const value = await operation({ request, projectId, projectPath, options, call })
+      const call = (operation: string, args: Record<string, string | number | boolean>) => leased(leaseId =>
+        this.call(request, leaseId, { protocol: 1, type: "request", id: "legacy", method: "connections.request", params: { handle: "clickup", operationId: operation, args } }, { signal: input.signal }))
+      const media = (handle: string, operation: string, args: Record<string, string | number | boolean>) => leased(leaseId =>
+        this.callMedia(request, leaseId, { protocol: 1, type: "request", id: "legacy", method: "connections.media", params: { handle, operationId: operation, args } }, { signal: input.signal }))
+      const dictate = (audio: PluginMedia) => leased(leaseId => this.dictate(request, leaseId, audio, { signal: input.signal }))
+      const value = await operation({ request, projectId, projectPath, options, call, media, dictate })
       await guard()
       return value
     } finally {
@@ -643,12 +701,35 @@ export class PluginManager {
     } finally { context.dispose() }
   }
 
-  private async integration(context: Awaited<ReturnType<PluginManager["context"]>>, input: PluginIntegrationRequest, executor = this.options.integrationExecutor): Promise<unknown> {
+  /** Sends a recording made by Cogpit's composer to the plugin's declared dictation operation and returns the transcript. */
+  async dictate(req: IncomingMessage, leaseId: string, audio: PluginMedia, options: { signal?: AbortSignal } = {}): Promise<{ text: string }> {
+    const lease = this.resolveLease(req, leaseId)
+    const context = await this.context(req, { pluginId: lease.pluginId, projectId: lease.projectKey }, { authorize: () => { this.resolveLease(req, leaseId) }, signal: options.signal }, lease)
+    try {
+      const dictation = context.plugin.manifest.contributes.dictation
+      if (!dictation) throw new PluginDataError("PERMISSION_REQUIRED", "This plugin does not provide dictation")
+      const connection = this.connection(context, dictation.connection)
+      if (!connection.connection.secret) throw new PluginDataError("CONNECTION_REQUIRED", "Configure this connection in host settings")
+      if (this.mediaActive >= 4) throw new PluginDataError("RATE_LIMITED", "Too many audio requests")
+      this.mediaActive++
+      try {
+        const answer = await this.provider(context, async () => result(await (await this.executor(context, connection)).upload({ operation: dictation.operation, args: {} }, audio)))
+        await context.guard()
+        let text: JsonValue
+        try { text = select(answer, dictation.text) } catch { text = null }
+        if (typeof text !== "string" || text.length > CONTRACT_LIMITS.composerBytes) throw new PluginDataError("INVALID_RESPONSE", "The service did not return a transcript")
+        return { text }
+      } finally { this.mediaActive-- }
+    } finally { context.dispose() }
+  }
+
+  private async integration(context: Awaited<ReturnType<PluginManager["context"]>>, input: PluginIntegrationRequest, req: IncomingMessage, executor = this.options.integrationExecutor): Promise<unknown> {
     const request = parseIntegrationRequest(input)
     const grant = context.plugin.manifest.permissions.integrations.find(value => value.id === request.integration)
     if (!grant || !(grant.operations as readonly string[]).includes(request.operation)) throw new PluginDataError("PERMISSION_REQUIRED", "This plugin has not been granted this integration operation")
+    if (request.integration === "worktreeSetup" && !this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Worktree setup is available only to the package bundled with Cogpit")
     if (!context.workspacePath) throw new PluginDataError("RESOURCE_REQUIRED", "Select a workspace before using this integration")
-    const integrationContext = { workspacePath: context.workspacePath, signal: context.signal, authorize: async () => {
+    const integrationContext = { workspacePath: context.workspacePath, signal: context.signal, principal: context.scope.principalId, authorize: async () => {
       context.check()
       if (this.safeMode) throw new PluginDataError("STALE_ACTIVATION", "Plugin execution is disabled on this host")
       if (await realpath(context.workspacePath!) !== context.workspacePath) throw new PluginDataError("STALE_ACTIVATION", "The selected workspace is unavailable")
@@ -661,6 +742,7 @@ export class PluginManager {
         case "github": return executeGitHubIntegration(request, integrationContext)
         case "vercel": return executeVercelIntegration(request, integrationContext)
         case "cloudflare": return executeCloudflareIntegration(request, integrationContext)
+        case "worktreeSetup": return this.worktreeSetup.execute(request, { pluginId: context.plugin.id, principal: context.scope.principalId, workspacePath: context.workspacePath!, request: req, authorize: async () => { await integrationContext.authorize(); this.assertPrivileged(context.plugin.id) } })
       }
     })
   }
@@ -672,7 +754,7 @@ export class PluginManager {
       const workspacePath = await this.projects.resolveWorkspace(caller.projectId, caller.projectPath)
       const lease = this.leases.create(binding, { pluginId: input.pluginId, digest: plugin.selectedDigest, projectKey: caller.projectId, workspacePath, contextEpoch: "legacy", grantsRevision: snapshot.revision, connectionRevision: this.connectionRevision })
       const context = await this.context(caller.request, { pluginId: input.pluginId, projectId: caller.projectId }, caller.options, lease)
-      try { return await this.integration(context, request, executor) }
+      try { return await this.integration(context, request, caller.request, executor) }
       finally { context.dispose() }
     })
   }
@@ -683,6 +765,27 @@ export class PluginManager {
     try {
       if (!context.plugin.manifest.permissions.navigation.includes("session")) throw new PluginDataError("PERMISSION_REQUIRED", "Session navigation has not been granted")
       return await this.sessionNavigation.resolve(lease, handle, context.guard)
+    } finally { context.dispose() }
+  }
+
+  /**
+   * Starts the pull request session the user confirmed in the host dialog a
+   * `review.start` request opened, under the plugin's lease and grants.
+   */
+  async startReviewSession(req: IncomingMessage, leaseId: string, input: ReviewSessionRequest, signal?: AbortSignal) {
+    const lease = this.resolveLease(req, leaseId)
+    const context = await this.context(req, { pluginId: lease.pluginId, projectId: lease.projectKey }, { authorize: () => { this.resolveLease(req, leaseId) }, signal }, lease)
+    try {
+      const { permissions } = context.plugin.manifest
+      if (!permissions.review.includes("start") || !permissions.integrations.some((grant) => grant.id === "github")) throw new PluginDataError("PERMISSION_REQUIRED", "Review sessions have not been granted")
+      if (!context.workspacePath) throw new PluginDataError("RESOURCE_REQUIRED", "Select a workspace before starting a review session")
+      const workspacePath = context.workspacePath
+      return await startReviewSession(req, { workspacePath, principal: context.scope.principalId, signal: context.signal, authorize: async () => {
+        context.check()
+        if (this.safeMode) throw new PluginDataError("STALE_ACTIVATION", "Plugin execution is disabled on this host")
+        if (await realpath(workspacePath) !== workspacePath) throw new PluginDataError("STALE_ACTIVATION", "The selected workspace is unavailable")
+        context.check()
+      } }, input)
     } finally { context.dispose() }
   }
 
@@ -709,15 +812,21 @@ export class PluginManager {
       }
       if (request.method === "integrations.request") {
         try {
-          const data = await this.integration(context, request.params)
+          const data = await this.integration(context, request.params, req)
           return parseMethodResult("integrations.request", { ok: true, data: request.params.operation === "pullSessions" ? this.sessionNavigation.present(lease, data as GitHubPullSessionsResponse) : data })
         } catch (error) {
           await context.guard()
-          if (error instanceof GitHubRouteError || error instanceof VercelDeploymentsRouteError || error instanceof CloudflareRouteError) return parseJson({ ok: false, error: { code: error.code, message: error.message.slice(0, 512) } })
+          if (error instanceof GitHubRouteError || error instanceof VercelDeploymentsRouteError || error instanceof CloudflareRouteError || (request.params.integration === "worktreeSetup" && error instanceof RouteError)) return parseJson({ ok: false, error: { code: error.code, message: error.message.slice(0, 512) } })
           throw error
         }
       }
       if (request.method === "composer.append" && context.plugin.manifest.permissions.composer.includes("append")) return null
+      if (request.method === "composer.appendContext" && context.plugin.manifest.permissions.composer.includes("context")) return null
+      if (isDraftMethod(request.method) && context.plugin.manifest.permissions.composer.includes("drafts")) {
+        if (!this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Saved drafts are available only to the package bundled with Cogpit")
+        return null
+      }
+      if (request.method === "review.start" && context.plugin.manifest.permissions.review.includes("start")) return { status: "opened" }
       if (request.method === "navigation.openExternal" && context.plugin.manifest.permissions.navigation.includes("external")) return null
       if (request.method === "connections.request" || request.method === "connections.status") {
         const connection = this.connection(context, request.params.handle)
@@ -745,6 +854,8 @@ export class PluginManager {
     if (this.closed) return
     this.closed = true
     this.unregisterSkills?.()
+    this.unregisterWorktreeSetup?.()
+    this.worktreeSetup.abort()
     this.leases.dispose()
     this.authorization.dispose()
     await this.connections?.close()

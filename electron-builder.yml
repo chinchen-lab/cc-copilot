@@ -51,7 +51,14 @@ mac:
       arch:
         - x64
         - arm64
+    # In-app updates download the zip; the dmg is for first installs.
+    - target: zip
+      arch:
+        - x64
+        - arm64
   category: public.app-category.developer-tools
+  extendInfo:
+    NSMicrophoneUsageDescription: Cogpit records from the microphone only while you dictate a message.
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
 

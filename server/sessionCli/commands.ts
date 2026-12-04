@@ -12,7 +12,6 @@ import { AGENT_KINDS, agentKindForDirName, descriptorFor, type AgentKind } from 
 import { resolveSessionAgent } from "../agents/runtimes"
 import { sessionEffort } from "../lib/sessionSettings"
 import type { PendingInput, PendingInputResponse } from "../agents/pendingInput"
-import type { VisibilityCheck } from "../edition"
 import { deviceJson } from "../hub/deviceRequest"
 import { clearSessionHandoff, recordSessionOrigin, sessionChildren, sessionOrigin } from "../lib/sessionOrigins"
 import { DEFAULT_WAIT_SECONDS, isSettled, parseWaitSeconds, type SessionState } from "../lib/sessionWait"
@@ -23,13 +22,14 @@ import {
   localHost,
   locateSessions,
   remoteHostsList,
+  statesAcrossHosts,
   waitAcrossHosts,
   type SessionHost,
 } from "../sessionHosts"
 import { markDelegatedRequestAnswered, watchDelegatedRequestsOf } from "../sessionHosts/delegatedRequests"
 import { resolveDeviceName } from "../lib/standalone-bootstrap"
 import { load as loadYaml } from "js-yaml"
-import { parseBoardContent, parseBoardProgress } from "../../shared/contracts/board"
+import { parseBoardContent, parseBoardProgress, saysWhatIsLeft } from "../../shared/contracts/board"
 import { clearSessionBoard, sessionBoard, setSessionBoard, setSessionBoardProgress } from "../lib/sessionBoards"
 import {
   discardWorkspace,
@@ -44,42 +44,17 @@ import type { WorkspaceEnvironmentMode } from "../../shared/contracts/workspaces
 import { parseEnvPatterns } from "../workspaceTransfer/environment"
 import { crewChatContext, postCrewChat, readCrewChat, setCrewChatListening } from "../lib/crewChat"
 import { answerHints, CLI_NAME } from "./hints"
+import { EXIT, json, parseArgs, UsageError, type CliInvocation, type CliOutput, type ParsedArgs } from "./args"
+import { SLACK_USAGE, slackCommand } from "./slack"
+import { VIEW_USAGE, viewCommand } from "./views"
+
+export { EXIT, type CliInvocation, type CliOutput } from "./args"
 
 /**
  * The `cogpit-session` CLI, run on the server. The script Cogpit installs in
  * `~/.cogpit/bin` only forwards argv here and prints what comes back, so the
  * commands can change with the server without the script going stale.
  */
-
-export interface CliInvocation {
-  argv: string[]
-  /** The caller's working directory, the default project for `new`. */
-  cwd: string
-  /** The calling agent's own session, from `COGPIT_SESSION_ID`. */
-  callerSessionId?: string
-  /** Stable across the script's retries of one invocation. */
-  invocationId: string
-  /** Who the create-once guarantee is scoped to. */
-  scope: string
-  /**
-   * Whether the caller may move repositories between machines. Workspace
-   * transfers run with the hub's own device credentials, so a team member who
-   * could not call the workspace routes must not reach them through here.
-   */
-  admin: boolean
-  /** Which sessions the caller may see, and so which projects it may list. */
-  visible: VisibilityCheck
-  signal?: AbortSignal
-  req?: IncomingMessage
-}
-
-export interface CliOutput {
-  exitCode: number
-  stdout: string
-  stderr: string
-}
-
-export const EXIT = { ok: 0, error: 1, needsInput: 2, timedOut: 3 } as const
 
 export const USAGE = `Usage: ${CLI_NAME} <command> [args]
 
@@ -146,9 +121,11 @@ Start and drive other agent sessions through Cogpit. Output is JSON unless noted
   stop ID... | --children   End sessions and cancel messages still queued for them;
                             --children stops every session you started.
   children [ID]             Sessions started by ID (default: you), with their state.
-  board set YAML|-          Replace your board, the summary pinned above your crew's
-                            composer: title, progress (DONE/TOTAL) and sections of
-                            { title, tone: warning|success, items }. YAML or JSON.
+  board set YAML|-          Replace your board, your own status: the user reads it in
+                            the Status panel without opening your conversation, and a
+                            crew lead's is pinned above its crew's composer. Title,
+                            progress (DONE/TOTAL) and sections of { title,
+                            tone: warning|success, items }. YAML or JSON.
   board progress DONE/TOTAL Move only your board's progress, such as 35/99.
   board get [ID]            Print a session's board (default: yours).
   board clear               Remove your board.
@@ -163,6 +140,8 @@ Start and drive other agent sessions through Cogpit. Output is JSON unless noted
   chat listen on|off        Change your listening setting. --member ID changes
                             another member; --crew ID selects the crew.
                             Tagged members receive full messages even when off.
+${SLACK_USAGE}
+${VIEW_USAGE}
   devices                   Machines this Cogpit can run sessions on.
   projects [--device NAME]  Project folders on this machine or a device.
 
@@ -173,43 +152,8 @@ MESSAGE may be several words, or "-" to read it from stdin.
 Outcomes: running | needs_input | completed | error | not_found | unreachable
 Exit codes: 0 done, 1 error, 2 needs input, 3 still running after --timeout.`
 
-class UsageError extends Error {}
-
 function requireAdmin(inv: CliInvocation, action: string): void {
   if (!inv.admin) throw new Error(`Only an admin can ${action}`)
-}
-
-interface ParsedArgs {
-  positionals: string[]
-  values: Map<string, string>
-  switches: Set<string>
-}
-
-function parseArgs(args: string[], valueFlags: readonly string[], switchFlags: readonly string[]): ParsedArgs {
-  const parsed: ParsedArgs = { positionals: [], values: new Map(), switches: new Set() }
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]
-    if (!arg.startsWith("--") || arg === "--") {
-      parsed.positionals.push(arg)
-      continue
-    }
-    const eq = arg.indexOf("=")
-    const name = arg.slice(2, eq === -1 ? undefined : eq)
-    if (switchFlags.includes(name) && eq === -1) {
-      parsed.switches.add(name)
-    } else if (valueFlags.includes(name)) {
-      const value = eq === -1 ? args[++i] : arg.slice(eq + 1)
-      if (value === undefined) throw new UsageError(`--${name} needs a value`)
-      parsed.values.set(name, value)
-    } else {
-      throw new UsageError(`Unknown option --${name}`)
-    }
-  }
-  return parsed
-}
-
-function json(value: unknown, exitCode: number = EXIT.ok): CliOutput {
-  return { exitCode, stdout: `${JSON.stringify(value, null, 2)}\n`, stderr: "" }
 }
 
 function sessionIdArg(args: ParsedArgs, command: string): string {
@@ -464,7 +408,7 @@ async function newCommand(inv: CliInvocation, rest: string[]): Promise<CliOutput
       if (task) {
         const report = JSON.parse(output.stdout) as { outcome?: string; timedOut?: boolean }
         if (!report.timedOut && (report.outcome === "completed" || report.outcome === "error")) {
-          const current = orchestrationStore().tasks(inv.scope).find((value) => value.id === task.id)
+          const current = orchestrationStore().task(inv.scope, task.id)
           if (current && current.state !== "cancelled") orchestrationStore().updateTask(inv.scope, task.id, { state: report.outcome, result: report, acknowledgedAt: Date.now() }, current.state)
         }
       }
@@ -737,16 +681,18 @@ async function childrenCommand(inv: CliInvocation, rest: string[]): Promise<CliO
   const visibleChildren = []
   for (const id of await sessionChildren(parentId)) { try { await requireSessionAccess(inv, id); visibleChildren.push(id) } catch { /* Omit sessions outside this caller’s view. */ } }
   const located = await locateSessions(visibleChildren)
-  const children = await Promise.all(located.map(async ({ host, sessionId }) => {
-    const state = await host.state(sessionId)
+  const states = await statesAcrossHosts(located)
+  const children = located.map(({ host, sessionId }, index) => {
+    const state = states[index]!
     return {
       sessionId,
       ...deviceField(host),
       outcome: state.outcome,
       ...(state.status ? { status: state.status } : {}),
       ...(state.waiting.length > 0 ? { waiting: state.waiting.length } : {}),
+      ...(state.outcome === "unreachable" && state.error ? { error: state.error } : {}),
     }
-  }))
+  })
   return json({ sessionId: parentId, children })
 }
 
@@ -862,6 +808,8 @@ async function transitionCommand(inv: CliInvocation, rest: string[]): Promise<Cl
   return json(result)
 }
 
+const NEXT_HINT = "Add a Next section with what is left, in order (\"Nothing left\" when done): the user reads it in the Status panel."
+
 /** The calling session, which the board verbs that change a board act on. */
 async function boardOwner(inv: CliInvocation, verb: string): Promise<string> {
   if (!inv.callerSessionId) throw new UsageError(`board ${verb} needs COGPIT_SESSION_ID; run it from a Cogpit session`)
@@ -885,7 +833,8 @@ async function boardCommand(inv: CliInvocation, rest: string[]): Promise<CliOutp
       }
       const content = parseBoardContent(document)
       if (!content) throw new UsageError("board set needs a title, progress or sections")
-      return json(await setSessionBoard(owner, content))
+      const board = await setSessionBoard(owner, content)
+      return json(saysWhatIsLeft(content) ? board : { ...board, hint: NEXT_HINT })
     }
     case "progress": {
       const owner = await boardOwner(inv, "progress")
@@ -965,6 +914,8 @@ const COMMANDS: Record<string, (inv: CliInvocation, rest: string[]) => Promise<C
   children: childrenCommand,
   board: boardCommand,
   chat: chatCommand,
+  slack: slackCommand,
+  view: (inv, rest) => viewCommand(inv, rest),
   fetch: fetchCommand,
   discard: discardCommand,
   devices: devicesCommand,

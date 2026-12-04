@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readFile, writeFile } from "node:fs/promises"
 import { resolve, join } from "node:path"
-import { createProviderInstance, providerSetupCommand } from "../../agents/instanceConfigurations"
+import { createProviderInstance } from "../../agents/instanceConfigurations"
+import { providerSetupCommand } from "../../agents/signIn"
 import { createInstanceRuntime, providerInstanceEnvironment } from "../../agents/instanceRuntime"
 import { createInstanceStore } from "../../agents/instanceStores"
 import { descriptorFor } from "../../../shared/session/agent-descriptors"
@@ -12,6 +13,7 @@ import { scopeParsedSession } from "../../../shared/session/instances"
 import type { AgentRuntime } from "../../agents/runtimeTypes"
 import { subscribe, type StreamBusEvent } from "../../lib/streamBus"
 import { registerPluginSkills } from "../../plugins/skillContext"
+import { resetServerPortForTest, setServerPort } from "../../lib/portFile"
 const originalBrowserHome = process.env.COGPIT_BROWSER_HOME
 beforeEach(() => { process.env.COGPIT_BROWSER_HOME = join(process.env.COGPIT_ORCHESTRATION_ROOT!, "browser") })
 afterEach(() => { if (originalBrowserHome === undefined) delete process.env.COGPIT_BROWSER_HOME; else process.env.COGPIT_BROWSER_HOME = originalBrowserHome })
@@ -24,6 +26,18 @@ async function instance(label: string, args: string[] = []) {
   return { configuration, runtime, store: createInstanceStore(configuration) }
 }
 async function until(predicate: () => boolean, timeout = 10000) { const deadline = Date.now() + timeout; while (!predicate()) { if (Date.now() > deadline) throw new Error("Provider state did not arrive"); await new Promise((resolve) => setTimeout(resolve, 20)) } }
+describe("provider instance environment", () => {
+  afterEach(() => { resetServerPortForTest(); vi.unstubAllEnvs() })
+
+  it("gives the worker this server's port, never one it inherited", async () => {
+    const { configuration } = await instance("Port")
+    vi.stubEnv("COGPIT_PORT", "19384")
+    expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).COGPIT_PORT).toBeUndefined()
+    setServerPort(5200)
+    expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).COGPIT_PORT).toBe("5200")
+  })
+})
+
 describe("provider instances and ACP", () => {
   it("auto-approves full-access sessions while keeping Ask sessions and later turns supervised", async () => {
     const account = await instance("Session permissions")
@@ -119,6 +133,49 @@ describe("provider instances and ACP", () => {
     expect(await account.runtime.listModels()).toMatchObject([
       { value: "", inputModalities: image ? ["text", "image"] : ["text"] },
     ])
+  }, 20000)
+
+  it("awaits the parent readiness gate before a worker receives its first prompt", async () => {
+    const account = await instance("Readiness")
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    let release!: () => void
+    let entered = false
+    let identity: { cwd: string; sessionId?: string } | undefined
+    const pending = account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd), message: "first gated prompt", beforeFirstTurn: (value) => { identity = value; entered = true; return new Promise<void>(resolve => { release = resolve }) } })
+    await until(() => entered)
+    expect(identity?.cwd).toBe(cwd)
+    expect(identity?.sessionId).toContain(account.configuration.id)
+    const files = await account.store.listSessionFiles()
+    expect(files).toHaveLength(1)
+    expect(await readFile(files[0]!.filePath, "utf8")).not.toContain("first gated prompt")
+    release()
+    const started = await pending
+    expect(started.cwd).toBe(cwd)
+    expect(started.sessionId).toBe(identity?.sessionId)
+    expect(await readFile(started.filePath, "utf8")).toContain("first gated prompt")
+  }, 20000)
+
+  it("retains the original authority rejection from a worker readiness callback", async () => {
+    const account = await instance("Revoked readiness")
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const rejected = new Error("Execution grant was revoked")
+    await expect(account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd), message: "must never send", beforeFirstTurn: async () => { throw rejected } })).rejects.toBe(rejected)
+    const files = await account.store.listSessionFiles()
+    expect(await readFile(files[0]!.filePath, "utf8")).not.toContain("must never send")
+  }, 20000)
+
+  it("cancels worker startup while the parent readiness gate is pending", async () => {
+    const account = await instance("Cancelled readiness")
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const controller = new AbortController()
+    let entered = false
+    const pending = account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd), signal: controller.signal, message: "cancelled first prompt", beforeFirstTurn: () => { entered = true; return new Promise<void>((_resolve, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })) } })
+    const rejected = expect(pending).rejects.toThrow("cancelled")
+    await until(() => entered)
+    controller.abort(new Error("startup cancelled"))
+    await rejected
+    const files = await account.store.listSessionFiles()
+    expect(await readFile(files[0]!.filePath, "utf8")).not.toContain("cancelled first prompt")
   }, 20000)
 
   it.each(["interrupt", "stop"] as const)("does not submit a prompt when %s arrives during plugin skill loading", async action => {

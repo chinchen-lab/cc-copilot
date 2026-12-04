@@ -44,7 +44,7 @@ export function packageServer({
     const sourceFilter = (path: string) => !relative(root, path).split(/[\\/]/).some((part) =>
       part === "__tests__" || part === "node_modules" || part.startsWith(".env") || part.endsWith(".local.json") || part.endsWith(".test.ts") || part.endsWith(".test.tsx"),
     )
-    for (const directory of ["server", "shared", "dist", "generated/runtime-plugin-seeds"]) {
+    for (const directory of ["server", "shared", "dist", "generated/runtime-plugin-seeds", "generated/view-kit"]) {
       cpSync(join(root, directory), join(app, directory), { recursive: true, filter: sourceFilter })
     }
     for (const file of ["package.json", "bun.lock"]) copyFileSync(join(root, file), join(app, file))

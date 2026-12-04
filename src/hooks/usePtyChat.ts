@@ -1,5 +1,6 @@
+import type { ComposerCreated } from "@/lib/composerDraftIdentity"
 import { useState, useCallback, useRef, useEffect } from "react"
-import type { SessionSource } from "@/hooks/useLiveSession"
+import type { SessionSource } from "@/lib/sessionSource"
 import type { PermissionsConfig } from "@/lib/permissions"
 import { authFetch } from "@/lib/auth"
 import { deliverCommand } from "@/lib/commandDelivery"
@@ -35,7 +36,8 @@ interface UsePtyChatOpts {
   /** Called when there's no session yet (pending). Should create one and return the new sessionId. */
   onCreateSession?: (
     message: string,
-    images?: Array<{ data: string; mediaType: string }>
+    images?: Array<{ data: string; mediaType: string }>,
+    onCreated?: ComposerCreated,
   ) => Promise<string | null>
 }
 
@@ -73,7 +75,7 @@ export function usePtyChat({ sessionSource, parsedSessionId, cwd, permissions, o
   // When session changes, abort any in-flight request and reset state.
   // During session creation, the sessionId changes from null → UUID when
   // FINALIZE_SESSION fires. In that case, preserve pendingMessages so
-  // useChatScroll can consume them smoothly as turns render.
+  // usePendingPrompts can consume them smoothly as turns render.
   useEffect(() => {
     if (sessionIdRef.current !== sessionId) {
       if (creatingRef.current) {
@@ -110,7 +112,7 @@ export function usePtyChat({ sessionSource, parsedSessionId, cwd, permissions, o
    * the composer can keep it.
    */
   const sendMessage = useCallback(
-    async (text: string, images?: Array<{ data: string; mediaType: string }>): Promise<boolean> => {
+    async (text: string, images?: Array<{ data: string; mediaType: string }>, onCreated?: ComposerCreated): Promise<boolean> => {
       if (readOnly) return false
       // If there's no sessionId yet, this is a pending session — create it first
       if (!sessionId && onCreateSession) {
@@ -121,16 +123,16 @@ export function usePtyChat({ sessionSource, parsedSessionId, cwd, permissions, o
         onPermissionsApplied?.()
 
         try {
-          const newSessionId = await onCreateSession(text, images)
+          const newSessionId = await (onCreated ? onCreateSession(text, images, onCreated) : onCreateSession(text, images))
           if (!newSessionId) {
             // createAndSend handles its own error state; just reset ours
             creatingRef.current = false
             setStatus("idle")
             setPendingMessages([])
-            return true
+            return false
           }
           // Session was created and first message was sent.
-          // Don't clear pendingMessages — useChatScroll will consume them
+          // Don't clear pendingMessages — usePendingPrompts will consume them
           // once the session's turns are rendered, ensuring a smooth transition.
           setStatus("idle")
         } catch (err) {
@@ -138,11 +140,12 @@ export function usePtyChat({ sessionSource, parsedSessionId, cwd, permissions, o
           setError(err instanceof Error ? err.message : "Failed to create session")
           setStatus("error")
           setPendingMessages([])
+          return false
         }
         return true
       }
 
-      if (!sessionId) return true
+      if (!sessionId) return false
 
       setPendingMessages(prev => [...prev, text])
       setStatus("connected")
@@ -208,8 +211,8 @@ export function usePtyChat({ sessionSource, parsedSessionId, cwd, permissions, o
       } catch (err: unknown) {
         deliveryControllers.current.delete(abortController)
         if (err instanceof Error && err.name === "AbortError") {
-          // Intentionally stopped — don't set error
-          return true
+          // Cancellation cannot confirm delivery; keep the composer journal recoverable.
+          return false
         }
         if (activeAbortRef.current === abortController) {
           setError(err instanceof Error ? err.message : "Unknown error")

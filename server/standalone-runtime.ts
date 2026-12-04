@@ -1,6 +1,6 @@
 import { captureLegacyPluginHost } from "./plugins/legacyHost"
-import { existsSync, mkdirSync } from "node:fs"
-import { homedir } from "node:os"
+import { beginServerStart } from "./lib/installState"
+import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import type { AddressInfo } from "node:net"
 
@@ -11,12 +11,13 @@ import {
   getConfig,
   getConfiguredEditionValue,
   loadConfig,
-  saveConfig,
   setConfigPath,
 } from "./config"
 import { removePortFile, setServerPort, writePortFile } from "./lib/portFile"
+import { detachFromParentCogpit } from "./lib/parentCogpit"
 import { startSessionActivityMonitor } from "./lib/sessionActivityMonitor"
 import { startDelegatedRequestWatcher } from "./sessionHosts/delegatedRequests"
+import { startSlack, stopSlack } from "./slack"
 import {
   defaultDataDir,
   hasUsableNetworkCredentials,
@@ -26,6 +27,7 @@ import {
 import { validatePasswordStrength } from "./security"
 import { applyDeploymentEnvironment, deploymentName } from "./lib/deploymentEnvironment"
 import { editionOwnsSignIn, loadEdition } from "./edition"
+import { flushSessionCatalog, startSessionCatalogAfterFirstResponse } from "./sessionCatalog"
 
 export interface StartStandaloneServerOptions {
   staticDir: string
@@ -42,7 +44,6 @@ export interface RunningStandaloneServer {
   port: number
   url: string
   dataDir: string
-  createdConfig?: string
   envPassword: boolean
   dispose: () => Promise<void>
 }
@@ -84,24 +85,14 @@ export async function startStandaloneServer({
   legacyClickUpPath,
 }: StartStandaloneServerOptions): Promise<RunningStandaloneServer> {
   applyDeploymentEnvironment(env)
+  detachFromParentCogpit()
+  // First, before this start writes anything of its own.
+  await beginServerStart(dataDir)
   const legacyPluginHost = await captureLegacyPluginHost(dataDir)
   mkdirSync(dataDir, { recursive: true })
 
-  const configPath = join(dataDir, "config.local.json")
-  setConfigPath(configPath)
-  const configExisted = existsSync(configPath)
+  setConfigPath(join(dataDir, "config.local.json"))
   await loadConfig()
-
-  // Prefer a real Claude installation when both providers are available. The
-  // config module already synthesizes an in-memory Codex-only configuration.
-  let createdConfig: string | undefined
-  if (!configExisted) {
-    const claudeDir = join(homedir(), ".claude")
-    if (existsSync(join(claudeDir, "projects"))) {
-      await saveConfig({ claudeDir })
-      createdConfig = `${configPath} for ${claudeDir}`
-    }
-  }
 
   // Resolve the edition before applying network-password policy. An edition
   // that signs accounts in deliberately ignores the shared password, and a
@@ -144,6 +135,7 @@ export async function startStandaloneServer({
     legacyClickUpPath,
     viteDevUrl: process.env.ELECTRON_RENDERER_URL,
   })
+  startSessionCatalogAfterFirstResponse(composition.httpServer)
   let boundPort: number
   try {
     boundPort = await listen(composition.httpServer, port, host)
@@ -156,6 +148,9 @@ export async function startStandaloneServer({
   if (publishPort) writePortFile(boundPort)
   startSessionActivityMonitor()
   startDelegatedRequestWatcher()
+  // A second server on the same Slack store would open a second Socket Mode connection and split the events.
+  const slack = publishPort || !!process.env.COGPIT_SLACK_DIR
+  if (slack) startSlack()
 
   const urlHost = host.includes(":") ? `[${host}]` : host
   let disposed = false
@@ -164,13 +159,14 @@ export async function startStandaloneServer({
     port: boundPort,
     url: `http://${urlHost}:${boundPort}`,
     dataDir,
-    createdConfig,
     envPassword: !!envPassword,
     dispose: async () => {
       if (disposed) return
       disposed = true
       if (publishPort) removePortFile()
+      if (slack) await stopSlack()
       await composition.dispose()
+      await flushSessionCatalog()
     },
   }
 }

@@ -214,6 +214,18 @@ export async function readClaudeSessionMeta(
             } catch { /* skip */ }
             continue
           }
+          // Same for the CLI's own title: it is written when the session is
+          // renamed, usually long after the head, and outranks the ai-title
+          if (!foundCustomTitle && line.includes('"custom-title"')) {
+            try {
+              const obj = JSON.parse(line)
+              if (obj.type === "custom-title" && obj.customTitle) {
+                customTitle = obj.customTitle
+                foundCustomTitle = true
+              }
+            } catch { /* skip */ }
+            continue
+          }
           if (!line.includes('"user"')) continue
           try {
             const obj = JSON.parse(line)

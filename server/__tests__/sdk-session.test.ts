@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 
 /**
  * Tests for the Claude Agent SDK session lifecycle, with a focus on
@@ -44,7 +44,7 @@ interface CapturedCall {
     env?: NodeJS.ProcessEnv
     plugins?: { type: string; path: string }[]
     systemPrompt?: { type: string; preset: string; append?: string }
-    hooks?: { PreToolUse?: { matcher?: string; hooks: unknown[] }[] }
+    hooks?: { PreToolUse?: { matcher?: string; hooks: unknown[] }[]; UserPromptSubmit?: { timeout?: number; hooks: Array<(input: { cwd: string }) => Promise<{ continue?: boolean } | undefined>> }[]; SessionStart?: unknown; WorktreeCreate?: unknown }
   }
   // Resolves once the session finishes its turn (emits a `result` msg
   // and closes the iterator). Used to wait between turns in tests.
@@ -73,6 +73,31 @@ let releaseHeldQuery: (() => void) | null = null
 let holdQueryAfterMessages = false
 let releaseQueryAfterMessages: (() => void) | null = null
 
+// When set, the next query behaves like the CLI: it reads each prompt, runs the
+// UserPromptSubmit hooks with the session's cwd (a `--worktree` session's
+// worktree) and only then starts the turn. It never calls a SessionStart callback.
+interface NativeCli { cwd: string; runsHooks: boolean; turnsStarted: number; results: number; releaseTurn: (() => void) | null }
+let nativeCli: NativeCli | null = null
+
+async function* nativeCliTurns(cli: NativeCli, prompt: AsyncIterable<unknown>, options: CapturedCall["options"]) {
+  for await (const _input of prompt) {
+    let stopped = false
+    for (const matcher of cli.runsHooks ? options.hooks?.UserPromptSubmit ?? [] : []) {
+      for (const hook of matcher.hooks) if ((await hook({ cwd: cli.cwd }))?.continue === false) stopped = true
+    }
+    if (stopped) {
+      yield { type: "result", is_error: false, result: "Operation stopped by hook" }
+      continue
+    }
+    yield { type: "system", subtype: "init", cwd: cli.cwd }
+    cli.turnsStarted++
+    yield { type: "assistant", message: { content: [] } }
+    await new Promise<void>((resolve) => { cli.releaseTurn = resolve })
+    cli.results++
+    yield { type: "result", is_error: false }
+  }
+}
+
 vi.mock("@anthropic-ai/claude-agent-sdk", () => {
   return {
     query: (args: { prompt: unknown; options: CapturedCall["options"] }) => {
@@ -92,6 +117,11 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => {
       streamInputSpy = vi.fn().mockResolvedValue(undefined)
 
       async function* gen() {
+        if (nativeCli) {
+          yield* nativeCliTurns(nativeCli, args.prompt as AsyncIterable<unknown>, args.options)
+          resolveCompleted()
+          return
+        }
         if (holdQueryOpen) {
           await new Promise<void>((resolve) => { releaseHeldQuery = resolve })
         }
@@ -136,6 +166,16 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => {
       return iter
     },
   }
+})
+
+const failureLog = vi.hoisted(() => ({ logAgentFailure: vi.fn() }))
+vi.mock("../agents/failureLog", () => failureLog)
+// claudeRuntime.start refuses to spawn without a Claude binary on this machine,
+// and CI runners do not all have one; the worktree tests below supply one.
+const claudeBinary = vi.hoisted(() => ({ path: undefined as string | undefined }))
+vi.mock("../agents/claudeExecutable", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/claudeExecutable")>()
+  return { ...actual, claudeCliPath: () => claudeBinary.path ?? actual.claudeCliPath() }
 })
 
 // subagentWatcher pulls in fs — stub it out
@@ -195,6 +235,7 @@ beforeEach(() => {
   releaseHeldQuery = null
   holdQueryAfterMessages = false
   releaseQueryAfterMessages = null
+  nativeCli = null
   vi.clearAllMocks()
 })
 
@@ -263,12 +304,10 @@ describe("sdk-session browser support", () => {
       expect(captured[0].options.systemPrompt?.append).toContain("Speech skill for /tmp")
     } finally { unregister() }
   })
-  it("puts the shim first on PATH and loads the browser plugin", async () => {
-    const { binDir, pluginDir } = await import("../browser/paths")
+  it("puts the shim first on PATH and passes no skills plugin", async () => {
+    const { binDir } = await import("../browser/paths")
     const { ensureShim } = await import("../browser/shim")
-    const { ensurePlugin } = await import("../browser/skill")
     ensureShim("/usr/local/bin/agent-browser")
-    ensurePlugin()
 
     const { createSDKSession } = await loadModule()
     createSDKSession({ sessionId: "browser-env", cwd: "/tmp", message: "hi" })
@@ -277,7 +316,36 @@ describe("sdk-session browser support", () => {
     const { env, plugins } = captured[0].options
     expect(env!.PATH!.split(delimiter)[0]).toBe(binDir())
     expect(env!.COGPIT_SESSION_ID).toBe("browser-env")
-    expect(plugins).toEqual([{ type: "local", path: pluginDir() }])
+    expect(plugins).toBeUndefined()
+  })
+
+  it("holds the first prompt in the native cwd without replacing WorktreeCreate hooks", async () => {
+    holdQueryOpen = true
+    const { createSDKSession, stopSDKSession } = await loadModule()
+    let release!: () => void
+    const gate = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
+    createSDKSession({ sessionId: "setup-gated", cwd: "/project", worktreeName: "custom", message: "First prompt", beforeFirstTurn: gate })
+    const hooks = captured[0].options.hooks!
+    expect(hooks.WorktreeCreate).toBeUndefined()
+    const hook = hooks.UserPromptSubmit![0].hooks[0]
+    let finished = false
+    const running = hook({ cwd: "/custom/native/worktree" }).then((value) => { finished = true; return value })
+    expect(gate).toHaveBeenCalledWith({ sessionId: "setup-gated", cwd: "/custom/native/worktree" })
+    await Promise.resolve(); expect(finished).toBe(false)
+    release(); expect(await running).toEqual({})
+    await hook({ cwd: "/custom/native/worktree" })
+    expect(gate).toHaveBeenCalledOnce()
+    stopSDKSession("setup-gated"); releaseHeldQuery?.()
+  })
+
+  it("blocks rather than ignoring a rejected readiness hook", async () => {
+    holdQueryOpen = true
+    const { createSDKSession, stopSDKSession } = await loadModule()
+    const failed = vi.fn()
+    createSDKSession({ sessionId: "setup-refused", cwd: "/project", message: "Never send", beforeFirstTurn: async () => { throw new Error("setup refused") }, onStartupError: failed })
+    expect(await captured[0].options.hooks!.UserPromptSubmit![0].hooks[0]({ cwd: "/project" })).toMatchObject({ continue: false, decision: "block" })
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: "setup refused" }))
+    stopSDKSession("setup-refused"); releaseHeldQuery?.()
   })
 
   it("tells every agent about the panel and hooks a subagent's browser calls", async () => {
@@ -2208,5 +2276,90 @@ describe("sdk-session user dialogs", () => {
     await expect(pending).resolves.toEqual({ behavior: "cancelled" })
     expect(mod.getSDKUserDialogs("dialog-abort")).toEqual([])
     releaseHeldQuery?.()
+  })
+})
+
+describe("sdk-session native worktree startup", () => {
+  const worktree = "/project/.claude/worktrees/worker"
+  // A cold import of the runtime can outlast waitFor's default second on a slow runner.
+  beforeAll(async () => { await import("../agents/claudeRuntime") })
+  beforeEach(() => { claudeBinary.path = process.execPath })
+  afterEach(() => { claudeBinary.path = undefined })
+
+  async function startWorktreeSession(gate: () => Promise<void>) {
+    const { claudeRuntime } = await import("../agents/claudeRuntime")
+    return claudeRuntime.start({ dirName: "-project", cwd: "/project", worktreeName: "worker", message: "First prompt", beforeFirstTurn: gate })
+  }
+
+  it("readies the worktree the CLI reports and returns before the first turn ends", async () => {
+    const cli: NativeCli = { cwd: worktree, runsHooks: true, turnsStarted: 0, results: 0, releaseTurn: null }
+    nativeCli = cli
+    let release!: () => void
+    const gate = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
+    const started = startWorktreeSession(gate)
+
+    await vi.waitFor(() => expect(gate).toHaveBeenCalledWith(expect.objectContaining({ cwd: worktree, nativeWorktree: true })), { timeout: 10_000 })
+    expect(captured[0].options.hooks!.SessionStart).toBeUndefined()
+    expect(cli.turnsStarted).toBe(0)
+    release()
+
+    const session = await started
+    expect(session.cwd).toBe(worktree)
+    expect(cli.turnsStarted).toBe(1)
+    expect(cli.results).toBe(0)
+    cli.releaseTurn?.()
+  })
+
+  it("stops the first prompt when readiness is refused", async () => {
+    const cli: NativeCli = { cwd: worktree, runsHooks: true, turnsStarted: 0, results: 0, releaseTurn: null }
+    nativeCli = cli
+    const refused = new Error("setup refused")
+
+    await expect(startWorktreeSession(async () => { throw refused })).rejects.toBe(refused)
+    expect(cli.turnsStarted).toBe(0)
+  })
+
+  it("fails instead of waiting forever when the first turn ends without readiness", async () => {
+    const cli: NativeCli = { cwd: worktree, runsHooks: false, turnsStarted: 0, results: 0, releaseTurn: null }
+    nativeCli = cli
+    const gate = vi.fn(async () => {})
+    const started = startWorktreeSession(gate)
+    await vi.waitFor(() => expect(cli.releaseTurn).not.toBeNull(), { timeout: 10_000 })
+    cli.releaseTurn!()
+
+    await expect(started).rejects.toMatchObject({ code: "SPAWN_FAILED" })
+    expect(gate).not.toHaveBeenCalled()
+  })
+})
+
+describe("sdk-session failure log", () => {
+  it("stays quiet when a query answers its turn and then shuts down", async () => {
+    const sdk = await loadModule()
+    const state = sdk.createSDKSession({ sessionId: "quiet-success", cwd: "/tmp", message: "hi" })
+    await waitUntil(() => !state.running && !state.activeQuery)
+    expect(failureLog.logAgentFailure).not.toHaveBeenCalled()
+  })
+
+  it("logs a failed turn once, with the API status", async () => {
+    scriptedMessages = [
+      { type: "assistant", message: { content: [] } },
+      { type: "result", is_error: true, result: "Invalid API key · Fix external API key", api_error_status: 401 },
+    ]
+    const sdk = await loadModule()
+    const state = sdk.createSDKSession({ sessionId: "signed-out", cwd: "/tmp", message: "hi" })
+    await waitUntil(() => !state.running && !state.activeQuery)
+    expect(failureLog.logAgentFailure).toHaveBeenCalledExactlyOnceWith("turn", {
+      sessionId: "signed-out", kind: "claude", message: "Invalid API key · Fix external API key", httpStatus: 401,
+    })
+  })
+
+  it("logs a process that dies with a turn still owed once, not again on shutdown", async () => {
+    scriptedError = new Error("Claude Code process exited with code 1")
+    const sdk = await loadModule()
+    const state = sdk.createSDKSession({ sessionId: "crashed", cwd: "/tmp", message: "hi" })
+    state.onResult = vi.fn()
+    await waitUntil(() => !state.activeQuery)
+    expect(failureLog.logAgentFailure).toHaveBeenCalledOnce()
+    expect(failureLog.logAgentFailure.mock.calls[0][1]).toMatchObject({ sessionId: "crashed", message: expect.stringContaining("exited with code 1") })
   })
 })

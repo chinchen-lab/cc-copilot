@@ -81,6 +81,10 @@ function mountedPaths(): string[] {
 const SHARE_REACHABLE = new Set([
   "/api/sessions/",
   "/api/watch/",
+  // An elided tool result of the shared transcript, which pages and the watch
+  // stream already let the guest read; the server-signed reference names the
+  // transcript and must equal the path's.
+  "/api/tool-result/",
   "/api/session-status/",
   "/api/session-file-changes/",
   "/api/session-config/",
@@ -96,6 +100,10 @@ const SHARE_REACHABLE = new Set([
   "/api/share/interrupt",
   "/api/share/permission",
   "/api/share/answer",
+  // The view sandbox, which holds no data, the list of views and stored
+  // views' finished pages. The path names no session; the route shows a guest
+  // only the views its shared session made.
+  "/api/views",
 ])
 
 /**
@@ -119,6 +127,11 @@ const REACHABLE_SAMPLES: ReadonlyArray<{
   {
     mount: "/api/watch/",
     url: `/api/watch/${SHARE.dirName}/${SHARE.fileName}`,
+    methods: ["GET"],
+  },
+  {
+    mount: "/api/tool-result/",
+    url: `/api/tool-result/${SHARE.dirName}/${SHARE.fileName}`,
     methods: ["GET"],
   },
   {
@@ -169,6 +182,9 @@ const REACHABLE_SAMPLES: ReadonlyArray<{
     tokenScoped: true,
   },
   { mount: "/api/share/answer", url: "/api/share/answer", methods: ["POST"], tokenScoped: true },
+  { mount: "/api/views", url: "/api/views", methods: ["GET"], tokenScoped: true },
+  { mount: "/api/views", url: "/api/views/shell/v1", methods: ["GET"], tokenScoped: true },
+  { mount: "/api/views", url: "/api/views/sales-funnel/v/3", methods: ["GET"], tokenScoped: true },
 ]
 
 /**

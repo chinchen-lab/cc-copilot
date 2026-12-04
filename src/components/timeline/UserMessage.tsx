@@ -1,11 +1,15 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useState, useMemo, useCallback, memo, type ReactNode } from "react"
+import { DisclosureScope, useDisclosure, useDisclosureKey, useTimelineState } from "./disclosure"
+import { useTimelineRowFacts } from "./TimelineRowsProvider"
 import { ChevronDown, ChevronRight, Eye, EyeOff, Hand, Maximize2, Terminal, Pencil, Users } from "lucide-react"
 import ReactMarkdown from "react-markdown"
 import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
 import type { UserContent } from "../../../shared/session/types"
 import { getUserMessageText, getUserMessageImages } from "../../../shared/session/parser"
 import { parseAgentEnvelope } from "../../../shared/session/agentEnvelope"
+import { parseComposerMessage } from "../../../shared/session/composerContext"
+import { ContextChips } from "@/components/ChatInput/ContextChips"
 import {
   extractCommandArgs,
   extractCommandName,
@@ -19,7 +23,7 @@ import {
 import { cn } from "@/lib/utils"
 import { ProcessingIcon } from "@/components/ui/StatusIcons"
 import { TaskNotificationCard } from "./TaskNotificationCard"
-import { DelegatedResultCard } from "./DelegatedResultCard"
+import { DelegatedResultRow } from "./DelegatedResultRow"
 import { parseTaskWakeup } from "../../../shared/contracts/taskWakeup"
 import { CrewChatDeliveryCard } from "./CrewChatDeliveryCard"
 import { parseCrewChatDelivery } from "../../../shared/contracts/crewChat"
@@ -27,6 +31,7 @@ import { LocalCommandOutputCard } from "./LocalCommandOutput"
 import { ImageViewer, type ImageViewerItem } from "./ImageViewer"
 import { useOptionalImageGallery } from "./SessionImageGallery"
 import { Badge } from "@/components/ui/badge"
+import { ReservedImage } from "./ReservedImage"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -60,6 +65,8 @@ function ExpandedCommandContent({ loading, content }: { loading: boolean; conten
 
 // ── Main component ───────────────────────────────────────────────────────
 
+type CommandFetch = null | "loading" | { content: string | null }
+
 interface UserMessageProps {
   content: UserContent
   timestamp: string
@@ -71,19 +78,26 @@ interface UserMessageProps {
 export const UserMessage = memo(function UserMessage({ content, timestamp, onEditCommand, onExpandCommand, compact = false }: UserMessageProps) {
   const { t } = useTranslation()
   const imageGallery = useOptionalImageGallery()
-  const [expanded, setExpanded] = useState(false)
-  const [showRaw, setShowRaw] = useState(false)
-  const [commandExpanded, setCommandExpanded] = useState(false)
-  const [commandContent, setCommandContent] = useState<string | null>(null)
-  const [commandLoading, setCommandLoading] = useState(false)
+  const [expanded, setExpanded] = useDisclosure(useDisclosureKey("user:more"), false)
+  const [showRaw, setShowRaw] = useDisclosure(useDisclosureKey("user:raw"), false)
+  const [commandExpanded, setCommandExpanded] = useDisclosure(useDisclosureKey("user:command"), false)
+  // Fetched once and kept, so a remounted message neither refetches nor resizes.
+  const [commandFetch, setCommandFetch] = useTimelineState<CommandFetch>(useDisclosureKey("user:command:content"), null)
+  const commandLoading = commandFetch === "loading"
+  const commandContent = commandFetch !== null && commandFetch !== "loading" ? commandFetch.content : null
   const [standaloneViewer, setStandaloneViewer] = useState<{ index: number; open: boolean } | null>(null)
 
   const rawText = useMemo(() => getUserMessageText(content), [content])
-  const commandName = useMemo(() => extractCommandName(rawText), [rawText])
-  const commandArgs = useMemo(() => extractCommandArgs(rawText), [rawText])
+  // Context the composer attached is read first and kept exactly as saved: the
+  // cleanup below is for what agents inject, and runs on the typed text alone.
+  const composed = useMemo(() => parseComposerMessage(rawText), [rawText])
+  const outerText = composed?.text ?? rawText
+  const openQuoteSource = useTimelineRowFacts()?.openQuoteSource
+  const commandName = useMemo(() => extractCommandName(outerText), [outerText])
+  const commandArgs = useMemo(() => extractCommandArgs(outerText), [outerText])
   const { sender: teammateId, body: unwrappedText, matched: isTeammate } = useMemo(
-    () => parseAgentEnvelope(rawText),
-    [rawText],
+    () => parseAgentEnvelope(outerText),
+    [outerText],
   )
   const cleanText = useMemo(() => stripSystemTags(unwrappedText), [unwrappedText])
   const wakeup = useMemo(() => parseTaskWakeup(cleanText), [cleanText])
@@ -101,20 +115,20 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
       setCommandExpanded(false)
       return
     }
-    if (commandContent !== null) {
+    if (commandFetch !== null && (commandFetch === "loading" || commandFetch.content !== null)) {
       setCommandExpanded(true)
       return
     }
     if (!onExpandCommand || !commandName) return
-    setCommandLoading(true)
+    setCommandFetch("loading")
     setCommandExpanded(true)
+    let content: string | null = null
     try {
-      const result = await onExpandCommand(commandName, commandArgs ?? undefined)
-      setCommandContent(result)
+      content = await onExpandCommand(commandName, commandArgs ?? undefined)
     } finally {
-      setCommandLoading(false)
+      setCommandFetch({ content })
     }
-  }, [commandContent, onExpandCommand, commandName, commandArgs])
+  }, [commandFetch, setCommandFetch, setCommandExpanded, onExpandCommand, commandName, commandArgs])
 
   const images = useMemo(() => getUserMessageImages(content), [content])
   const imageUrls = useMemo(
@@ -135,10 +149,16 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
   // hidden. The agent envelope and the notification banner are genuinely
   // hidden, so they still count.
   const hasTags = useMemo(
-    () => hasSystemTags(rawText) || isSystemNotification || isTeammate || wakeup !== null || crewDelivery !== null,
-    [rawText, isSystemNotification, isTeammate, wakeup, crewDelivery],
+    () => hasSystemTags(outerText) || isSystemNotification || isTeammate || wakeup !== null || crewDelivery !== null || composed !== null,
+    [outerText, isSystemNotification, isTeammate, wakeup, crewDelivery, composed],
   )
   const displayText = showRaw ? rawText : wakeup || crewDelivery ? "" : textAfterInterrupts
+  const contextImages = useMemo(() => images.map((image, index) => ({
+    id: `message-attachment-${index}`,
+    mediaType: image.source.media_type,
+    data: image.source.data,
+    contextId: composed?.context.find((item) => item.kind === "browser" && item.image === index + 1)?.id,
+  })), [images, composed])
 
   const isTruncated = displayText.length > 500 && !expanded
   const visibleText = isTruncated ? displayText.slice(0, 500) + "..." : displayText
@@ -156,8 +176,8 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
   return (
     <div className="group">
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-1">
-          {hasTags && (
+        {hasTags && (
+          <div className="mb-1 flex items-center gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -173,8 +193,8 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
                   <Eye data-icon="inline-start" /> {t(" Show raw")}</>
               )}
             </Button>
-          )}
-        </div>
+          </div>
+        )}
 
         {!showRaw && isSystemNotification && (
           <div className="mb-2">
@@ -256,13 +276,7 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
                   "transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                 )}
               >
-                <img
-                  src={url}
-                  alt={`Attachment ${i + 1}`}
-                  loading="lazy"
-                  decoding="async"
-                  className="max-h-64 max-w-full rounded-lg object-contain sm:max-w-md"
-                />
+                <ReservedImage src={url} alt={`Attachment ${i + 1}`} maxHeightRem={16} className="rounded-lg sm:max-w-md" />
                 <span className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-md border border-border bg-popover text-foreground/70 opacity-80 backdrop-blur transition-[color,opacity] group-hover/image:text-foreground sm:opacity-0 sm:group-hover/image:opacity-100 sm:group-focus-visible/image:opacity-100">
                   <Maximize2 className="size-3.5" data-icon="icon" />
                 </span>
@@ -276,13 +290,15 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
           </div>
         )}
 
-        {!showRaw && wakeup && <DelegatedResultCard wakeup={wakeup} />}
-        {!showRaw && crewDelivery && <CrewChatDeliveryCard delivery={crewDelivery} />}
+        {!showRaw && wakeup && <DelegatedResultRow wakeup={wakeup} timestamp={timestamp} />}
+        {!showRaw && crewDelivery && <DisclosureScope id="crew"><CrewChatDeliveryCard delivery={crewDelivery} /></DisclosureScope>}
 
         {!showRaw && notifications.length > 0 && (
           <div className="mb-2 flex flex-col gap-2">
-            {notifications.map((n) => (
-              <TaskNotificationCard key={n.taskId} notification={n} />
+            {notifications.map((n, i) => (
+              <DisclosureScope key={n.taskId || i} id={`notification:${i}`}>
+                <TaskNotificationCard notification={n} />
+              </DisclosureScope>
             ))}
           </div>
         )}
@@ -298,13 +314,15 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
         {!showRaw && interrupts.length > 0 && (
           <div className="mb-2 flex flex-col gap-1">
             {interrupts.map((text, i) => (
-              <div key={i} className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+              <div key={i} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Hand className="size-3 shrink-0" data-icon="inline-start" />
-                <span>{text}</span>
+                <span>{text.replace(/^\[|\]$/g, "")}</span>
               </div>
             ))}
           </div>
         )}
+
+        {!showRaw && composed && <ContextChips items={composed.context} attachments={contextImages} onOpenQuoteSource={openQuoteSource} className="mb-2" />}
 
         {visibleText && (
           <div className="max-w-none overflow-hidden break-words text-sm leading-relaxed">

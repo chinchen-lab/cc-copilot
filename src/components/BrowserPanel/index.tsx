@@ -1,16 +1,18 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { TriangleAlert, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/Spinner"
 import { useBrowserSessions, type BrowserActionResult } from "@/hooks/useBrowserSessions"
 import { useBrowserSocket } from "@/hooks/useBrowserSocket"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import { useOpenSession } from "@/contexts/SessionContext"
 import { deviceScopedKey } from "@/lib/device"
+import { shallowEqual } from "@/lib/store"
 import { copyToClipboard } from "@/lib/utils"
 import type { WorkspacePanelProps } from "@/plugin-api"
 import type { BrowserSessionInfo } from "../../../shared/browser/types"
-import { latestBrowserActivity } from "../../../shared/session/browserActivity"
+import { latestBrowserActivity, type BrowserAgentActivity } from "../../../shared/session/browserActivity"
 import { AgentCaption } from "./AgentCaption"
 import { BrowserListFailed, BrowserNoneYet, BrowserNotInstalled, BrowserStopped } from "./BrowserEmptyState"
 import { BrowserNavBar } from "./BrowserNavBar"
@@ -18,6 +20,8 @@ import { BrowserSessionBar } from "./BrowserSessionBar"
 import { browserLabel, canDrive, DEFAULT_BROWSER, drivenBrowser, homeBrowser } from "./browserSessions"
 import { BrowserSkillDialog } from "./BrowserSkillDialog"
 import { BrowserViewport } from "./BrowserViewport"
+import { BrowserAnnotator, freezeFrame, type FrozenFrame } from "./BrowserAnnotator"
+import type { BrowserContext, ComposerAttachment } from "../../../shared/session/composerContext"
 
 /**
  * The Browser panel: one managed browser on screen, streamed over the
@@ -39,8 +43,16 @@ const MANUAL_HOLD_MS = 10_000
 const STILL_AFTER_MS = 3_000
 const NO_SESSIONS: BrowserSessionInfo[] = []
 
-export function BrowserPanel({ context, active, closePanel }: WorkspacePanelProps) {
+function sameActivity(a: BrowserAgentActivity | null, b: BrowserAgentActivity | null): boolean {
+  return a === b || (a !== null && b !== null && shallowEqual(a, b))
+}
+
+export function BrowserPanel({ context, active, closePanel, onAnnotate }: WorkspacePanelProps & {
+  /** Adds an annotation to the message composer; returns why it could not, or null. Absent where there is no composer. */
+  onAnnotate?: (item: BrowserContext, image: ComposerAttachment) => string | null
+}) {
   const { t } = useTranslation()
+  const [frozen, setFrozen] = useState<FrozenFrame | null>(null)
   const [picked, setSelected] = useLocalStorage(deviceScopedKey(SESSION_KEY), DEFAULT_BROWSER)
   const [followAgent, setFollowAgent] = useLocalStorage(deviceScopedKey(FOLLOW_KEY), true)
   const [busy, setBusy] = useState(false)
@@ -70,9 +82,8 @@ export function BrowserPanel({ context, active, closePanel }: WorkspacePanelProp
   // Only a browser the server listed: anything else it would refuse.
   const socket = useBrowserSocket(active && listed ? selected : null, receiveClipboard)
 
-  const currentSessionId = context.session?.sessionId ?? null
-  // Walking the transcript per frame would cost more than painting one.
-  const activity = useMemo(() => latestBrowserActivity(context.session), [context.session])
+  const currentSessionId = context.sessionId
+  const activity = useOpenSession(latestBrowserActivity, sameActivity)
   const driven = drivenBrowser(activity?.session ?? null, sessions, currentSessionId)
   const drivenExists = sessions.some((session) => session.name === driven && !session.archived)
 
@@ -131,6 +142,30 @@ export function BrowserPanel({ context, active, closePanel }: WorkspacePanelProp
   const openPage = useCallback((url: string) => send({ type: "launch", url }), [send])
 
   const frameStatus = useFrameStatus(socket.lastFrameAt)
+  const { frame, page, tabs, pageGeneration } = socket
+  const annotate = useCallback(() => {
+    if (!page) return
+    // The annotation describes the frame it freezes: the page it was drawn
+    // for, its tab and the moment it was drawn. A frame that arrived before the
+    // page last changed, or for another tab, is not labelled as the page now.
+    const drawnFor = frame?.page
+    if (!frame || !drawnFor || frame.pageGeneration !== pageGeneration || frame.header.targetId !== drawnFor.targetId) {
+      setActionError(t("The page is still drawing; try again in a moment"))
+      return
+    }
+    const tab = tabs.find((candidate) => candidate.targetId === frame.header.targetId)
+    const copy = freezeFrame(frame.bitmap, {
+      deviceWidth: frame.header.deviceWidth,
+      deviceHeight: frame.header.deviceHeight,
+      url: drawnFor.url,
+      title: drawnFor.title,
+      browser: selected,
+      ...(tab ? { tab: tab.title || tab.url } : {}),
+      capturedAt: new Date(frame.header.ts).toISOString(),
+    })
+    if (copy) setFrozen(copy)
+    else setActionError(t("The page is still drawing; try again in a moment"))
+  }, [frame, page, tabs, pageGeneration, selected, t])
   const state = socket.state?.state ?? null
   const notInstalled = status?.installed === false || state === "not-installed"
   const live = !notInstalled && state === "live"
@@ -183,6 +218,7 @@ export function BrowserPanel({ context, active, closePanel }: WorkspacePanelProp
           onReload={reload}
           onFollow={follow}
           onCloseTab={closeTab}
+          onAnnotate={onAnnotate && !frozen ? annotate : undefined}
         />
       )}
 
@@ -211,7 +247,8 @@ export function BrowserPanel({ context, active, closePanel }: WorkspacePanelProp
               onOpen={drive ? openPage : undefined}
             />
           ))}
-        {live && (
+        {live && frozen && onAnnotate && <BrowserAnnotator frame={frozen} onAdd={onAnnotate} onCancel={() => setFrozen(null)} />}
+        {live && !frozen && (
           <>
             <BrowserViewport
               className="flex-1"

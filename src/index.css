@@ -212,6 +212,24 @@ html[data-view-transition-kind="fade"]::view-transition-new(app-view) {
   animation: motion-session-enter var(--motion-duration-slow) var(--motion-ease-enter) backwards;
 }
 
+/* Opacity only: the timeline measures row rects while this runs. */
+.motion-fade-enter {
+  animation: motion-fade-enter var(--motion-duration-slow) var(--motion-ease-enter) backwards;
+}
+
+/* Placeholder lines standing in for history not loaded yet. */
+.timeline-reserve {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 1.5rem,
+    color-mix(in oklab, var(--muted) 70%, transparent) 1.5rem 2.25rem,
+    transparent 2.25rem 3.5rem
+  );
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  background-position: 1rem 0;
+}
+
 .motion-list-item {
   --motion-list-index: 0;
   animation: motion-enter var(--motion-duration-base) var(--motion-ease-enter) backwards;
@@ -223,6 +241,13 @@ html[data-view-transition-kind="fade"]::view-transition-new(app-view) {
 .motion-list-item:nth-child(4) { --motion-list-index: 3; }
 .motion-list-item:nth-child(5) { --motion-list-index: 4; }
 .motion-list-item:nth-child(n + 6) { --motion-list-index: 5; }
+
+/* Rows of long lists skip layout and paint while off-screen; the clip margin keeps focus rings. */
+.list-row-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--list-row-size, 72px);
+  overflow-clip-margin: 4px;
+}
 
 .motion-card {
   transform-origin: center;
@@ -278,6 +303,10 @@ html[data-view-transition-kind="fade"]::view-transition-new(app-view) {
   from { opacity: 0; transform: translate3d(0, var(--motion-distance-sm), 0) scale(0.985); }
 }
 
+@keyframes motion-fade-enter {
+  from { opacity: 0; }
+}
+
 @keyframes motion-session-enter {
   from { opacity: 0; transform: translate3d(0, var(--motion-distance-md), 0); }
 }
@@ -330,14 +359,11 @@ html[data-view-transition-kind="fade"]::view-transition-new(app-view) {
   animation: none !important;
 }
 
-mark.find-in-session-highlight {
+::highlight(find-match) {
   background-color: color-mix(in oklab, var(--warning) 35%, transparent);
-  color: inherit;
-  border-radius: 2px;
-  padding: 0;
 }
-mark.find-in-session-active {
-  background-color: color-mix(in oklab, var(--warning) 65%, transparent);
+::highlight(find-active) {
+  background-color: color-mix(in oklab, var(--warning) 75%, transparent);
 }
 
 .terminal-surface {

@@ -11,7 +11,6 @@
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync, statSync } from "node:fs"
-import { createRequire } from "node:module"
 import { posix, win32 } from "node:path"
 
 import type {
@@ -25,15 +24,12 @@ import {
   DETECTED_EXECUTABLE_SOURCES,
 } from "../../shared/contracts/agentExecutable"
 import { getConfig } from "../config"
-import { findExecutableOnPath, isDirectlyLaunchable, nativeBinaryName } from "../lib/binaryResolver"
-import { probeCliVersion } from "../lib/cliProcess"
+import { findExecutableOnPath, isDirectlyLaunchable } from "../lib/binaryResolver"
+import { probeCliVersion, runCli } from "../lib/cliProcess"
+import { findBundledClaude, resolveModule } from "./bundledExecutable"
 
 const BIN_NAME = "claude"
 const NPM_PACKAGE = "@anthropic-ai/claude-code"
-const CLI_BIN_NAME = nativeBinaryName(BIN_NAME)
-
-/** Separator-agnostic so the packaged Windows app is detected too. */
-const ASAR_SEGMENT = /([\\/])app\.asar([\\/])/
 
 export interface ClaudeExecutables {
   /** Directly launchable `claude` on PATH. */
@@ -133,19 +129,6 @@ function findInstalledClaude(): string | undefined {
   return findExecutableOnPath(BIN_NAME, { directOnly: true })
 }
 
-function findBundledClaude(resolveModule: (id: string) => string): string | undefined {
-  try {
-    const platformPkg = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`
-    // Swapping the file name keeps the resolver's own separators, which the
-    // asar rewrite relies on.
-    return resolveModule(`${platformPkg}/package.json`)
-      .replace(/package\.json$/, CLI_BIN_NAME)
-      .replace(ASAR_SEGMENT, "$1app.asar.unpacked$2")
-  } catch {
-    return undefined
-  }
-}
-
 export function discoverClaudeExecutables(
   resolveModule: (id: string) => string,
   probes: DiscoveryProbes = {},
@@ -161,19 +144,31 @@ export function discoverClaudeExecutables(
 
 export type VersionReader = (binPath: string) => number[] | undefined
 
-/** `2.1.220 (Claude Code)` -> `[2, 1, 220]`; undefined if the binary won't answer. */
+/** `2.1.220 (Claude Code)` -> `[2, 1, 220]`. */
+function versionTuple(output: string | null): number[] | undefined {
+  const match = output?.match(/(\d+)\.(\d+)\.(\d+)/)
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined
+}
+
+const VERSION_TIMEOUT_MS = 5_000
+
+/** The binary's version; undefined if it won't answer. */
 function readCliVersionSync(binPath: string): number[] | undefined {
   try {
-    const output = execFileSync(binPath, ["--version"], {
+    return versionTuple(execFileSync(binPath, ["--version"], {
       encoding: "utf-8",
-      timeout: 5_000,
+      timeout: VERSION_TIMEOUT_MS,
       stdio: ["ignore", "pipe", "ignore"],
-    })
-    const match = output.match(/(\d+)\.(\d+)\.(\d+)/)
-    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined
+    }))
   } catch {
     return undefined
   }
+}
+
+/** {@link readCliVersionSync} without blocking: a run that fails or times out has no version either. */
+async function readCliVersion(binPath: string): Promise<number[] | undefined> {
+  const run = await runCli(binPath, ["--version"], VERSION_TIMEOUT_MS)
+  return run.code === 0 && !run.timedOut ? versionTuple(run.stdout) : undefined
 }
 
 function isAtLeast(version: number[], floor: number[]): boolean {
@@ -224,8 +219,6 @@ export function chooseClaudeExecutable(
 
 // ── Live resolution ─────────────────────────────────────────────────────
 
-const resolveModule = (id: string) => createRequire(import.meta.url).resolve(id)
-
 function configuredChoice(): ExecutableChoice {
   return getConfig()?.agentExecutable ?? DEFAULT_EXECUTABLE_CHOICE
 }
@@ -235,18 +228,45 @@ let memo: { key: string; resolved: ResolvedClaudeExecutable | undefined } | unde
 /**
  * The Claude CLI the configured choice resolves to right now. Memoized per
  * choice — resolution shells out to `claude --version` — and recomputed the
- * moment the setting changes.
+ * moment the setting changes. Finding nothing is not memoized, so a CLI
+ * installed while Cogpit runs is picked up by the next session.
  */
 export function resolveClaudeExecutable(): ResolvedClaudeExecutable | undefined {
   const choice = configuredChoice()
   const key = JSON.stringify(choice)
-  if (memo?.key !== key) {
+  if (memo?.key !== key || !memo.resolved) {
     memo = {
       key,
       resolved: chooseClaudeExecutable(choice, discoverClaudeExecutables(resolveModule), readCliVersionSync),
     }
   }
   return memo.resolved
+}
+
+/**
+ * {@link resolveClaudeExecutable} for a caller that must not block: binaries
+ * are discovered afresh and their versions read without stopping the event
+ * loop. The result replaces the memo, so sessions started afterwards use what
+ * this found, a CLI installed since launch included.
+ */
+export async function refreshClaudeExecutable(): Promise<{
+  choice: ExecutableChoice
+  resolved: ResolvedClaudeExecutable | undefined
+}> {
+  const choice = configuredChoice()
+  const key = JSON.stringify(choice)
+  const found = discoverClaudeExecutables(resolveModule)
+  // Only the automatic choice compares versions.
+  const compared = choice.source === "auto" ? [found.installed, found.bundled] : []
+  const versions = new Map(await Promise.all(
+    compared
+      .filter((path): path is string => path !== undefined)
+      .map(async (path) => [path, await readCliVersion(path)] as const),
+  ))
+  const resolved = chooseClaudeExecutable(choice, found, (path) => versions.get(path))
+  // A setting saved while the probes ran makes this answer stale; the memo resolves that one itself.
+  if (JSON.stringify(configuredChoice()) === key) memo = { key, resolved }
+  return { choice, resolved }
 }
 
 /**

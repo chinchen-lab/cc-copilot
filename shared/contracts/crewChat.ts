@@ -30,18 +30,34 @@ export interface CrewChatPage {
   rootId: string
   messages: CrewChatMessage[]
   members: CrewChatMember[]
+  /** Changes whenever `members` does; absent from older servers. */
+  membersVersion?: string
   nextCursor: number
   hasMore: boolean
   canPost: boolean
 }
+
+/**
+ * `GET /api/crew-chat/:id`. With `?knownMembers=<membersVersion>` still
+ * current, `members` is left out. Answers with a weak ETag; send it back as
+ * `If-None-Match` and an unchanged page is a 304.
+ */
+export type CrewChatPageResponse = Omit<CrewChatPage, "members"> & Partial<Pick<CrewChatPage, "members">>
 
 export interface CrewChatDelivery {
   sequence: number
   sessionId: string
   scope: string
   kind: "mention" | "notification"
-  state: "pending" | "accepted" | "skipped"
+  /** `failed` is terminal: the member failed every attempt or stayed busy too long; `error` keeps the last reason. */
+  state: "pending" | "accepted" | "skipped" | "failed"
   error?: string
+  /** Failed attempts so far. */
+  attempts: number
+  /** Epoch ms before which the delivery is not tried again. */
+  nextAttemptAt: number
+  /** Epoch ms of the first busy answer in the current run of them, or 0. */
+  busySince: number
 }
 
 export function crewChatHandles(members: readonly { sessionId: string; name: string }[], rootId: string): Map<string, string> {

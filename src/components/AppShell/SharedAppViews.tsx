@@ -6,8 +6,8 @@ import { Dashboard } from "@/components/Dashboard"
 import { SessionBrowser } from "@/components/session-browser"
 import { Spinner } from "@/components/ui/Spinner"
 import { useAppContext } from "@/contexts/AppContext"
-import { useSessionContext } from "@/contexts/SessionContext"
-import type { HomeModelControls } from "@/components/home/HomeComposer"
+import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
+import type { HomeModelControls, HomeStart } from "@/components/home/HomeComposer"
 import type { EditionMainView } from "@/edition/contract"
 import type { PendingSessionInfo } from "@/components/session-browser/types"
 import type { useAppHandlers } from "@/hooks/useAppHandlers"
@@ -44,7 +44,7 @@ interface ShellNavigation {
   pendingSession: PendingSessionInfo | null
   onStartNewSession: (dirName: string, cwd?: string) => void
   /** Start a session and send its first message in one step. */
-  onStartNewSessionWith: (dirName: string, cwd: string | undefined, message: string) => void
+  onStartNewSessionWith: HomeStart["onStart"]
   /** The model and effort a session started from the home uses. */
   newSessionModel: HomeModelControls
   onStartNewFolder: (cwd: string) => void
@@ -65,7 +65,9 @@ export function PrimarySessionBrowser({
   mobile = false,
   header,
 }: PrimarySessionBrowserProps) {
-  const { sessionSource, session } = useSessionContext()
+  const { sessionSource } = useSessionControls()
+  const sessionCwd = useOpenSession((open) => (open ? open.cwd : null))
+  const { config } = useAppContext()
   const activeSessionKey = sessionSource
     ? `${sessionSource.dirName}/${sessionSource.fileName}`
     : null
@@ -73,9 +75,11 @@ export function PrimarySessionBrowser({
   return (
     <SessionBrowser
       activeSessionKey={activeSessionKey}
-      activeProject={sessionSource && session ? { dirName: sessionSource.dirName, cwd: session.cwd } : null}
+      activeProject={sessionSource && sessionCwd !== null ? { dirName: sessionSource.dirName, cwd: sessionCwd } : null}
       onSelectSession={navigation.actions.handleDashboardSelect}
       onNewSession={navigation.onStartNewSession}
+      onNewFolder={navigation.onStartNewFolder}
+      defaultAgentKind={config.defaultAgentKind}
       creatingSession={navigation.creatingSession}
       pendingSession={navigation.pendingSession}
       onDuplicateSession={navigation.handlers.handleDuplicateSessionByPath}
@@ -127,6 +131,7 @@ export function MissionControlView({ navigation, showProjectHistory = false }: {
             onBrowseProjects={() => setBrowsing(true)}
             onSelectProject={(dirName) => { navigation.onSelectProject(dirName); setBrowsing(true) }}
             start={{ defaultAgentKind: config.defaultAgentKind, model: navigation.newSessionModel, onStart: navigation.onStartNewSessionWith }}
+            freshInstall={config.freshInstall}
           />
         )}
       </div>

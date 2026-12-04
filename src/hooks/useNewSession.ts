@@ -1,15 +1,16 @@
-import { scopeParsedSession, splitInstanceDirName } from "../../shared/session/instances"
+import type { ComposerCreated } from "@/lib/composerDraftIdentity"
 import { useState, useCallback, useRef, type Dispatch } from "react"
 import type { PermissionsConfig } from "@/lib/permissions"
 import type { SessionAction } from "@/hooks/useSessionState"
-import type { SessionSource } from "@/hooks/useLiveSession"
-import type { ParsedSession } from "../../shared/session/types"
-import { parseSession } from "../../shared/session/parser"
+import { nextLoadId, type SessionSource } from "@/lib/sessionSource"
+import type { LoadedSession, SessionController } from "@/lib/sessionLoader"
+import { EMPTY_SESSION_DIGEST, type SessionView } from "../../shared/session/sessionDigest"
 import { authFetch } from "@/lib/auth"
 import { slugifyWorktreeName } from "@/lib/utils"
 import { agentKindForDirName, descriptorFor } from "@/lib/agents"
 import { fetchWithModelFallback } from "@/lib/agents/modelFallback"
 import { rename as renameSession } from "@/hooks/useSessionNames"
+import { rememberStartPrompt } from "@/lib/startPrompts"
 import {
   learnListedAccess,
   rememberCreatedSession,
@@ -20,8 +21,9 @@ import {
 interface UseNewSessionOpts {
   permissionsConfig: PermissionsConfig
   dispatch: Dispatch<SessionAction>
+  sessions: SessionController
   isMobile: boolean
-  onSessionFinalized: (parsed: ParsedSession, source: SessionSource) => void
+  onSessionFinalized: (parsed: SessionView, source: SessionSource) => void
   /** Called when the user sends the first message and session creation begins */
   onCreateStarted?: (message: string) => void
   onModelRejected?: (model: string) => void
@@ -37,7 +39,7 @@ interface CreateSessionResponse {
   dirName: string
   fileName: string
   sessionId: string
-  initialContent?: string
+  cwd?: string
 }
 
 interface SessionsListResponse {
@@ -70,129 +72,34 @@ const EMPTY_SESSION_STATS = {
   turnCount: 0,
 } as const
 
-function buildSessionSource(response: CreateSessionResponse, rawText: string): SessionSource {
-  return {
-    dirName: response.dirName,
-    fileName: response.fileName,
-    rawText,
-    agentKind: agentKindForDirName(response.dirName),
-  }
-}
-
-function buildEmptyParsedSession(response: CreateSessionResponse): ParsedSession {
+function buildEmptySession(response: CreateSessionResponse): SessionView {
   return {
     sessionId: response.sessionId,
     version: "",
     gitBranch: "",
-    cwd: "",
+    cwd: response.cwd ?? "",
     slug: "",
     name: "",
     model: "",
     turns: [],
     stats: { ...EMPTY_SESSION_STATS },
-    rawMessages: [],
+    digest: EMPTY_SESSION_DIGEST,
     agentKind: agentKindForDirName(response.dirName),
   }
 }
 
-function parseInitialSessionContent(rawText: string | undefined, dirName?: string): { rawText: string; parsed: ParsedSession } | null {
-  if (!rawText?.trim()) return null
-  try {
-    return {
-      rawText,
-      parsed: scopeParsedSession(parseSession(rawText), splitInstanceDirName(dirName).instanceId),
-    }
-  } catch {
-    return null
+/** A new session whose transcript is not readable yet; the live stream fills it in from the start. */
+function emptyCreatedSession(response: CreateSessionResponse): LoadedSession {
+  return {
+    parsed: buildEmptySession(response),
+    source: {
+      dirName: response.dirName,
+      fileName: response.fileName,
+      agentKind: agentKindForDirName(response.dirName),
+      watchOffset: 0,
+      loadId: nextLoadId(),
+    },
   }
-}
-
-async function tryLoadSessionContent(
-  response: CreateSessionResponse,
-  controller: AbortController,
-  maxAttempts = 3,
-  delayMs = 100,
-  allowInitialContent = true,
-): Promise<{ rawText: string; parsed: ParsedSession } | null> {
-  if (allowInitialContent) {
-    const initialContent = parseInitialSessionContent(response.initialContent, response.dirName)
-    if (initialContent) {
-      return initialContent
-    }
-  }
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError")
-    const contentRes = await authFetch(
-      `/api/sessions/${encodeURIComponent(response.dirName)}/${encodeURIComponent(response.fileName)}`,
-      { signal: controller.signal }
-    )
-    if (contentRes.ok) {
-      const rawText = await contentRes.text()
-      if (rawText.trim()) {
-        try {
-          return {
-            rawText,
-            parsed: scopeParsedSession(parseSession(rawText), splitInstanceDirName(response.dirName).instanceId),
-          }
-        } catch {
-          // Try again if the file is still mid-write
-        }
-      }
-    }
-    if (attempt < maxAttempts - 1) {
-      await new Promise(r => setTimeout(r, delayMs))
-    }
-  }
-
-  return null
-}
-
-async function hydrateSessionContent(
-  response: CreateSessionResponse,
-  controller: AbortController,
-  dispatch: Dispatch<SessionAction>,
-  initialRawText: string
-): Promise<void> {
-  let lastRawText = initialRawText
-
-  for (let attempt = 0; attempt < 30; attempt++) {
-    if (controller.signal.aborted) return
-    const loaded = await tryLoadSessionContent(response, controller, 1, 0, false)
-    if (loaded && loaded.rawText !== lastRawText) {
-      dispatch({
-        type: "RELOAD_SESSION_CONTENT",
-        session: loaded.parsed,
-        source: buildSessionSource(response, loaded.rawText),
-      })
-      return
-    }
-    lastRawText = loaded?.rawText ?? lastRawText
-    await new Promise(r => setTimeout(r, 200))
-  }
-}
-
-async function finalizeDiscoveredSession(
-  response: CreateSessionResponse,
-  controller: AbortController,
-  dispatch: Dispatch<SessionAction>,
-  isMobile: boolean,
-  onSessionFinalized: (parsed: ParsedSession, source: SessionSource) => void
-): Promise<string> {
-  const loaded = parseInitialSessionContent(response.initialContent, response.dirName)
-  const rawText = loaded?.rawText ?? ""
-  const parsed = loaded?.parsed ?? buildEmptyParsedSession(response)
-  const source = buildSessionSource(response, rawText)
-
-  dispatch({ type: "FINALIZE_SESSION", session: parsed, source, isMobile })
-  onSessionFinalized(parsed, source)
-
-  // Always reconcile against the on-disk JSONL after promotion. This closes
-  // the gap where the create response is missing lines that were flushed just
-  // before the SSE watcher connects.
-  void hydrateSessionContent(response, controller, dispatch, rawText)
-
-  return response.sessionId
 }
 
 /**
@@ -243,6 +150,7 @@ async function recoverCodexSession(
 export function useNewSession({
   permissionsConfig,
   dispatch,
+  sessions,
   isMobile,
   onSessionFinalized,
   onCreateStarted,
@@ -283,7 +191,8 @@ export function useNewSession({
   const createAndSend = useCallback(
     async (
       message: string,
-      images?: Array<{ data: string; mediaType: string }>
+      images?: Array<{ data: string; mediaType: string }>,
+      onCreated?: ComposerCreated,
     ): Promise<string | null> => {
       const dirName = pendingDirNameRef.current
       if (!dirName) return null
@@ -305,10 +214,22 @@ export function useNewSession({
         pendingDirNameRef.current = null
         pendingCwdRef.current = null
         rememberCreatedSession(created.sessionId)
-        const sessionId = await finalizeDiscoveredSession(created, controller, dispatch, isMobile, onSessionFinalized)
+        rememberStartPrompt(created.sessionId, message)
+        // A tail read through the worker, like every other open: its offset
+        // is where the live stream picks up whatever the agent writes next.
+        await sessions.openSession({ dirName: created.dirName, fileName: created.fileName }, {
+          reason: "finalize",
+          recover: () => emptyCreatedSession(created),
+          commit: (loaded) => {
+            const { parsed, source } = loaded.parsed.sessionId ? loaded : { ...loaded, parsed: buildEmptySession(created) }
+            dispatch({ type: "FINALIZE_SESSION", session: parsed, source, isMobile })
+            onCreated?.({ sessionId: parsed.sessionId, cwd: parsed.cwd, dirName: source.dirName })
+            onSessionFinalized(parsed, source)
+          },
+        })
         // Auto-store the derived session name so it appears in sidebar/lists
-        if (sessionName && sessionId) renameSession(sessionId, sessionName)
-        return sessionId
+        if (sessionName) renameSession(created.sessionId, sessionName)
+        return created.sessionId
       }
 
       try {
@@ -349,7 +270,7 @@ export function useNewSession({
         if (!res.ok) {
           // An unconfirmed start is one the server refused to hand over, so a
           // recent session of the caller's would be the wrong one.
-          if (agentKind === "codex" && errorCode !== "SESSION_UNCONFIRMED") {
+          if (agentKind === "codex" && !worktreeEnabled && errorCode !== "SESSION_UNCONFIRMED") {
             const recovered = await recoverCodexSession(dirName, message, startedAt, controller)
             if (recovered) return await adoptCreatedSession(recovered)
           }
@@ -368,7 +289,7 @@ export function useNewSession({
         }
       }
     },
-    [permissionsConfig, model, effort, contextWindowTokens, fastMode, ultracode, mcpConfig, worktreeEnabled, dispatch, isMobile, onSessionFinalized, onCreateStarted, onModelRejected]
+    [permissionsConfig, model, effort, contextWindowTokens, fastMode, ultracode, mcpConfig, worktreeEnabled, dispatch, sessions, isMobile, onSessionFinalized, onCreateStarted, onModelRejected]
   )
 
   const clearCreateError = useCallback(() => setCreateError(null), [])

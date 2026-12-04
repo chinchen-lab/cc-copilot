@@ -22,35 +22,77 @@ describe("AssistantText", () => {
     expect(await screen.findByRole("button", { name: "Response copied" })).toBeInTheDocument()
   })
 
-  it("shows the reasoning effort next to the model", () => {
-    render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" />)
+  it("shows the model and reasoning effort under the turn's answer", () => {
+    const { container } = render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" showMeta />)
 
-    expect(screen.getByText("Opus 5")).toBeInTheDocument()
-    expect(screen.getByText("xhigh")).toBeInTheDocument()
+    const meta = container.querySelector("[data-reply-meta]")
+    expect(meta).toHaveTextContent("Opus 5 · xhigh")
+    expect(screen.getByTitle("Reasoning effort: xhigh")).toBeInTheDocument()
   })
 
   it("omits the effort label when the turn recorded none", () => {
-    render(<AssistantText text="hi" model="claude-opus-5" />)
+    render(<AssistantText text="hi" model="claude-opus-5" showMeta />)
 
     expect(screen.getByText("Opus 5")).toBeInTheDocument()
-    expect(screen.queryByText("xhigh")).not.toBeInTheDocument()
+    expect(screen.queryByText(/xhigh/)).not.toBeInTheDocument()
   })
 
   it("shows effort even when the model is unknown", () => {
-    render(<AssistantText text="hi" model={null} effort="max" />)
+    render(<AssistantText text="hi" model={null} effort="max" showMeta />)
 
     expect(screen.getByText("max")).toBeInTheDocument()
   })
 
   it("shows dot-versioned Copilot model ids with their minor version", () => {
-    render(<AssistantText text="hi" model="claude-opus-5.5" />)
+    render(<AssistantText text="hi" model="claude-opus-5.5" showMeta />)
 
     expect(screen.getByText("Opus 5.5")).toBeInTheDocument()
   })
 
-  it("hides the whole header row in compact mode", () => {
-    render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" compact />)
+  it("never presents the CLI's own <synthetic> messages as a model", () => {
+    const { container } = render(<AssistantText text="API Error" model="<synthetic>" showMeta />)
 
-    expect(screen.queryByText("xhigh")).not.toBeInTheDocument()
+    expect(container.querySelector("[data-reply-meta]")).not.toHaveTextContent("synthetic")
+    expect(screen.getByRole("button", { name: "Copy response" })).toBeInTheDocument()
+  })
+
+  it("keeps text between steps free of meta, offering only copy and quote", () => {
+    const { container } = render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" onQuote={vi.fn()} />)
+
+    expect(container.querySelector("[data-reply-meta]")).toBeNull()
+    expect(screen.queryByText(/Opus 5/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Copy response" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Quote in reply/ })).toBeInTheDocument()
+  })
+
+  it("hides the meta and actions in compact mode", () => {
+    const { container } = render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" showMeta compact />)
+
+    expect(container.querySelector("[data-reply-meta]")).toBeNull()
+    expect(screen.queryByText(/xhigh/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Copy response" })).toBeNull()
+  })
+})
+
+describe("AssistantText quoting", () => {
+  it("quotes the selected part of the reply, or the whole reply without a selection", async () => {
+    const user = userEvent.setup()
+    const onQuote = vi.fn()
+    render(<AssistantText text="First sentence. Second sentence." model={null} onQuote={onQuote} />)
+    await user.click(screen.getByRole("button", { name: /Quote in reply/ }))
+    expect(onQuote).toHaveBeenLastCalledWith("First sentence. Second sentence.")
+    const paragraph = screen.getByText("First sentence. Second sentence.")
+    const range = document.createRange()
+    range.setStart(paragraph.firstChild!, 0)
+    range.setEnd(paragraph.firstChild!, "First sentence.".length)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    screen.getByRole("button", { name: /Quote in reply/ }).click()
+    expect(onQuote).toHaveBeenLastCalledWith("First sentence.")
+  })
+
+  it("offers no quote action without a composer to quote into", () => {
+    render(<AssistantText text="hi" model={null} />)
+    expect(screen.queryByRole("button", { name: /Quote in reply/ })).toBeNull()
   })
 })

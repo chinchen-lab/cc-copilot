@@ -134,14 +134,14 @@ export function ProjectsView({
                 <EmptyDescription>
                   {searchFilter
                     ? t("Try a project name or path.")
-                    : t("Start Claude Code, Codex, or Copilot and its project will appear here.")}
+                    : t("Pick the folder your project lives in, and start your first session there.")}
                 </EmptyDescription>
               </EmptyHeader>
               {!searchFilter && (
                 <EmptyContent>
-                  <Button variant="outline" size="sm" onClick={() => openFolderBrowser()}>
+                  <Button size="sm" onClick={() => openFolderBrowser()}>
                     <FolderSearch data-icon="inline-start" />
-                    {t("Start in a folder")}
+                    {t("Open a folder…")}
                   </Button>
                 </EmptyContent>
               )}
@@ -164,7 +164,7 @@ export function ProjectsView({
                       <button
                         type="button"
                         onClick={() => onSelectProject?.(project.dirName)}
-                        className="motion-list-item group flex w-full flex-col gap-3 px-4 py-3.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-row sm:items-center"
+                        className="motion-list-item list-row-lazy group flex w-full flex-col gap-3 px-4 py-3.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-row sm:items-center"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-3">
                           <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted/40">

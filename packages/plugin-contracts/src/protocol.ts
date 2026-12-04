@@ -2,8 +2,9 @@ import { z } from "zod"
 import { CONTRACT_LIMITS, type JsonValue, parseJson } from "./json.js"
 import { boundedText, identifier, label, parseSchema } from "./schema.js"
 import { PROTOCOL_MAJOR } from "./manifest.js"
-import { integrationRequestSchema, integrationResultSchema, type PluginIntegrationRequest, type PluginIntegrationResult } from "./integrations.js"
+import { integrationRequestBytes, integrationRequestSchema, integrationResultSchema, type PluginIntegrationRequest, type PluginIntegrationResult } from "./integrations.js"
 import { parsePluginMedia, type PluginMedia } from "./media.js"
+import { draftCaptureResultSchema, draftListSchema, draftParamsSchemas, draftTokenSchema, type DraftMethodMap } from "./drafts.js"
 
 const json = z.custom<JsonValue>(() => true)
 const empty = z.strictObject({})
@@ -34,6 +35,30 @@ const httpsUrl = z.string().min(1).max(2048).refine((value) => {
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password } catch { return false }
 }, "Expected an HTTPS URL without credentials")
 const storageKey = identifier
+/** A file reference with a note, added to the composer as a removable context item rather than plain text. */
+export const composerFileContextSchema = z.strictObject({
+  path: z.string().min(1).max(1024),
+  startLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  endLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  text: boundedText(8192).optional(),
+  comment: boundedText(2000).optional(),
+}).refine((value) => (value.startLine === undefined) === (value.endLine === undefined) && (value.startLine === undefined || value.startLine <= value.endLine!), "Invalid line range")
+export type ComposerFileContext = z.infer<typeof composerFileContextSchema>
+/**
+ * Asks the host to start a review session on a pull request of the selected
+ * project. The host pins `headSha`, asks the user for the provider in its own
+ * dialog and prepares the worktree; the plugin never supplies a prompt.
+ * Resolves once the dialog is open: the plugin follows a guide through the
+ * `reviewGuide` operation, and the host opens a work session itself.
+ */
+export const reviewStartSchema = z.strictObject({
+  number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  headSha: z.string().regex(/^[0-9a-f]{40}$/u),
+  purpose: z.enum(["work", "guide"]),
+})
+export type ReviewStartRequest = z.infer<typeof reviewStartSchema>
+const reviewStartResultSchema = z.strictObject({ status: z.literal("opened") })
+export type ReviewStartResult = z.infer<typeof reviewStartResultSchema>
 const paramsSchemas = {
   "lifecycle.ready": empty,
   "connections.request": z.strictObject({ handle: identifier, operationId: identifier, args: z.record(identifier, z.union([z.string(), z.number().finite(), z.boolean()])) }),
@@ -44,10 +69,13 @@ const paramsSchemas = {
   "storage.set": z.strictObject({ key: storageKey, value: json }),
   "storage.delete": z.strictObject({ key: storageKey }),
   "composer.append": z.strictObject({ text: boundedText(CONTRACT_LIMITS.composerBytes) }),
+  "composer.appendContext": composerFileContextSchema,
+  "review.start": reviewStartSchema,
   "navigation.openExternal": z.strictObject({ url: httpsUrl }),
   "navigation.openSession": z.strictObject({ handle: identifier }),
   "settings.get": empty,
   "ui.resize": z.strictObject({ height: z.number().int().min(80).max(800) }),
+  ...draftParamsSchemas,
 } as const
 
 const connectionStatusSchema = z.strictObject({
@@ -58,7 +86,7 @@ const connectionStatusSchema = z.strictObject({
 })
 export type PluginConnectionStatus = z.infer<typeof connectionStatusSchema>
 
-export interface MethodMap {
+export interface MethodMap extends DraftMethodMap {
   "lifecycle.ready": { params: Record<string, never>; result: null }
   "connections.request": { params: { handle: string; operationId: string; args: Record<string, string | number | boolean> }; result: JsonValue }
   "connections.media": { params: { handle: string; operationId: string; args: Record<string, string | number | boolean> }; result: PluginMedia }
@@ -68,6 +96,8 @@ export interface MethodMap {
   "storage.set": { params: { key: string; value: JsonValue }; result: null }
   "storage.delete": { params: { key: string }; result: null }
   "composer.append": { params: { text: string }; result: null }
+  "composer.appendContext": { params: ComposerFileContext; result: null }
+  "review.start": { params: ReviewStartRequest; result: ReviewStartResult }
   "navigation.openExternal": { params: { url: string }; result: null }
   "navigation.openSession": { params: { handle: string }; result: null }
   "settings.get": { params: Record<string, never>; result: JsonValue }
@@ -82,6 +112,8 @@ export type PluginEvent =
   /** The open chat session changed under a live panel; unlike `context`, in-flight requests stay valid. */
   | { protocol: 1; type: "event"; event: "session"; value: { handle: string } | null }
   | { protocol: 1; type: "event"; event: "dispose"; value: null }
+  /** The composer a `drafts` plugin works with changed; sent only to plugins granted `composer: drafts`. */
+  | { protocol: 1; type: "event"; event: "drafts"; value: { token: string } }
 export type FrameMessage = PluginRequest | PluginEvent
   | { protocol: 1; type: "result"; id: string; value: JsonValue }
   | { protocol: 1; type: "media-result"; id: string; value: PluginMedia }
@@ -94,6 +126,7 @@ const eventSchema = z.discriminatedUnion("event", [
   z.strictObject({ protocol: z.literal(PROTOCOL_MAJOR), type: z.literal("event"), event: z.literal("visibility"), value: z.boolean() }),
   z.strictObject({ protocol: z.literal(PROTOCOL_MAJOR), type: z.literal("event"), event: z.literal("session"), value: z.strictObject({ handle: sessionHandle }).nullable() }),
   z.strictObject({ protocol: z.literal(PROTOCOL_MAJOR), type: z.literal("event"), event: z.literal("dispose"), value: z.null() }),
+  z.strictObject({ protocol: z.literal(PROTOCOL_MAJOR), type: z.literal("event"), event: z.literal("drafts"), value: z.strictObject({ token: draftTokenSchema }) }),
 ])
 const envelopeSchema = z.union([
   z.strictObject({ protocol: z.literal(PROTOCOL_MAJOR), type: z.literal("request"), id: requestId, method: z.enum(Object.keys(paramsSchemas) as [PluginMethod, ...PluginMethod[]]), params: json }),
@@ -113,7 +146,9 @@ export function parseFrameMessage(value: unknown): FrameMessage {
     resultEnvelope ? CONTRACT_LIMITS.responseNodes + 16 : CONTRACT_LIMITS.nodes)
   if (message.type === "request") {
     const maxBytes = message.method === "connections.media" ? CONTRACT_LIMITS.messageBytes : message.method === "composer.append" ? CONTRACT_LIMITS.composerBytes + 64
-      : message.method === "storage.set" ? CONTRACT_LIMITS.storageValueBytes : CONTRACT_LIMITS.argumentBytes
+      : message.method === "storage.set" ? CONTRACT_LIMITS.storageValueBytes
+      : message.method === "composer.appendContext" ? 12288
+      : message.method === "integrations.request" ? integrationRequestBytes(message.params) : CONTRACT_LIMITS.argumentBytes
     const params = parseSchema(paramsSchemas[message.method] as z.ZodType, message.params, maxBytes)
     return { ...message, params } as PluginRequest
   }
@@ -124,6 +159,8 @@ export function parseFrameMessage(value: unknown): FrameMessage {
 export function parseMethodResult<M extends PluginMethod>(method: M, value: unknown): MethodMap[M]["result"] {
   if (method === "connections.media") return parsePluginMedia(value) as MethodMap[M]["result"]
   const schema = method === "integrations.request" ? integrationResultSchema : method === "connections.status" ? connectionStatusSchema
+    : method === "review.start" ? reviewStartResultSchema
+    : method === "drafts.list" ? draftListSchema : method === "drafts.capture" ? draftCaptureResultSchema
     : method === "connections.request" || method === "storage.get" || method === "settings.get" ? json : z.null()
   return parseSchema(schema, value, CONTRACT_LIMITS.responseBytes, CONTRACT_LIMITS.responseNodes) as MethodMap[M]["result"]
 }

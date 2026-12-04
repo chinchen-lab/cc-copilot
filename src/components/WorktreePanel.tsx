@@ -257,7 +257,7 @@ export function WorktreePanel({
                 <EmptyMedia variant="icon"><GitBranch /></EmptyMedia>
                 <EmptyTitle>{t("No worktrees")}</EmptyTitle>
                 <EmptyDescription>
-                {t("Create a new session with “Isolate in worktree” enabled")}
+                  {t("Turn on Worktree when you start a session, and its changes stay in a separate copy of this project.")}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

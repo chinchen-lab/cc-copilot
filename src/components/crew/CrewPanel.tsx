@@ -1,5 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, MailCheck, Network, Square, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,7 +19,7 @@ import type { CrewMember, SessionCrew } from "../../../shared/contracts/crew"
 import { shortenModel } from "../../../shared/session/model-names"
 import {
   CREW_DOT,
-  crewMemberName,
+  crewMemberNames,
   crewRequests,
   crewTally,
   crewTree,
@@ -27,9 +27,9 @@ import {
   memberActivity,
   memberCellState,
   startedLabel,
-  type CrewCellState,
   type CrewTreeRow,
 } from "./crewView"
+import { useRowWindow } from "./useRowWindow"
 
 type Filter = "all" | "working" | "needs-you" | "done"
 
@@ -40,35 +40,34 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "done", label: "Done" },
 ]
 
-const CELL: Record<CrewCellState, string> = {
-  working: "bg-success shadow-[0_0_0_2px_color-mix(in_oklch,var(--success)_25%,transparent)]",
-  "needs-you": "bg-warning",
-  done: "bg-muted-foreground/40",
-  failed: "bg-destructive",
-  unreachable: "border border-muted-foreground/50",
-}
-
 /**
  * The crew of the open session, pinned to its root wherever in the crew the
- * user is: a strip with one cell per member, the requests it is blocked on
- * one at a time, and every member in the order it was started.
+ * user is: counts by state, the requests it is blocked on one at a time, and
+ * its members in the order they were started, showing only working ones
+ * until the user picks another filter.
  */
 export function CrewPanel({ context, closePanel }: WorkspacePanelProps) {
   const { t } = useTranslation()
-  const sessionId = context.session?.sessionId ?? null
+  const sessionId = context.sessionId
   const { crew, error, busy, respond, markRead, stop } = useSessionCrew(sessionId)
   const { names } = useSessionNames()
   const [tab, setTab] = useState("overview")
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const mapControls = useCrewMapControls(crew?.rootId ?? "")
-  const byId = useMemo(() => new Map((crew?.members ?? []).map((member) => [member.sessionId, member])), [crew])
   const kinds = useMemo(() => new Map((crew?.members ?? []).flatMap((member) => member.address ? [[member.sessionId, agentKindForDirName(member.address.dirName)] as const] : [])), [crew])
-  const nameOf = (member: CrewMember) => crewMemberName(member, byId, names)
-  const open = (member: CrewMember) => {
+  const memberNames = useMemo(() => (crew ? crewMemberNames(crew, names) : new Map<string, string>()), [crew, names])
+  const nameOf = useCallback((member: CrewMember) => memberNames.get(member.sessionId) ?? member.sessionId, [memberNames])
+  const openSession = context.openSession
+  const open = useCallback((member: CrewMember) => {
     if (member.address && member.device) revealSessionPath(sessionPath(member.address.dirName, member.address.fileName, member.device.id))
-    else if (member.address && context.openSession) context.openSession(member.address.dirName, member.address.fileName)
+    else if (member.address && openSession) openSession(member.address.dirName, member.address.fileName)
     else void revealSessionById(member.sessionId)
-  }
-
+  }, [openSession])
+  const toggle = useCallback((sessionId: string) => setCollapsed((previous) => {
+    const next = new Set(previous)
+    if (!next.delete(sessionId)) next.add(sessionId)
+    return next
+  }), [])
   return (
     <aside aria-label={t("Crew")} className="flex size-full min-h-0 flex-col bg-canvas">
       <div className="flex h-10 shrink-0 items-center gap-2 px-3">
@@ -101,6 +100,8 @@ export function CrewPanel({ context, closePanel }: WorkspacePanelProps) {
                 onOpen={open}
                 onMarkRead={markRead}
                 onStop={stop}
+                collapsed={collapsed}
+                onToggle={toggle}
               />
             </ScrollArea>
           </TabsContent>
@@ -125,9 +126,8 @@ interface CrewSectionProps {
 function CrewRoll({ crew, hereId, nameOf, onOpen }: CrewSectionProps & { hereId: string | null }) {
   const { t } = useTranslation()
   const root = crew.members.find((member) => member.sessionId === crew.rootId)
-  const members = crew.members.filter((member) => member.parentId !== null)
   const tally = crewTally(crew)
-  const since = members[0]?.startedAt
+  const since = crew.members.find((member) => member.parentId !== null)?.startedAt
   return (
     <section aria-label={t("Crew summary")} className="border-b px-3 pb-3 pt-1">
       <div className="flex items-baseline gap-2">
@@ -146,29 +146,6 @@ function CrewRoll({ crew, hereId, nameOf, onOpen }: CrewSectionProps & { hereId:
           {since ? t(" · since {0}", { "0": startedLabel(since) }) : ""}
         </span>
       </div>
-      {members.length > 0 && (
-        <div data-crew-strip className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(6px,1fr))] gap-[3px]" role="list" aria-label={t("One cell per session, in the order they were started")}>
-          {members.map((member) => {
-            const state = memberCellState(member)
-            return (
-              <button
-                key={member.sessionId}
-                type="button"
-                role="listitem"
-                data-crew-cell={state}
-                title={`${nameOf(member)}: ${memberActivity(member)}`}
-                aria-label={`${nameOf(member)}: ${memberActivity(member)}`}
-                onClick={() => document.querySelector(`[data-crew-row="${member.sessionId}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" })}
-                className={cn(
-                  "h-2.5 rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  CELL[state],
-                  member.sessionId === hereId && "outline outline-[1.5px] outline-offset-2 outline-foreground",
-                )}
-              />
-            )
-          })}
-        </div>
-      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
         {tally.working > 0 && <Count dot={CREW_DOT.working} value={tally.working} label={t("working")} />}
         {tally.needsYou > 0 && <Count dot={CREW_DOT["needs-you"]} value={tally.needsYou} label={tally.needsYou === 1 ? t("needs you") : t("need you")} />}
@@ -268,19 +245,22 @@ function CrewSessions({
   onOpen,
   onMarkRead,
   onStop,
+  collapsed,
+  onToggle,
 }: CrewSectionProps & {
   hereId: string | null
   busy: ReadonlySet<string>
   onMarkRead: (parentId: string, taskId: string) => Promise<void>
   onStop: (member: CrewMember) => Promise<void>
+  collapsed: ReadonlySet<string>
+  onToggle: (sessionId: string) => void
 }) {
   const { t } = useTranslation()
-  const [filter, setFilter] = useState<Filter>("all")
-  const rows = crewTree(crew).filter(({ member }) => {
-    if (filter === "all") return true
-    const state = memberCellState(member)
-    return filter === "done" ? state !== "working" && state !== "needs-you" : state === filter
-  })
+  const [filter, setFilter] = useState<Filter>("working")
+  const tree = useMemo(() => crewTree(crew), [crew])
+  const rows = useMemo(() => visibleRows(tree, filter, collapsed), [tree, filter, collapsed])
+  const list = useRef<HTMLUListElement>(null)
+  const range = useRowWindow(list, rows.length)
   return (
     <section aria-label={t("Sessions")} className="px-1.5 py-2.5">
       <div className="mb-1.5 flex items-center gap-2 px-1.5">
@@ -305,10 +285,15 @@ function CrewSessions({
         </div>
       </div>
       {rows.length === 0 ? (
-        <p className="px-1.5 py-4 text-center text-xs text-muted-foreground">{t("No sessions here.")}</p>
+        <div className="flex flex-col items-center gap-1 px-1.5 py-4 text-xs text-muted-foreground">
+          <p>{filter === "working" ? t("Nothing is working right now.") : t("No sessions here.")}</p>
+          {filter !== "all" && (
+            <Button variant="ghost" size="xs" onClick={() => setFilter("all")}>{t("Show all")}</Button>
+          )}
+        </div>
       ) : (
-        <ul className="flex flex-col">
-          {rows.map((row) => (
+        <ul ref={list} className="flex flex-col" style={{ paddingTop: range.before, paddingBottom: range.after }}>
+          {rows.slice(range.start, range.end).map((row) => (
             <CrewRow
               key={row.member.sessionId}
               row={row}
@@ -318,6 +303,8 @@ function CrewSessions({
               onOpen={onOpen}
               onMarkRead={onMarkRead}
               onStop={onStop}
+              collapsed={filter === "all" ? collapsed.has(row.member.sessionId) : undefined}
+              onToggle={onToggle}
             />
           ))}
         </ul>
@@ -326,7 +313,23 @@ function CrewSessions({
   )
 }
 
-function CrewRow({
+/** The rows a filter shows; under All, without the members of folded branches. */
+function visibleRows(tree: readonly CrewTreeRow[], filter: Filter, collapsed: ReadonlySet<string>): CrewTreeRow[] {
+  if (filter !== "all") {
+    return tree.filter(({ member }) => {
+      const state = memberCellState(member)
+      return filter === "done" ? state !== "working" && state !== "needs-you" : state === filter
+    })
+  }
+  let hiddenBelow: number | null = null
+  return tree.filter(({ member, depth }) => {
+    if (hiddenBelow !== null && depth > hiddenBelow) return false
+    hiddenBelow = collapsed.has(member.sessionId) ? depth : null
+    return true
+  })
+}
+
+const CrewRow = memo(function CrewRow({
   row: { member, depth, children },
   here,
   busy,
@@ -334,6 +337,8 @@ function CrewRow({
   onOpen,
   onMarkRead,
   onStop,
+  collapsed,
+  onToggle,
 }: {
   row: CrewTreeRow
   here: boolean
@@ -342,6 +347,8 @@ function CrewRow({
   onOpen: (member: CrewMember) => void
   onMarkRead: (parentId: string, taskId: string) => Promise<void>
   onStop: (member: CrewMember) => Promise<void>
+  collapsed?: boolean
+  onToggle: (sessionId: string) => void
 }) {
   const { t } = useTranslation()
   const state = memberCellState(member)
@@ -353,15 +360,28 @@ function CrewRow({
   return (
     <li
       data-crew-row={member.sessionId}
-      className={cn("group/crew relative rounded-md", here ? "bg-accent" : "hover:bg-accent/60", depth > 0 && "border-l border-border/70")}
+      className={cn("group/crew relative flex items-start rounded-md", here ? "bg-accent" : "hover:bg-accent/60", depth > 0 && "border-l border-border/70")}
       style={{ marginLeft: depth > 0 ? 6 + (depth - 1) * 14 : 0 }}
     >
+      <span className="mt-1.5 flex w-6 shrink-0 justify-center">
+        {children > 0 && collapsed !== undefined && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={collapsed ? t("Expand {0}'s child sessions", { "0": name }) : t("Collapse {0}'s child sessions", { "0": name })}
+            aria-expanded={!collapsed}
+            onClick={() => onToggle(member.sessionId)}
+          >
+            <ChevronRight data-icon="inline-start" className={cn("transition-transform", !collapsed && "rotate-90")} />
+          </Button>
+        )}
+      </span>
       <button
         type="button"
         onClick={() => onOpen(member)}
         aria-current={here ? "true" : undefined}
         aria-label={`${name}, ${activity}`}
-        className="grid w-full grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid min-w-0 flex-1 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className={cn("size-1.5 justify-self-center rounded-full", CREW_DOT[state])} aria-hidden="true" />
         <span className="flex min-w-0 items-center gap-1.5 text-[0.78125rem] font-medium">
@@ -418,4 +438,4 @@ function CrewRow({
       )}
     </li>
   )
-}
+})

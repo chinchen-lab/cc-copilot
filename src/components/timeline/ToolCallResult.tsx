@@ -1,11 +1,16 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useEffect, useId, useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
+import { useDisclosure, useDisclosureKey } from "./disclosure"
 import { Check, Copy } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useCopyWithFeedback } from "@/hooks/useCopyWithFeedback"
 import { cn } from "@/lib/utils"
 import { useIsDarkMode } from "@/hooks/useIsDarkMode"
-import { getLangFromPath, highlightCode } from "@/lib/shiki"
+import { getLangFromPath } from "@/lib/shiki"
+import { useHighlightedTokens } from "@/hooks/useHighlightedTokens"
+import { useToolResultBody } from "@/hooks/useToolResultBody"
+import { fetchFullBody } from "@/lib/toolResultBodies"
+import type { ElidedResult } from "../../../shared/session/types"
 
 export type TokenLine = Array<{ content: string; color?: string }>
 
@@ -15,32 +20,6 @@ const BOXED_CODE_BLOCK_CLASS =
   "min-w-0 max-h-96 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md border bg-muted p-3 font-mono text-xs leading-relaxed text-foreground/85"
 export const TOOL_RESULT_CLASS =
   "min-w-0 max-h-96 overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md bg-muted p-3 font-mono text-xs leading-relaxed text-foreground/85"
-
-export function useHighlightedTokens(
-  code: string,
-  lang: string | null,
-  isDark: boolean,
-): TokenLine[] | null {
-  const [highlighted, setHighlighted] = useState<{
-    code: string
-    lang: string
-    isDark: boolean
-    tokens: TokenLine[] | null
-  } | null>(null)
-
-  useEffect(() => {
-    if (!lang) return
-    let cancelled = false
-    void highlightCode(code, lang, isDark).then((tokens) => {
-      if (!cancelled) setHighlighted({ code, lang, isDark, tokens })
-    }).catch(() => undefined)
-    return () => { cancelled = true }
-  }, [code, lang, isDark])
-
-  return highlighted?.code === code && highlighted.lang === lang && highlighted.isDark === isDark
-    ? highlighted.tokens
-    : null
-}
 
 function HighlightedCodeBlock({
   lines,
@@ -179,28 +158,55 @@ export function previewToolResult(result: string): { text: string; hiddenLines: 
   }
 }
 
+export function formatResultSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 export function ToolResultPanel({
   result,
+  resultRef,
   isError = false,
   filePath,
   renderResult,
 }: {
+  /** The result, or its preview while `resultRef` keeps the body on the server. */
   result: string
+  resultRef?: ElidedResult
   isError?: boolean
   filePath?: string
   renderResult?: (visible: string) => React.ReactNode
 }): React.ReactElement {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useDisclosure(useDisclosureKey("result"), false)
   const [copied, copyResult] = useCopyWithFeedback()
   const resultId = useId()
+  // An elided body is fetched only while expanded, and the fetch is dropped on collapse.
+  const body = useToolResultBody(resultRef, expanded)
+  const text = body.status === "ready" ? body.text : result
   const prettyJson = useMemo(
-    () => !isError && !filePath ? tryPrettyJson(result) : null,
-    [isError, filePath, result],
+    () => !isError && !filePath && (!resultRef || (body.status === "ready" && body.complete)) ? tryPrettyJson(text) : null,
+    [isError, filePath, text, resultRef, body],
   )
-  const formatted = prettyJson ?? result
+  const formatted = prettyJson ?? text
   const preview = useMemo(() => previewToolResult(formatted), [formatted])
   const visible = expanded ? formatted : preview.text
+  const truncated = preview.truncated || Boolean(resultRef)
+  // A copy says when it holds less than the whole output, never passing a part off as all of it.
+  const [copyNotice, setCopyNotice] = useState<string | null>(null)
+  const copyFull = async () => {
+    setCopyNotice(null)
+    if (!resultRef) return copyResult(result)
+    try {
+      const full = await fetchFullBody(resultRef)
+      copyResult(full.text)
+      if (!full.complete) setCopyNotice(`Copied the first ${full.text.length.toLocaleString()} of ${full.total.toLocaleString()} characters: the output is too large to copy whole.`)
+    } catch (error) {
+      copyResult(text)
+      setCopyNotice(`Copied the saved preview only. ${error instanceof Error ? error.message : "The full output could not be loaded."}`)
+    }
+  }
 
   return (
     <section className="mt-3 min-w-0" aria-label={t("Result")}>
@@ -211,7 +217,7 @@ export function ToolResultPanel({
             type="button"
             variant="ghost"
             size="icon-xs"
-            onClick={() => copyResult(result)}
+            onClick={() => { void copyFull() }}
             aria-label={copied ? "Result copied" : "Copy result"}
           >
             {copied ? <Check data-icon="icon" /> : <Copy data-icon="icon" />}
@@ -231,7 +237,9 @@ export function ToolResultPanel({
           </pre>
         )}
       </div>
-      {preview.truncated && (
+      {copyNotice && <p role="status" className="mt-1 text-xs text-warning">{copyNotice}</p>}
+      {resultRef && expanded && <ElidedBodyStatus body={body} stub={resultRef} />}
+      {truncated && (
         <Button
           type="button"
           variant="ghost"
@@ -241,9 +249,33 @@ export function ToolResultPanel({
           aria-expanded={expanded}
           aria-controls={resultId}
         >
-          {expanded ? t("Show less") : preview.hiddenLines > 0 ? `+${preview.hiddenLines} ${preview.hiddenLines === 1 ? "line" : "lines"}` : t("Show more")}
+          {expanded ? t("Show less")
+            : resultRef ? `Show full output (${resultRef.lines.toLocaleString()} ${resultRef.lines === 1 ? "line" : "lines"}, ${formatResultSize(resultRef.bytes)})`
+            : preview.hiddenLines > 0 ? `+${preview.hiddenLines} ${preview.hiddenLines === 1 ? "line" : "lines"}` : t("Show more")}
         </Button>
       )}
     </section>
   )
+}
+
+/** Where an expanded elided body is: loading, partly loaded, or unavailable and why. */
+function ElidedBodyStatus({ body, stub }: { body: ReturnType<typeof useToolResultBody>; stub: ElidedResult }): React.ReactElement | null {
+  if (body.status === "loading") return <p role="status" className="mt-1 text-xs text-muted-foreground">Loading full output ({formatResultSize(stub.bytes)})…</p>
+  if (body.status === "unavailable") {
+    return (
+      <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>Showing the saved preview. {body.message}</span>
+        {(body.reason === "error") && <Button type="button" variant="ghost" size="xs" onClick={body.retry}>Retry</Button>}
+      </div>
+    )
+  }
+  if (body.status === "ready" && !body.complete) {
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
+        <span>Showing {body.text.length.toLocaleString()} of {body.total.toLocaleString()} characters.</span>
+        <Button type="button" variant="ghost" size="xs" onClick={body.loadMore} disabled={body.loadingMore}>{body.loadingMore ? "Loading…" : "Load more"}</Button>
+      </div>
+    )
+  }
+  return null
 }

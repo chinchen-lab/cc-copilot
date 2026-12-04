@@ -1,6 +1,6 @@
 import type { ThemeId } from "@/lib/themes"
 import { createContext, useContext, type Dispatch, type ReactNode } from "react"
-import type { SessionState, SessionAction } from "@/hooks/useSessionState"
+import type { SessionShellState, SessionAction } from "@/hooks/useSessionState"
 import type { AgentKind } from "@/lib/agents"
 
 // ── App Config ──────────────────────────────────────────────────────────────
@@ -11,7 +11,8 @@ export interface AppConfig {
   claudeDir: string | null
   /** Provider used for provider-neutral dashboard controls when no thread is open. */
   defaultAgentKind: AgentKind
-  setClaudeDir: (dir: string | null) => void
+  /** The server started on a machine with no earlier Cogpit data, so new-install defaults apply. */
+  freshInstall: boolean
   showConfigDialog: boolean
   openConfigDialog: () => void
   handleCloseConfigDialog: () => void
@@ -33,7 +34,7 @@ export interface ThemeContext {
 // ── Combined App Context ────────────────────────────────────────────────────
 
 export interface AppContextValue {
-  state: SessionState
+  state: SessionShellState
   dispatch: Dispatch<SessionAction>
   config: AppConfig
   theme: ThemeContext

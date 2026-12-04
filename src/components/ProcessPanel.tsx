@@ -19,10 +19,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import type { ProcessEntry } from "@/hooks/useProcessPanel"
 import { usePty } from "@/contexts/PtyContext"
+import { registerSignInRunner } from "@/lib/agents/signIn"
+import { isRemoteDeviceActive } from "@/lib/device"
 
 const TerminalOutput = lazy(() =>
   import("@/components/TerminalOutput").then((module) => ({ default: module.TerminalOutput })),
 )
+
+/** Output a process tab keeps, and asks the server for no more than. */
+const OUTPUT_LIMIT_CHARS = 100_000
 
 function ProcessOutput({
   process,
@@ -31,6 +36,7 @@ function ProcessOutput({
 }) {
   const { t } = useTranslation()
   const [output, setOutput] = useState("")
+  const [omitted, setOmitted] = useState(false)
   const [connected, setConnected] = useState(false)
   const outputRef = useRef<HTMLPreElement>(null)
 
@@ -38,9 +44,11 @@ function ProcessOutput({
     if (process.type !== "task" || !process.outputPath) return
 
     setOutput("")
+    setOmitted(false)
     setConnected(false)
 
-    const stream = openSessionStream(`/api/task-output?path=${encodeURIComponent(process.outputPath)}`)
+    let kept = ""
+    const stream = openSessionStream(`/api/task-output?path=${encodeURIComponent(process.outputPath)}&tail=${OUTPUT_LIMIT_CHARS}`)
     const es = stream.source
 
     es.onopen = () => setConnected(true)
@@ -48,13 +56,16 @@ function ProcessOutput({
     es.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data)
-        if (data.type === "output" && data.text) {
-          const cleaned = stripAnsi(data.text)
+        if (data.type === "output") {
+          if (typeof data.omittedBytes === "number" && data.omittedBytes > 0) setOmitted(true)
+          const cleaned = data.text ? stripAnsi(data.text) : ""
           if (cleaned) {
-            setOutput((prev) => {
-              const next = prev + cleaned
-              return next.length > 100_000 ? next.slice(-100_000) : next
-            })
+            kept += cleaned
+            if (kept.length > OUTPUT_LIMIT_CHARS) {
+              kept = kept.slice(-OUTPUT_LIMIT_CHARS)
+              setOmitted(true)
+            }
+            setOutput(kept)
           }
         }
       } catch {
@@ -77,6 +88,7 @@ function ProcessOutput({
       ref={outputRef}
       className="flex-1 overflow-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words"
     >
+      {omitted && <span className="block text-muted-foreground">{t("… earlier output omitted")}</span>}
       {output || (
         <span className="text-muted-foreground">
           {connected ? t("Waiting for output...") : t("Connecting...")}
@@ -173,7 +185,8 @@ interface ProcessPanelProps {
   onRemove: (id: string) => void
   onToggleCollapse: () => void
   onRequestTerminal?: () => void
-  onAddTerminalContext?: (text: string) => void
+  /** A terminal selection to add to the composer, with the tab it came from. */
+  onAddTerminalContext?: (text: string, label?: string) => void
   onUpdateStatus?: (id: string, status: ProcessEntry["status"]) => void
   projectDir?: string | null
   onProcessStarted?: (entry: ProcessEntry) => void
@@ -197,6 +210,18 @@ export const ProcessPanel = memo(function ProcessPanel({
   const { t } = useTranslation()
   const pty = usePty()
   const [height, setHeight] = useState(loadHeight)
+
+  // Sign-ins run here, where the user can answer the CLI's prompts. A phone or
+  // another device's session gets the command to copy instead.
+  const { spawnTerminal } = pty
+  const canSignIn = !mobile && pty.status === "connected" && !isRemoteDeviceActive()
+  useEffect(() => {
+    if (!canSignIn || !onProcessStarted) return
+    return registerSignInRunner(({ name, target }) => {
+      const id = spawnTerminal({ name, cwd: projectDir ?? undefined, signIn: { agent: target.kind, instanceId: target.instanceId } })
+      onProcessStarted({ id, name, type: "terminal", status: "running", ...(projectDir ? { source: projectDir } : {}) })
+    })
+  }, [canSignIn, onProcessStarted, projectDir, spawnTerminal])
   const dragRef = useRef<{ startY: number; startH: number } | null>(null)
 
   // Sync PTY session status → ProcessPanel entries
@@ -347,7 +372,7 @@ export const ProcessPanel = memo(function ProcessPanel({
                         autoFocus
                         onRequestNew={onRequestTerminal}
                         onRequestClose={() => handleClose(process)}
-                        onAddContext={onAddTerminalContext}
+                        onAddContext={onAddTerminalContext && ((text) => onAddTerminalContext(text, process.name))}
                       />
                     </Suspense>
                   )}
@@ -362,7 +387,7 @@ export const ProcessPanel = memo(function ProcessPanel({
                     </EmptyMedia>
                     <EmptyTitle>{t("No terminal open")}</EmptyTitle>
                     <EmptyDescription>
-                      {t("Start a terminal here or run a project script from the left.")}
+                      {projectDir ? t("Open a terminal to run commands in this project yourself.") : t("Open a project to start a terminal.")}
                     </EmptyDescription>
                   </EmptyHeader>
                   {onRequestTerminal && projectDir && (

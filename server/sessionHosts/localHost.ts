@@ -1,3 +1,4 @@
+import { assertWorktreeStartAccess } from "../sessionStartup/authorization"
 import { accessLevelOf, startTurn } from "../edition"
 import { accessAtLeast } from "../../shared/contracts/sessionAccess"
 import { OrchestrationError } from "../orchestration/store"
@@ -26,6 +27,8 @@ export const localHost: SessionHost = {
     const inputFields = {
       ...startFields(input),
       retry: { requestId: input.requestId, scope: input.scope },
+      setupScope: input.scope,
+      authorizeStartup: input.worktreeName && input.req ? async () => { assertWorktreeStartAccess(input.req!) } : undefined,
     }
     const started = input.req ? await createSession(inputFields, (runtime, request) => startTurn(input.req!, Date.now(), runtime, request)) : await createSession(inputFields)
     return { sessionId: started.sessionId, dirName: started.dirName }
@@ -75,7 +78,7 @@ export const localHost: SessionHost = {
 
   async queue(sessionId, action, req) {
     const ctx = await queueContext(sessionId, req)
-    return action ? applyQueueAction(ctx, sessionId, action, req) : ctx.dispatcher.store.commands(ctx.conversation.id, ctx.scope)
+    return action ? applyQueueAction(ctx, sessionId, action, req) : ctx.dispatcher.store.openCommands(ctx.conversation.id, ctx.scope)
   },
 
   async stop(sessionId) {

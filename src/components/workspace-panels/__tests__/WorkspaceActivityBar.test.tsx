@@ -25,7 +25,7 @@ vi.mock("@/components/ui/resizable", () => ({
 }))
 
 const context: WorkspacePanelContext = {
-  session: null,
+  sessionId: null,
   sessionChangeKey: 0,
   projectPath: "/repo",
   hasFileChanges: false,
@@ -145,7 +145,7 @@ describe("WorkspaceActivityBar", () => {
         projectFilesNavigationRef: { current: null },
         backgroundAgents: [],
         searchInputRef: { current: null },
-        addProjectContext: vi.fn(),
+        addProjectContext: vi.fn(), addComposerContext: vi.fn(() => null),
         jumpToTurn: vi.fn(),
         toggleServer: vi.fn(),
         serversChanged: vi.fn(),
@@ -178,7 +178,7 @@ describe("WorkspaceActivityBar", () => {
           expanded={expanded} onToggleExpanded={() => setExpanded(!expanded)}
           services={{
             projectFilesRoot: "/repo", projectFilesRequest: null, projectFilesNavigationRef: { current: null }, backgroundAgents: [],
-            searchInputRef: { current: null }, addProjectContext: vi.fn(), jumpToTurn: vi.fn(),
+            searchInputRef: { current: null }, addProjectContext: vi.fn(), addComposerContext: vi.fn(), jumpToTurn: vi.fn(),
             toggleServer: vi.fn(), serversChanged: vi.fn(), loadSession: vi.fn(),
             worktrees: { worktrees: [], loading: false, refetch: vi.fn() },
             worktreeDirName: "test", openWorktreeSession: vi.fn(),

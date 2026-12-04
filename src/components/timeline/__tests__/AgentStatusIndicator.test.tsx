@@ -1,34 +1,33 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  SessionProvider,
-  type SessionChatContextValue,
-  type SessionContextValue,
-} from "@/contexts/SessionContext"
+import { InSession } from "@/__tests__/InSession"
+import type { SessionControls } from "@/contexts/SessionContext"
 import { StreamingOverlayProvider } from "@/contexts/StreamingOverlayContext"
 import { EMPTY_OVERLAY } from "@/lib/streamingOverlay"
-import type { ParsedSession } from "../../../../shared/session/types"
 import { AgentStatusIndicator, LiveElapsed } from "../AgentStatusIndicator"
+import { registerSignInRunner } from "@/lib/agents/signIn"
+import { computeSessionDigest, type SessionDigest, type SessionView } from "../../../../shared/session/sessionDigest"
+import type { RawRecord } from "../../../../shared/session/types"
 
 interface MockSession {
-  rawMessages: Array<Record<string, unknown>>
+  digest: SessionDigest
   turns: []
   sessionId?: string
 }
 
 function completedSession(): MockSession {
   return {
-    rawMessages: [
+    digest: computeSessionDigest([
       { type: "user" },
       { type: "assistant", message: { stop_reason: "end_turn" } },
-    ],
+    ]),
     turns: [],
   }
 }
 
 function awaitingAgentsSession(): MockSession {
   return {
-    rawMessages: [
+    digest: computeSessionDigest([
       { type: "user", message: { role: "user", content: "go" } },
       {
         type: "user",
@@ -36,7 +35,7 @@ function awaitingAgentsSession(): MockSession {
         toolUseResult: { status: "async_launched", agentId: "ag1", description: "Explore the parser" },
       },
       { type: "assistant", message: { stop_reason: "end_turn" } },
-    ],
+    ]),
     turns: [],
   }
 }
@@ -52,28 +51,26 @@ function agentLaunch(toolUseId: string, agentId: string, description: string) {
 
 function agentBatchSession(): MockSession {
   return {
-    rawMessages: [
+    digest: computeSessionDigest([
       { type: "user", message: { role: "user", content: "go" } },
       agentLaunch("tu1", "ag1", "Read the parser"),
       agentLaunch("tu2", "ag2", "Read the renderer"),
       { type: "assistant", message: { stop_reason: "end_turn" } },
       { type: "user", message: { role: "user", content: "<task-notification>\n<task-id>ag1</task-id>\n</task-notification>" } },
       { type: "assistant", message: { stop_reason: "end_turn" } },
-    ],
+    ]),
     turns: [],
   }
 }
 
 function thinkingSession(): MockSession {
   return {
-    rawMessages: [
+    digest: computeSessionDigest([
       { type: "assistant", message: { stop_reason: null } },
-    ],
+    ]),
     turns: [],
   }
 }
-
-const unusedChatContext = {} as SessionChatContextValue
 
 function indicatorWithContext({
   session = completedSession(),
@@ -81,27 +78,29 @@ function indicatorWithContext({
   isCompacting = false,
   pendingInteraction = null,
   agentProgress,
+  dirName,
 }: {
   session?: MockSession
   isLive?: boolean
   isCompacting?: boolean
-  pendingInteraction?: SessionContextValue["pendingInteraction"]
+  pendingInteraction?: SessionControls["pendingInteraction"]
   agentProgress?: Record<string, string>
+  dirName?: string
 } = {}) {
-  const value = {
-    session: session as unknown as ParsedSession,
+  const controls = {
+    sessionSource: dirName ? { dirName, fileName: "s.jsonl", watchOffset: 0, loadId: 1 } : null,
     isLive,
     sseState: "connected",
     isCompacting,
     pendingInteraction,
-  } as SessionContextValue
+  } as SessionControls
 
   return (
-    <SessionProvider value={value} chatValue={unusedChatContext}>
+    <InSession session={session as unknown as SessionView} controls={controls}>
       <StreamingOverlayProvider value={EMPTY_OVERLAY} agentProgress={agentProgress}>
         <AgentStatusIndicator />
       </StreamingOverlayProvider>
-    </SessionProvider>
+    </InSession>
   )
 }
 
@@ -265,5 +264,39 @@ describe("AgentStatusIndicator lifecycle", () => {
 
     act(() => vi.advanceTimersByTime(1_000))
     expect(screen.getByText("2s")).toBeInTheDocument()
+  })
+})
+
+describe("AgentStatusIndicator failed turns", () => {
+  const failedWith = (failureRecord: RawRecord): MockSession => ({
+    digest: computeSessionDigest([{ type: "user", message: { role: "user", content: "hi" } }, failureRecord]),
+    turns: [],
+  })
+  const apiError = (error: string, status: number, text: string) => ({
+    type: "assistant", error, isApiErrorMessage: true, apiErrorStatus: status,
+    message: { model: "<synthetic>", stop_reason: "stop_sequence", content: [{ type: "text", text }] },
+  })
+
+  it("asks to sign in instead of thinking forever, even on a session opened later", () => {
+    render(indicatorWithContext({ isLive: false, session: failedWith(apiError("authentication_failed", 401, "Not logged in · Please run /login")) }))
+    expect(screen.getByRole("alert")).toHaveTextContent("Claude Code isn't signed in.")
+    expect(screen.getByText("It said: Not logged in · Please run /login")).toBeInTheDocument()
+    expect(screen.queryByText("Thinking...")).not.toBeInTheDocument()
+    expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument()
+  })
+
+  it("signs in the account instance the session runs under", () => {
+    const runner = vi.fn()
+    const unregister = registerSignInRunner(runner)
+    render(indicatorWithContext({ session: failedWith(apiError("authentication_failed", 401, "Not logged in")), dirName: "instance__work__-workspace" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    expect(runner).toHaveBeenCalledWith({ target: { kind: "claude", instanceId: "work" }, name: "Sign in to Claude Code" })
+    unregister()
+  })
+
+  it("shows any other API error in red, not as a finished turn", () => {
+    render(indicatorWithContext({ session: failedWith(apiError("rate_limit", 429, "API Error: Rate limited")) }))
+    expect(screen.getByRole("status")).toHaveTextContent("Claude Code stopped with an error.API Error: Rate limited")
+    expect(document.querySelector("[data-agent-ready]")).toBeNull()
   })
 })

@@ -1,5 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
+import { useDisclosure, useDisclosureKey } from "./disclosure"
 import {
   AlertCircle,
   CheckCircle2,
@@ -201,7 +202,7 @@ export function AskUserQuestionCard({
   canAnswer: boolean
 }): React.ReactElement {
   const { t } = useTranslation()
-  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useDisclosure(useDisclosureKey("details"), false)
   const questions = useMemo(() => getQuestions(toolCall), [toolCall])
   const answers = useMemo(() => getAnswers(toolCall, questions), [toolCall, questions])
   const showRawDetails = expandToolPayloads || detailsOpen

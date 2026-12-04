@@ -1,5 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useState, useEffect, useMemo, type ReactNode } from "react"
+import { useState, useMemo, type ReactNode } from "react"
 import { FolderOpen, FolderPlus, FolderSearch } from "lucide-react"
 import {
   Empty,
@@ -18,9 +18,10 @@ import {
 import { FolderBrowser } from "@/components/FolderBrowser"
 import { ProjectFavicon } from "@/components/ProjectFavicon"
 import { useFolderHostName } from "@/hooks/useFolderHostName"
-import { authFetch } from "@/lib/auth"
+import { fetchFolderListing, isHomeRelativePath, isTypedFolderPath } from "@/lib/folders"
 import { parseWorktreePath, shortPath } from "@/lib/format"
 import { nestWorktreeProjects } from "@/lib/projectWorktrees"
+import { useProjects } from "@/lib/projectsStore"
 import { useProjectNames } from "@/hooks/useProjectNames"
 import type { AgentKind } from "@/lib/agents"
 import { agentSwitcherName } from "@/lib/agents/presentation"
@@ -32,21 +33,9 @@ function normalizePath(path: string): string {
   return path.replace(/[\\/]+$/, "") || path
 }
 
-/** Every project the server knows, fetched fresh each time `enabled` turns on. */
+/** Every project the server knows, revalidated each time `enabled` turns on. */
 export function useProjectList(enabled: boolean): ProjectInfo[] {
-  const [projects, setProjects] = useState<ProjectInfo[]>([])
-
-  useEffect(() => {
-    if (!enabled) return
-    const controller = new AbortController()
-    authFetch("/api/projects", { signal: controller.signal })
-      .then(async (res): Promise<ProjectInfo[]> => (res.ok ? await res.json() : []))
-      .then(setProjects)
-      .catch(() => { if (!controller.signal.aborted) setProjects([]) })
-    return () => controller.abort()
-  }, [enabled])
-
-  return projects
+  return useProjects(enabled).projects
 }
 
 /** The project list, or the folder browser in its place. */
@@ -64,6 +53,8 @@ interface ProjectSwitcherListProps {
   initialView?: ProjectSwitcherView
   /** Shown under the project list, not under the folder browser. */
   children?: ReactNode
+  /** Choosing a folder only selects it, as the home does; a message starts the session. */
+  selectsOnly?: boolean
 }
 
 /**
@@ -80,10 +71,13 @@ export function ProjectSwitcherList({
   currentPath,
   initialView = "projects",
   children,
+  selectsOnly = false,
 }: ProjectSwitcherListProps) {
   const { t } = useTranslation()
   const [view, setView] = useState(initialView)
   const [filter, setFilter] = useState("")
+  // A `~` path is the server's to expand; its answer, or why it has none.
+  const [resolving, setResolving] = useState<{ path: string; error: string | null } | null>(null)
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const { names: projectNames } = useProjectNames()
   const hostName = useFolderHostName()
@@ -102,11 +96,22 @@ export function ProjectSwitcherList({
   }, [projects, filter, projectNames])
 
   const folderPath = filter.trim()
-  const isAbsoluteFolderPath = folderPath.startsWith("/")
-    || /^[a-z]:[\\/]/i.test(folderPath)
-    || folderPath.startsWith("\\\\")
-  const canAddFolder = isAbsoluteFolderPath
+  const canAddFolder = isTypedFolderPath(folderPath)
     && !projects.some((project) => normalizePath(project.path) === normalizePath(folderPath))
+  const resolveError = resolving?.path === folderPath ? resolving.error : null
+  const chooseTypedFolder = () => {
+    if (!isHomeRelativePath(folderPath)) {
+      onNewFolder(folderPath)
+      return
+    }
+    setResolving({ path: folderPath, error: null })
+    fetchFolderListing(folderPath)
+      .then((listing) => onNewFolder(listing.path))
+      .catch((error: unknown) => setResolving({
+        path: folderPath,
+        error: error instanceof Error && error.message ? error.message : "This folder could not be opened",
+      }))
+  }
   const current = currentPath
     ? normalizePath(parseWorktreePath(currentPath)?.parentPath ?? currentPath)
     : null
@@ -119,6 +124,9 @@ export function ProjectSwitcherList({
     BROWSE_FOLDERS,
   ]
   const highlight = highlighted !== null && values.includes(highlighted) ? highlighted : values[0]
+  const browseLabel = hostName ? t("Browse folders on {0}…", { "0": hostName }) : t("Browse folders…")
+  // Nothing to list yet: browsing is the one way on, offered as the empty state's own button.
+  const noProjectsYet = projects.length === 0 && !folderPath
 
   if (view === "folders") {
     return (
@@ -127,6 +135,7 @@ export function ProjectSwitcherList({
         projectPaths={new Set(projects.map((project) => normalizePath(project.path)))}
         onStart={onNewFolder}
         onBack={() => setView("projects")}
+        selectsOnly={selectsOnly}
       />
     )
   }
@@ -145,12 +154,30 @@ export function ProjectSwitcherList({
         onValueChange={setFilter}
       />
       <CommandList className="box-content max-h-80 p-1">
-        {filtered.length === 0 && !canAddFolder && (
+        {noProjectsYet ? (
+          <Empty className="border-0 py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><FolderOpen /></EmptyMedia>
+              <EmptyTitle>{t("No projects yet")}</EmptyTitle>
+              <EmptyDescription>{t("Pick the folder your project lives in.")}</EmptyDescription>
+            </EmptyHeader>
+            <CommandGroup className="p-0">
+              <CommandItem
+                value={BROWSE_FOLDERS}
+                onSelect={() => setView("folders")}
+                className="h-8 justify-center gap-2 rounded-md! bg-primary px-3 font-medium text-primary-foreground data-[selected=true]:bg-primary/90 data-[selected=true]:text-primary-foreground [&_svg]:text-primary-foreground! [&>svg:last-child]:hidden"
+              >
+                <FolderSearch data-icon="inline-start" />
+                {browseLabel}
+              </CommandItem>
+            </CommandGroup>
+          </Empty>
+        ) : filtered.length === 0 && !canAddFolder && (
           <Empty className="border-0 py-8">
             <EmptyHeader>
               <EmptyMedia variant="icon"><FolderOpen /></EmptyMedia>
               <EmptyTitle>{t("No projects found")}</EmptyTitle>
-              <EmptyDescription>{t("Try another name, paste an absolute path, or browse the folders.")}</EmptyDescription>
+              <EmptyDescription>{t("Try another name, paste a folder path, or browse the folders.")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -159,14 +186,18 @@ export function ProjectSwitcherList({
             <CommandItem
               value={`folder:${folderPath}`}
               className="motion-list-item h-auto gap-3 px-3 py-2.5"
-              onSelect={() => onNewFolder(folderPath)}
+              onSelect={chooseTypedFolder}
             >
               <FolderPlus data-icon="inline-start" className="size-4 shrink-0 text-foreground" />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{t("Start in this folder")}</div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {folderPath} · {agentSwitcherName(defaultAgentKind)}
-                </div>
+                <div className="text-sm font-medium">{selectsOnly ? t("Use this folder") : t("Start in this folder")}</div>
+                {resolveError ? (
+                  <div role="alert" className="truncate text-xs text-destructive">{resolveError}</div>
+                ) : (
+                  <div className="truncate text-xs text-muted-foreground">
+                    {folderPath} · {agentSwitcherName(defaultAgentKind)}
+                  </div>
+                )}
               </div>
             </CommandItem>
           )}
@@ -201,18 +232,18 @@ export function ProjectSwitcherList({
           })}
         </CommandGroup>
         {/* Sticky at the foot of the scrolling list, over its padding, so it shows however many projects there are. */}
-        <CommandGroup className="sticky -bottom-1 border-t bg-popover p-0 py-1">
-          <CommandItem
-            value={BROWSE_FOLDERS}
-            className="h-auto gap-3 px-3 py-2.5"
-            onSelect={() => setView("folders")}
-          >
-            <FolderSearch data-icon="inline-start" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {hostName ? t("Browse folders on {0}…", { "0": hostName }) : t("Browse folders…")}
-            </span>
-          </CommandItem>
-        </CommandGroup>
+        {!noProjectsYet && (
+          <CommandGroup className="sticky -bottom-1 border-t bg-popover p-0 py-1">
+            <CommandItem
+              value={BROWSE_FOLDERS}
+              className="h-auto gap-3 px-3 py-2.5"
+              onSelect={() => setView("folders")}
+            >
+              <FolderSearch data-icon="inline-start" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{browseLabel}</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
       </CommandList>
       {children}
     </Command>

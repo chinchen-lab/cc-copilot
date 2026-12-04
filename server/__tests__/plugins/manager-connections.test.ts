@@ -343,6 +343,10 @@ describe("host-owned plugin connections and state", () => {
   it("uses signed composer permission and preserves project KV across disable and rollback", async () => {
     let activation = await lease()
     expect(await manager.call(req, activation.id, request("composer.append", { text: "Reviewable draft" }))).toBeNull()
+    const review = { number: 7, headSha: "b".repeat(40), purpose: "work" }
+    await expect(manager.call(req, activation.id, request("composer.appendContext", { path: "src/a.ts", text: "+ new" }))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+    await expect(manager.call(req, activation.id, request("review.start", review))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+    await expect(manager.startReviewSession(req, activation.id, { ...review, purpose: "work", agent: "claude", instanceId: "default" })).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
     expect(await manager.call(req, activation.id, request("navigation.openExternal", { url: "https://example.com/item" }))).toBeNull()
     await manager.call(req, activation.id, request("storage.set", { key: "setting", value: { value: 7 } }))
     expect(await manager.call(req, activation.id, request("storage.get", { key: "setting" }))).toEqual({ value: 7 })
@@ -354,6 +358,28 @@ describe("host-owned plugin connections and state", () => {
     activation = await lease()
     expect(await manager.call(req, activation.id, request("storage.get", { key: "setting" }))).toEqual({ value: 7 })
     await expect(manager.call(req, activation.id, request("storage.set", { key: "large", value: "x".repeat(1024) }))).rejects.toMatchObject({ code: "RATE_LIMITED" })
+  })
+  it("grants review sessions and file references only to a plugin signed with them, and still needs its GitHub grant to start one", async () => {
+    await install(signedPackage(authority, { connection: definition(), composer: true, review: true, navigation: true, storage: { scope: "project", quotaKiB: 1 }, version: "1.1.0", metadataVersion: 2, retained: [installed] }))
+    const activation = await lease()
+    expect(await manager.call(req, activation.id, request("composer.appendContext", { path: "src/a.ts", startLine: 2, endLine: 2, text: "+ new", comment: "Rename" }))).toBeNull()
+    expect(await manager.call(req, activation.id, request("review.start", { number: 7, headSha: "b".repeat(40), purpose: "guide" }))).toEqual({ status: "opened" })
+    await expect(manager.startReviewSession(req, activation.id, { number: 7, headSha: "b".repeat(40), purpose: "guide", agent: "claude", instanceId: "default" })).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+  })
+  it("refuses saved drafts to a developer-signed package even when it declares the grant", async () => {
+    let activation = await lease()
+    await expect(manager.call(req, activation.id, request("drafts.list", {}))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+    await install(signedPackage(authority, { connection: definition(), drafts: true, version: "1.1.0", metadataVersion: 2, retained: [installed] }))
+    activation = await lease()
+    expect(manager.snapshot().privilegedPluginIds).toEqual([])
+    await expect(manager.call(req, activation.id, request("drafts.list", {}))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED", message: expect.stringContaining("bundled with Cogpit") })
+  })
+  it("never lets a developer-signed package run or configure worktree setup", async () => {
+    await install(signedPackage(authority, { connection: definition(), integrations: [{ id: "worktreeSetup", operations: ["snapshot", "propose"] }], version: "1.1.0", metadataVersion: 2, retained: [installed] }))
+    const activation = await lease()
+    expect(await manager.worktreeSetupGrant(directory)).toBeNull()
+    await expect(manager.call(req, activation.id, request("integrations.request", { integration: "worktreeSetup", operation: "snapshot" }))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+    await expect(manager.confirmWorktreeSetup(req, activation.id, "6f1c2b1e-8a4b-4c1d-9e2f-3a4b5c6d7e8f")).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
   })
   it.each([true, false])("blocks activations while old state writes drain and clears the barrier after allowed=%s", async permitted => {
     const activation = await lease()
@@ -466,5 +492,22 @@ describe("host-owned plugin connections and state", () => {
     const cleared = await manager.selectResource(req, { ...address, resourceId: "account", value: null, expectedRevision: manager.connectionRevision }, options)
     expect(cleared.connections[0]).toMatchObject({ status: "environment", readOnly: true, selected: {} })
     expect(await readFile(join(directory, "runtime-plugin-connections", "connections.json"), "utf8")).not.toContain(preferred)
+  })
+
+  it("transcribes a composer recording only through the plugin's declared dictation operation", async () => {
+    const recording = { mimeType: "audio/wav", bytes: Uint8Array.from([82, 73, 70, 70]).buffer }
+    await expect(manager.dictate(req, (await lease()).id, recording)).rejects.toMatchObject({ code: "PERMISSION_REQUIRED" })
+    const get = (path: string) => ({ audience: "setup", origin: "https://api.example.com", method: "GET", path: [{ literal: path }], args: {}, query: {} })
+    const speech = parseConnectionDefinition({ version: 1, id: "catalog", label: "Speech", secret: { id: "token", label: "Token" }, auth: { header: "Authorization", scheme: "bearer" }, validationOperation: "validate", resources: {},
+      operations: { validate: get("validate"), transcribe: { ...get("transcribe"), audience: "panel", method: "POST", upload: { type: "audio", mimeTypes: ["audio/wav"], maxBytes: 1024 } } } })
+    await install(signedPackage(authority, { version: "1.1.0", metadataVersion: 2, retained: [installed], connection: speech,
+      contributes: { panels: [], dictation: { title: "Dictate", connection: "catalog", operation: "transcribe", text: "/result/text" } } }))
+    await expect(manager.dictate(req, (await lease()).id, recording)).rejects.toMatchObject({ code: "CONNECTION_REQUIRED" })
+    await manager.setCredential(req, { ...mutation(), secret: token }, options)
+    transport.mockImplementation(async input => input.path === "/transcribe" ? { result: { text: "Hello there." } } : response(input.path))
+    expect(await manager.dictate(req, (await lease()).id, recording)).toEqual({ text: "Hello there." })
+    expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({ path: "/transcribe", method: "POST", upload: recording }))
+    transport.mockImplementation(async input => input.path === "/transcribe" ? { result: { words: [] } } : response(input.path))
+    await expect(manager.dictate(req, (await lease()).id, recording)).rejects.toMatchObject({ code: "INVALID_RESPONSE" })
   })
 })

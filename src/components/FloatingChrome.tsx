@@ -1,12 +1,15 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { memo, useMemo, useState } from "react"
+import { memo, useMemo, useState, type ComponentProps } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
   Activity,
   ArrowRightLeft,
+  BookOpen,
+  Bug,
   ChartColumn,
   ChevronRight,
   Globe,
+  Keyboard,
   MoreHorizontal,
   PanelLeftOpen,
   Settings,
@@ -22,6 +25,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -41,7 +45,7 @@ import { TokenUsageIndicator } from "@/components/TokenUsageWidget"
 import { UsageCostDialog } from "@/components/UsageCostDialog"
 import { FLOATING_PILL } from "@/components/header-shared"
 import { useAppContext } from "@/contexts/AppContext"
-import { useSessionContext } from "@/contexts/SessionContext"
+import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useSessionInventoryOptional } from "@/contexts/SessionInventoryContext"
 import { useEditionUi } from "@/edition/hooks"
 import { useCapability } from "@/hooks/useCapability"
@@ -52,7 +56,23 @@ import { can } from "@/lib/capabilities"
 import { parseSubAgentPath } from "@/lib/format"
 import { agentKindForDirName, capabilitiesFor, getResumeCommand } from "@/lib/agents"
 import { cn, copyToClipboard } from "@/lib/utils"
-import { extractPullRequests, mergePullRequests } from "../../shared/session/prLinks"
+import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../shared/helpLinks"
+import { extractPullRequests, mergePullRequests, type SessionPullRequest } from "../../shared/session/prLinks"
+
+type OpenSessionPillProps = Omit<ComponentProps<typeof SessionPill>, "session" | "pullRequests"> & {
+  scannedPullRequests: SessionPullRequest[] | undefined
+}
+
+/** The pill shows the session as it streams; the chrome around it does not re-render with it. */
+function OpenSessionPill({ scannedPullRequests, ...pill }: OpenSessionPillProps) {
+  const session = useOpenSession((open) => open)
+  const turns = session?.turns
+  const pullRequests = useMemo(
+    () => mergePullRequests(extractPullRequests(turns ?? []), scannedPullRequests),
+    [turns, scannedPullRequests],
+  )
+  return session && <SessionPill session={session} pullRequests={pullRequests} {...pill} />
+}
 
 interface FloatingChromeProps {
   /** Whether the sidebar is toggled on — decides if the expand pill is offered. */
@@ -75,6 +95,7 @@ interface FloatingChromeProps {
   onToggleSidebar: () => void
   onKillAll: () => void
   onOpenSettings: () => void
+  onOpenKeyboardShortcuts: () => void
   onLogout: () => void
   /** Opens an edition main view, from the account control. */
   onOpenMainView: (id: string) => void
@@ -102,12 +123,15 @@ export const FloatingChrome = memo(function FloatingChrome({
   onToggleSidebar,
   onKillAll,
   onOpenSettings,
+  onOpenKeyboardShortcuts,
   onLogout,
   onOpenMainView,
 }: FloatingChromeProps) {
   const { t } = useTranslation()
   const { config: { networkUrl, defaultAgentKind } } = useAppContext()
-  const { session, sessionSource, isLive, permissions, actions } = useSessionContext()
+  const { sessionSource, isLive, permissions, actions } = useSessionControls()
+  const sessionId = useOpenSession((open) => open?.sessionId ?? null)
+  const sessionCwd = useOpenSession((open) => open?.cwd)
   const inventory = useSessionInventoryOptional()
   const { AccountControl, SessionHeaderActions } = useEditionUi()
   const canViewUsage = useCapability("viewUsage")
@@ -116,24 +140,19 @@ export const FloatingChrome = memo(function FloatingChrome({
   const [monitorOpen, setMonitorOpen] = useState(false)
   const [cmdCopied, copyCmd] = useCopyWithFeedback()
 
-  const sessionTurns = session?.turns
   const scanned = inventory?.sessions.find(
-    (candidate) => candidate.sessionId === session?.sessionId,
+    (candidate) => candidate.sessionId === sessionId,
   )?.pullRequests
-  const pullRequests = useMemo(
-    () => mergePullRequests(extractPullRequests(sessionTurns ?? []), scanned),
-    [sessionTurns, scanned],
-  )
-  const archiveToggle = useSessionArchiveToggle(session?.sessionId ?? "", isLive, permissions.archive)
+  const archiveToggle = useSessionArchiveToggle(sessionId ?? "", isLive, permissions.archive)
   const activeAgentKind = sessionSource
     ? sessionSource.agentKind ?? agentKindForDirName(sessionSource.dirName)
     : defaultAgentKind
   const isSubAgent = sessionSource ? parseSubAgentPath(sessionSource.fileName) !== null : false
 
   function handleCopyResumeCmd(): void {
-    if (!session) return
+    if (sessionId === null) return
     const agentKind = sessionSource?.agentKind ?? agentKindForDirName(sessionSource?.dirName ?? null)
-    copyCmd(getResumeCommand(agentKind, session.sessionId, session.cwd))
+    copyCmd(getResumeCommand(agentKind, sessionId, sessionCwd))
   }
 
   function handleCopyNetworkUrl(): void {
@@ -171,7 +190,7 @@ export const FloatingChrome = memo(function FloatingChrome({
             />
           )}
 
-          {session && isSubAgent && onBackToMain && (
+          {sessionId !== null && isSubAgent && onBackToMain && (
             <Button
               type="button"
               variant="ghost"
@@ -184,12 +203,11 @@ export const FloatingChrome = memo(function FloatingChrome({
             </Button>
           )}
 
-          {session && (
-            <SessionPill
-              session={session}
+          {sessionId !== null && (
+            <OpenSessionPill
               sessionSource={sessionSource}
               isLive={isLive}
-              pullRequests={pullRequests}
+              scannedPullRequests={scanned}
               copied={cmdCopied}
               creatingSession={creatingSession}
               onCopyResume={handleCopyResumeCmd}
@@ -199,9 +217,9 @@ export const FloatingChrome = memo(function FloatingChrome({
             />
           )}
 
-          {session && !isSubAgent && <CrewParentPill sessionId={session.sessionId} />}
+          {sessionId !== null && !isSubAgent && <CrewParentPill sessionId={sessionId} />}
 
-          {session && onShowWorkflows && (workflowCount ?? 0) > 0 && (
+          {sessionId !== null && onShowWorkflows && (workflowCount ?? 0) > 0 && (
             <Button
               variant="ghost"
               size="xs"
@@ -222,7 +240,8 @@ export const FloatingChrome = memo(function FloatingChrome({
         <div className="electron-no-drag window-inset-end pointer-events-auto flex shrink-0 items-center gap-1.5">
           <ThemeToggleButton className={cn(FLOATING_PILL, "size-8 shrink-0")} />
           <div className={cn(FLOATING_PILL, PILL_ROW, "empty:hidden")}>
-            <LeakIndicator onReview={() => setMonitorOpen(true)} />
+            {/* The scan sees every agent process on the machine; before any session it can only be another app's. */}
+            {(!inventory || inventory.sessions.length > 0) && <LeakIndicator onReview={() => setMonitorOpen(true)} />}
           </div>
           <div className={cn(FLOATING_PILL, PILL_ROW, "empty:hidden")}>
             <TokenUsageIndicator agentKind={activeAgentKind} />
@@ -230,17 +249,17 @@ export const FloatingChrome = memo(function FloatingChrome({
           <div className={cn(FLOATING_PILL, PILL_ROW, "empty:hidden")}>
             <DeviceSwitcher />
           </div>
-          {session && capabilitiesFor(activeAgentKind).sharing && can("share") && (
+          {sessionId !== null && capabilitiesFor(activeAgentKind).sharing && can("share") && (
             <div className={cn(FLOATING_PILL, PILL_ROW)}>
-              <ShareButton sessionId={session.sessionId} />
+              <ShareButton sessionId={sessionId} />
             </div>
           )}
-          {session && !isSubAgent && SessionHeaderActions && (
+          {sessionId !== null && !isSubAgent && SessionHeaderActions && (
             <div className={cn(FLOATING_PILL, PILL_ROW, "empty:hidden")}>
-              <SessionHeaderActions sessionId={session.sessionId} />
+              <SessionHeaderActions sessionId={sessionId} />
             </div>
           )}
-          {session && !isSubAgent && archiveToggle && (
+          {sessionId !== null && !isSubAgent && archiveToggle && (
             <PillIconButton
               icon={archiveToggle.icon}
               label={archiveToggle.label}
@@ -257,7 +276,7 @@ export const FloatingChrome = memo(function FloatingChrome({
                 <MoreHorizontal data-icon="inline-start" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" sideOffset={6} className="w-64">
-                {session && !isSubAgent && permissions.send && actions.handleProviderHandoff && (
+                {sessionId !== null && !isSubAgent && permissions.send && actions.handleProviderHandoff && (
                   <>
                     <DropdownMenuGroup>
                       <DropdownMenuItem onClick={actions.handleProviderHandoff}>
@@ -293,6 +312,22 @@ export const FloatingChrome = memo(function FloatingChrome({
                   <DropdownMenuItem onClick={onOpenSettings}>
                     <Settings />
                     {t("Settings")}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{t("Help & docs")}</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={() => window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer")}>
+                    <BookOpen />
+                    {t("Documentation")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onOpenKeyboardShortcuts}>
+                    <Keyboard />
+                    {t("Keyboard shortcuts")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => window.open(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer")}>
+                    <Bug />
+                    {t("Report an issue")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 {can("killAny") && (

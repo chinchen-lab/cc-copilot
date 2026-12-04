@@ -10,6 +10,7 @@ import type { useSessionContext } from "@/contexts/SessionContext"
 import type { EditionMainView } from "@/edition/contract"
 import { __installEditionUiForTest, __resetEditionUiForTest } from "@/edition/registry"
 import type { MainView } from "@/hooks/useSessionState"
+import { showSession } from "@/__tests__/sessionContextMock"
 
 const contextMocks = vi.hoisted(() => ({
   useAppContext: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("@/contexts/AppContext", () => ({
   useAppContext: contextMocks.useAppContext,
 }))
 
-vi.mock("@/contexts/SessionContext", () => ({
+vi.mock("@/contexts/SessionContext", async () => (await import("@/__tests__/sessionContextMock")).withSessionHooks({
   useSessionContext: contextMocks.useSessionContext,
 }))
 
@@ -134,8 +135,6 @@ function setContexts({
       sessionSource: null,
       pendingDirName,
       pendingCwd,
-      activeTurnIndex: null,
-      activeToolCallId: null,
       searchQuery: "",
       expandAll: false,
       sessionChangeKey: 1,
@@ -150,12 +149,12 @@ function setContexts({
     config: { openConfigDialog: vi.fn() },
   } as unknown as ReturnType<typeof useAppContext>)
 
+  showSession(session)
   contextMocks.useSessionContext.mockReturnValue({
-    session,
     sessionSource: session ? {
       dirName: "-workspace-current",
       fileName: "session-1.jsonl",
-      rawText: "",
+      watchOffset: 0, loadId: 1,
     } : null,
     isSubAgentView: false,
   } as ReturnType<typeof useSessionContext>)
@@ -292,7 +291,7 @@ describe("DesktopWorkspace", () => {
 
     expect(await screen.findByTestId("config-browser")).toHaveTextContent("/fresh/session")
     expect(screen.queryByTestId("chat-area")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Config" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Agent files" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.queryByRole("button", { name: "Mission Control" })).not.toBeInTheDocument()
   })
 
@@ -416,7 +415,7 @@ describe("DesktopWorkspace", () => {
     expect(screen.getByTestId("stats-panel")).toBeInTheDocument()
   })
 
-  it("keeps Config in the activity rail without a duplicate Mission Control action", async () => {
+  it("keeps Agent files in the activity rail without a duplicate Mission Control action", async () => {
     setContexts({ mainView: "mission" })
     const props = makeProps()
 
@@ -424,7 +423,7 @@ describe("DesktopWorkspace", () => {
 
     expect(await screen.findByTestId("mission-control")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Mission Control" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Config" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Agent files" })).toHaveAttribute("aria-pressed", "false")
   })
 
   it("expands a right panel across the workspace, preserves the session and restores the sidebar", async () => {

@@ -15,6 +15,7 @@ vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch }))
 
 import { ConfigDialog } from "@/components/ConfigDialog"
 import { PASSWORD_MIN_LENGTH } from "../../../../shared/contracts/password"
+import { MISSING_CODEX, agentCheck } from "@/components/AgentCheck/__tests__/fixtures"
 
 const SAVED_CONFIG = {
   claudeDir: "/Users/me/.claude",
@@ -39,7 +40,11 @@ const ACCOUNTS_REPORT = {
   ],
 }
 
-function mockConfig(overrides: Partial<typeof SAVED_CONFIG> = {}, accounts: unknown = { status: "missing" }) {
+function mockConfig(
+  overrides: Partial<typeof SAVED_CONFIG> = {},
+  accounts: unknown = { status: "missing" },
+  agentChecks: unknown[] = [],
+) {
   mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => {
     if (url === "/api/agent-accounts/claude") return Promise.resolve({ ok: true, json: async () => accounts })
     if (url === "/api/config" && init?.method === "POST") {
@@ -49,6 +54,10 @@ function mockConfig(overrides: Partial<typeof SAVED_CONFIG> = {}, accounts: unkn
       return Promise.resolve({ ok: true, json: async () => ({ ...SAVED_CONFIG, ...overrides }) })
     }
     if (url === "/api/shares") return Promise.resolve({ ok: true, json: async () => [] })
+    if (url === "/api/slack") return Promise.resolve({ ok: true, json: async () => ({ available: false, bots: [], links: [] }) })
+    if (url === "/api/agent-check") {
+      return Promise.resolve({ ok: true, json: async () => ({ agents: agentChecks, checkedAt: "2026-11-04T00:00:00.000Z" }) })
+    }
     if (url === "/api/agent-executable/claude") {
       return Promise.resolve({ ok: true, json: async () => EXECUTABLE_REPORT })
     }
@@ -356,7 +365,6 @@ describe("ConfigDialog language preference", () => {
   })
 })
 
-
 describe("ConfigDialog categories", () => {
   it("opens plugin management from General without losing local preferences or unsaved configuration", async () => {
     const user = userEvent.setup()
@@ -450,6 +458,8 @@ describe("ConfigDialog categories", () => {
       if (url === "/api/agent-accounts/claude") return Promise.resolve({ ok: true, json: async () => ({ status: "missing" }) })
       if (url === "/api/config") return Promise.resolve({ ok: true, json: async () => SAVED_CONFIG })
       if (url === "/api/shares") return Promise.resolve({ ok: true, json: async () => [] })
+      if (url === "/api/slack") return Promise.resolve({ ok: true, json: async () => ({ available: false, bots: [], links: [] }) })
+      if (url === "/api/agent-check") return Promise.resolve({ ok: true, json: async () => ({ agents: [], checkedAt: "2026-11-04T00:00:00.000Z" }) })
       if (url === "/api/agent-executable/claude") return Promise.resolve({ ok: true, json: async () => EXECUTABLE_REPORT })
       if (url === "/api/provider-instances" && init?.method === "POST") {
         const body = JSON.parse(init.body as string) as Record<string, unknown>
@@ -479,5 +489,25 @@ describe("ConfigDialog categories", () => {
       })
     })
     expect(await screen.findByText("Antigravity (agy)")).toBeInTheDocument()
+  })
+})
+
+describe("ConfigDialog agents section", () => {
+  beforeEach(() => {
+    mocks.authFetch.mockReset()
+  })
+
+  it("summarises how many agents are ready and lists each one with its next step", async () => {
+    mockConfig({}, { status: "missing" }, [agentCheck(), MISSING_CODEX])
+    const user = userEvent.setup()
+    renderDialog()
+
+    await user.click(screen.getByRole("tab", { name: "Agents" }))
+    const trigger = await screen.findByRole("button", { name: /Agents.*1 of 2 ready/ })
+    await user.click(trigger)
+
+    expect(screen.getByText("Ready")).toBeInTheDocument()
+    expect(screen.getByText("npm install -g @openai/codex")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument()
   })
 })

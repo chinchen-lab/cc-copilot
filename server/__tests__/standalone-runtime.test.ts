@@ -1,10 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { existsSync } from "node:fs"
+import { mkdir, readFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 
 import { getConfig } from "../config"
 import { startStandaloneServer } from "../standalone-runtime"
 import { useAccountSignIn } from "./edition/fakeEdition"
 import { fixture, runningServers, useStandaloneRuntimeFixture } from "./standaloneRuntimeFixture"
+import { withUserHome } from "./userHome"
 
 useStandaloneRuntimeFixture()
 
@@ -43,6 +47,37 @@ describe("startStandaloneServer", () => {
     await runtime.dispose()
     runningServers.pop()
     await expect(fetch(`${runtime.url}/api/hello`)).rejects.toThrow()
+  })
+
+  it("decides the install first, before the plugin store or ~/.cogpit is written", async () => {
+    const { staticDir, dataDir } = await fixture()
+    const freshData = join(dirname(dataDir), "fresh-data")
+    const home = join(dirname(dataDir), "user-home")
+    await mkdir(home)
+    await withUserHome(home, async () => {
+      runningServers.push(await startStandaloneServer({ staticDir, dataDir: freshData, host: "127.0.0.1", port: 0, env: {} }))
+    })
+
+    expect(JSON.parse(await readFile(join(freshData, "install-state.json"), "utf8"))).toMatchObject({ freshInstall: true })
+    expect(existsSync(join(freshData, "plugin-host-classification"))).toBe(true)
+  })
+
+  it("started inside an agent, keeps off the parent's orchestration store", async () => {
+    const { staticDir, dataDir } = await fixture()
+    const parentRoot = join(dirname(dataDir), "parent-cogpit")
+    const saved = { session: process.env.COGPIT_SESSION_ID, root: process.env.COGPIT_ORCHESTRATION_ROOT }
+    process.env.COGPIT_SESSION_ID = "parent-session"
+    process.env.COGPIT_ORCHESTRATION_ROOT = parentRoot
+    try {
+      runningServers.push(await startStandaloneServer({ staticDir, dataDir, host: "127.0.0.1", port: 0, env: {} }))
+      expect(process.env.COGPIT_SESSION_ID).toBeUndefined()
+      expect(process.env.COGPIT_ORCHESTRATION_ROOT).toBeUndefined()
+      expect(existsSync(join(parentRoot, "orchestration"))).toBe(false)
+    } finally {
+      if (saved.session === undefined) delete process.env.COGPIT_SESSION_ID
+      else process.env.COGPIT_SESSION_ID = saved.session
+      process.env.COGPIT_ORCHESTRATION_ROOT = saved.root
+    }
   })
 
   it("refuses a passwordless non-loopback bind before listening", async () => {

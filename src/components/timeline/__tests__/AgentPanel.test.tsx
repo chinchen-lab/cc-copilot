@@ -1,11 +1,9 @@
 import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  SessionProvider,
-  type SessionChatContextValue,
-  type SessionContextValue,
-} from "@/contexts/SessionContext"
-import type { ParsedSession, SubAgentMessage } from "../../../../shared/session/types"
+import { InSession } from "@/__tests__/InSession"
+import type { SessionControls } from "@/contexts/SessionContext"
+import type { SubAgentMessage } from "../../../../shared/session/types"
+import type { SessionView } from "../../../../shared/session/sessionDigest"
 import { AgentPanel } from "../AgentPanel"
 
 const authFetch = vi.hoisted(() => vi.fn())
@@ -36,29 +34,30 @@ function summaryOnlyAgent(): SubAgentMessage {
   }
 }
 
+const SESSION = { sessionId: "sess-1", turns: [] } as unknown as SessionView
+
 function renderPanel(messages: SubAgentMessage[] = [summaryOnlyAgent()]) {
-  const value = {
-    session: { sessionId: "sess-1", rawMessages: [], turns: [] } as unknown as ParsedSession,
+  const controls = {
     sessionSource: { dirName: "-Users-me-proj", fileName: "sess-1.jsonl" },
     isLive: false,
     actions: { handleLoadSession: vi.fn() },
-  } as unknown as SessionContextValue
+  } as unknown as SessionControls
 
   return render(
-    <SessionProvider value={value} chatValue={{} as SessionChatContextValue}>
+    <InSession session={SESSION} controls={controls}>
       <AgentPanel
         messages={messages}
         expandAll
         label="Sub-agents"
         countLabel="agents"
       />
-    </SessionProvider>,
+    </InSession>,
   )
 }
 
 beforeEach(() => {
   authFetch.mockReset()
-  authFetch.mockResolvedValue({ ok: true, text: async () => "" })
+  authFetch.mockResolvedValue({ ok: true, json: async () => ({ headerLines: [], tailLines: [], byteOffset: 0, hasMore: false }) })
   window.history.pushState({}, "", "/")
 })
 
@@ -90,7 +89,7 @@ describe("AgentPanel on a shared session", () => {
     renderPanel()
     expect(screen.queryByText(UNAVAILABLE)).toBeNull()
     expect(authFetch).toHaveBeenCalledWith(
-      "/api/sessions/-Users-me-proj/sess-1/subagents/agent-ag1.jsonl",
+      "/api/sessions/-Users-me-proj/sess-1/subagents/agent-ag1.jsonl?tail=1&projection=results-v1",
     )
   })
 
@@ -120,5 +119,35 @@ describe("AgentPanel nesting and run settings", () => {
     expect(screen.getByText("high effort")).toBeInTheDocument()
     expect(screen.getByText("inner9012 said").closest(".border-l")).toHaveClass("ml-4")
     expect(screen.getByText("outer1234 said").closest(".border-l")).not.toHaveClass("ml-4")
+  })
+})
+
+describe("AgentPanel terminal states", () => {
+  function ended(status: string, text: string[] = []): SubAgentMessage {
+    return { ...summaryOnlyAgent(), isBackground: false, parentToolUseId: "tool-1", durationMs: 4_000, status, text }
+  }
+
+  it.each([
+    ["failed", "Failed", "text-destructive"],
+    ["errored", "Failed", "text-destructive"],
+    ["interrupted", "Interrupted", "text-warning"],
+    ["cancelled", "Cancelled", "text-warning"],
+  ])("says a %s agent with no reply ended, instead of working forever", (status, label, tone) => {
+    renderPanel([ended(status)])
+    expect(screen.getByText(label)).toHaveClass(tone)
+    expect(screen.getByText(`${label} before returning anything`)).toBeInTheDocument()
+    expect(screen.queryByText("Working — no return yet")).toBeNull()
+  })
+
+  it("keeps the failure beside the error a failed agent reported", () => {
+    renderPanel([ended("failed", ["Rate limited by the provider"])])
+    expect(screen.getByText("Failed")).toBeInTheDocument()
+    expect(screen.getByText("Rate limited by the provider")).toBeInTheDocument()
+  })
+
+  it("still shows an agent without a final status as working", () => {
+    renderPanel([ended("running")])
+    expect(screen.getByText("Working — no return yet")).toBeInTheDocument()
+    expect(screen.queryByText(/before returning anything/)).toBeNull()
   })
 })

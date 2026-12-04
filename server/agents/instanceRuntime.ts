@@ -1,8 +1,11 @@
+import { isSessionStarting, finishSessionStartup } from "./runtimeTypes"
+import { beforeFirstTurn } from "./startup"
 import { fork, type ChildProcess } from "node:child_process"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { browserHome } from "../browser/paths"
+import { serverPort } from "../lib/portFile"
 import { noteBrowserProfiles } from "../browser/owners"
 import { descriptorFor } from "../../shared/session/agent-descriptors"
 import { instanceDirName, instanceSessionId, splitInstanceSessionId, splitInstanceDirName } from "../../shared/session/instances"
@@ -15,12 +18,12 @@ import type { UsageCostRecord } from "./usageScanners"
 import * as streamBus from "../lib/streamBus"
 import { AgentRuntimeError, NO_ACTIVITY, reportSessionId, type AgentRuntime, type PendingApproval, type PendingQuestion, type PendingPlan, type RuntimeActivity, type SendOutcome, type StartSessionRequest, type TurnResult } from "./runtimeTypes"
 
-interface Call { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; identity?: (id: string) => void }
+interface Call { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; identity?: (id: string) => void; beforeFirstTurn?: StartSessionRequest["beforeFirstTurn"]; startupError?: Error }
 export function providerInstanceEnvironment(instance: ProviderInstance, dataRoot: string): NodeJS.ProcessEnv {
   const descriptor = descriptorFor(instance.agent)
   const userRoot = join(instance.homeDir, "user")
   for (const directory of [userRoot, join(userRoot, ".config"), join(userRoot, ".cache"), join(userRoot, ".local/share"), join(userRoot, "tmp")]) mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const baseKeys = ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ", "COGPIT_PORT"]
+  const baseKeys = ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ"]
   const homeKeys = instance.inheritHome ? ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "TMPDIR", "TEMP", "TMP"] : []
   const env: NodeJS.ProcessEnv = Object.fromEntries([...baseKeys, ...homeKeys].flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []))
   Object.assign(env, {
@@ -30,6 +33,8 @@ export function providerInstanceEnvironment(instance: ProviderInstance, dataRoot
   if (descriptor.cli.homeEnvVar) env[descriptor.cli.homeEnvVar] = instance.homeDir
   if (descriptor.cli.bundledBySdk) env.CLAUDE_CONFIG_DIR = instance.homeDir
   env.COGPIT_BROWSER_HOME = browserHome()
+  const port = serverPort()
+  if (port !== null) env.COGPIT_PORT = String(port)
   if (instance.executable) env.COGPIT_PROVIDER_EXECUTABLE = instance.executable
   if (instance.args) env.COGPIT_PROVIDER_ARGS = JSON.stringify(instance.args)
   return env
@@ -92,6 +97,20 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
       }
       if (typeof message.id !== "number") return
       const id = message.id
+      if (message.type === "startup-ready" && typeof message.cwd === "string") {
+        const call = pending.get(id)
+        const ready = call?.beforeFirstTurn
+        void Promise.resolve().then(async () => {
+          if (!ready) throw new Error("Startup authorization is no longer available")
+          await ready({ cwd: message.cwd as string, nativeWorktree: message.nativeWorktree === true, sessionId: typeof message.sessionId === "string" ? qualified(message.sessionId) : undefined })
+        }).then(() => {
+          if (child === worker && worker.connected) worker.send({ type: "startup-ready-result", id }, () => {})
+        }, (error: unknown) => {
+          if (call && error instanceof Error) call.startupError = error
+          if (child === worker && worker.connected) worker.send({ type: "startup-ready-result", id, error: error instanceof Error ? error.message : "Startup refused" }, () => {})
+        })
+        return
+      }
       if (message.type === "identity" && typeof message.sessionId === "string") { watched.add(message.sessionId); const sessionId = qualified(message.sessionId); pending.get(id)?.identity?.(sessionId); noteBrowserProfiles(sessionId); return }
       if (message.type === "completion") {
         const completion = completions.get(id)
@@ -103,18 +122,22 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
       const call = pending.get(id)
       if (!call) return
       pending.delete(id); clearTimeout(call.timer)
-      if (typeof message.error === "string") call.reject(new AgentRuntimeError(Number(message.status) || 502, typeof message.code === "string" ? message.code : "INSTANCE_ERROR", message.error))
+      if (typeof message.error === "string") call.reject(call.startupError ?? new AgentRuntimeError(Number(message.status) || 502, typeof message.code === "string" ? message.code : "INSTANCE_ERROR", message.error))
       else call.resolve(message.value)
     })
     return worker
   }
-  async function call<T>(method: string, args: unknown[], identity?: (id: string) => void, timeoutMs = 120000): Promise<{ id: number; value: T }> {
+  async function call<T>(method: string, args: unknown[], identity?: (id: string) => void, timeoutMs = 120000, beforeFirstTurn?: StartSessionRequest["beforeFirstTurn"], signal?: AbortSignal): Promise<{ id: number; value: T }> {
+    signal?.throwIfAborted()
     if (pending.size >= 100) throw new AgentRuntimeError(429, "INSTANCE_BUSY", "Provider instance has too many pending operations")
     const worker = processFor(); const id = ++nextId
     const value = await new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("Provider instance operation timed out; inspect session history before retrying")) }, timeoutMs)
-      pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, identity })
-      worker.send({ id, method, args }, (error) => { if (error) { clearTimeout(timer); pending.delete(id); reject(error) } })
+      const timer = setTimeout(() => { const call = pending.get(id); pending.delete(id); if (method === "start") abort(); call?.reject(new Error("Provider instance operation timed out; inspect session history before retrying")) }, timeoutMs)
+      const abort = () => { if (worker.connected) worker.send({ type: "startup-abort", id }, () => {}) }
+      signal?.addEventListener("abort", abort, { once: true })
+      if (signal?.aborted) abort()
+      pending.set(id, { resolve: (value) => { signal?.removeEventListener("abort", abort); resolve(value as T) }, reject: (error) => { signal?.removeEventListener("abort", abort); reject(error) }, timer, identity, beforeFirstTurn })
+      worker.send({ id, method, args }, (error) => { if (error) { clearTimeout(timer); const call = pending.get(id); pending.delete(id); call?.reject(error) } })
     })
     return { id, value }
   }
@@ -123,10 +146,14 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
     kind: instance.agent, instanceId: instance.id, descriptor,
     isBusy: () => pending.size > 0 || completions.size > 0 || active.length > 0,
     async start(request: StartSessionRequest) {
-      const { value } = await call<Awaited<ReturnType<AgentRuntime["start"]>>>("start", [{ ...request, onSessionId: undefined, dirName: splitInstanceDirName(request.dirName).nativeDirName }], (id) => reportSessionId(request, id))
-      return { ...value, sessionId: qualified(value.sessionId), dirName: instanceDirName(instance.id, value.dirName) }
+      let announced: string | undefined
+      try {
+        const { value } = await call<Awaited<ReturnType<AgentRuntime["start"]>>>("start", [{ ...request, signal: undefined, beforeFirstTurn: Boolean(request.beforeFirstTurn), onSessionId: undefined, dirName: splitInstanceDirName(request.dirName).nativeDirName }], (id) => { announced = id; reportSessionId(request, id) }, request.beforeFirstTurn ? 24 * 60 * 60_000 : 120_000, request.beforeFirstTurn ? (identity) => beforeFirstTurn(request, identity) : undefined, request.signal)
+        return { ...value, sessionId: qualified(value.sessionId), dirName: instanceDirName(instance.id, value.dirName) }
+      } finally { if (announced) finishSessionStartup(announced) }
     },
     async send(sessionId, request) {
+      if (isSessionStarting(sessionId)) return { delivery: "busy" }
       watched.add(native(sessionId))
       const { id, value } = await call<SendOutcome & { hasCompletion?: boolean }>("send", [native(sessionId), request])
       if (!value.hasCompletion) return value

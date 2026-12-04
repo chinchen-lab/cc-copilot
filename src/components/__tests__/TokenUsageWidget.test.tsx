@@ -1,33 +1,82 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { TokenUsageIndicator } from "../TokenUsageWidget"
-import type { UsageData } from "@/hooks/useTokenUsage"
-import { setLanguage } from "@/lib/i18n/language"
 
-const mocks = vi.hoisted(() => ({ useTokenUsage: vi.fn() }))
-vi.mock("@/hooks/useTokenUsage", () => ({ useTokenUsage: mocks.useTokenUsage }))
+const mocks = vi.hoisted(() => ({
+  useTokenUsageOverride: null as ((...args: unknown[]) => unknown) | null,
+}))
+
+vi.mock("@/lib/auth", () => ({ authFetch: vi.fn() }))
+vi.mock("@/hooks/useTokenUsage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useTokenUsage")>()
+  return {
+    ...actual,
+    useTokenUsage: (...args: Parameters<typeof actual.useTokenUsage>) =>
+      mocks.useTokenUsageOverride ? mocks.useTokenUsageOverride(...args) : actual.useTokenUsage(...args),
+  }
+})
+
+import { authFetch } from "@/lib/auth"
+import type { UsageData } from "@/hooks/useTokenUsage"
+import { __resetCapabilitiesForTest } from "@/lib/capabilities"
+import { setLanguage } from "@/lib/i18n/language"
+import { formatMinorUnits } from "@/lib/localCommandReports"
+import { TokenUsageIndicator } from "@/components/TokenUsageWidget"
+
 const fetchedAt = Date.parse("2026-10-21T00:00:00Z")
+const usd = (minor: number) => formatMinorUnits(minor, "USD")
+
 function usageWithReset(resetsAt: string): UsageData {
   return {
     accountLogin: "company-user", subscriptionType: "business", fetchedAt,
     fiveHour: { utilization: 30, label: "Premium interactions", resetsAt },
   }
 }
+
 function setUsage(usage: UsageData) {
-  mocks.useTokenUsage.mockReturnValue({ usage, available: true, loading: false, refresh: vi.fn() })
+  mocks.useTokenUsageOverride = () => ({ usage, available: true, loading: false, refresh: vi.fn() })
 }
 
-beforeEach(() => { mocks.useTokenUsage.mockReset() })
-afterEach(() => { cleanup(); setLanguage("en") })
+function claudeRuntime(rateLimits: Record<string, unknown>, subscriptionType: string | null = null) {
+  vi.mocked(authFetch).mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      available: true,
+      account: subscriptionType ? { subscriptionType } : {},
+      usage: { subscription_type: subscriptionType, rate_limits: rateLimits },
+    }),
+  } as Response)
+}
+
+async function openTooltip(button: HTMLElement): Promise<HTMLElement> {
+  await userEvent.setup().hover(button)
+  return waitFor(() => {
+    const popup = document.querySelector<HTMLElement>('[data-slot="tooltip-content"]')
+    if (!popup) throw new Error("tooltip did not open")
+    return popup
+  })
+}
 
 describe("usage tooltip", () => {
+  beforeEach(() => {
+    mocks.useTokenUsageOverride = null
+    __resetCapabilitiesForTest()
+  })
+
+  afterEach(() => {
+    mocks.useTokenUsageOverride = null
+    cleanup()
+    setLanguage("en")
+  })
+
   it("shows small quota changes as an exact remaining allowance", async () => {
     setUsage({ agentKind: "copilot", fiveHour: { utilization: 0.0125, label: "Premium interactions", remaining: 7999, limit: 8000 } })
     render(<TokenUsageIndicator agentKind="copilot" />)
     await userEvent.hover(screen.getByRole("button"))
     expect(await screen.findByText("Remaining: 7,999 / 8,000")).toBeInTheDocument()
   })
+
   it.each([
     ["2026-10-22T00:00:00Z", "1 Day"],
     ["2026-10-22T01:00:00Z", "1 Day 1h"],
@@ -47,6 +96,7 @@ describe("usage tooltip", () => {
     await userEvent.hover(screen.getByRole("button"))
     expect(await screen.findByText(/重設倒數\s*2 天 5h/)).toBeInTheDocument()
   })
+
   it("identifies the account and uses the billing reset date", async () => {
     setUsage(usageWithReset("2026-11-01T00:00:00Z"))
     render(<TokenUsageIndicator />)
@@ -80,5 +130,75 @@ describe("usage tooltip", () => {
     await userEvent.hover(indicator)
     expect(await screen.findByText("This account does not report a usage quota.")).toBeInTheDocument()
     expect(screen.getByText("@company-user")).toBeInTheDocument()
+  })
+})
+
+describe("TokenUsageIndicator", () => {
+  beforeEach(() => {
+    mocks.useTokenUsageOverride = null
+    vi.clearAllMocks()
+    __resetCapabilitiesForTest()
+    setLanguage("en")
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("shows credits spent for an account without plan windows, with the limit on hover", async () => {
+    claudeRuntime({
+      five_hour: null,
+      seven_day: null,
+      extra_usage: { is_enabled: true, used_credits: 1240, monthly_limit: 5000, utilization: 24.8, currency: "USD" },
+    })
+
+    render(<TokenUsageIndicator agentKind="claude" />)
+    const button = await screen.findByRole("button", { name: /usage/i })
+    expect(button).toHaveTextContent(usd(1240))
+    expect(button).not.toHaveTextContent("%")
+
+    const tooltip = await openTooltip(button)
+    expect(tooltip).toHaveTextContent(`${usd(1240)} spent`)
+    expect(tooltip).toHaveTextContent(`${usd(5000)} monthly limit`)
+    expect(tooltip).toHaveTextContent("24.8% used")
+  })
+
+  it("says when the credits have no monthly limit", async () => {
+    claudeRuntime({
+      extra_usage: { is_enabled: true, used_credits: 300, monthly_limit: null, utilization: null },
+    })
+
+    render(<TokenUsageIndicator agentKind="claude" />)
+    const button = await screen.findByRole("button", { name: /usage/i })
+    expect(button).toHaveTextContent(usd(300))
+
+    const tooltip = await openTooltip(button)
+    expect(tooltip).toHaveTextContent("No monthly limit")
+    expect(tooltip).not.toHaveTextContent("% used")
+  })
+
+  it("keeps the plan percentage for subscribers and lists their credits in minor units", async () => {
+    claudeRuntime({
+      seven_day: { utilization: 74, resets_at: null },
+      extra_usage: { is_enabled: true, used_credits: 850, monthly_limit: 2000, utilization: 42.5 },
+    }, "max")
+
+    render(<TokenUsageIndicator agentKind="claude" />)
+    const button = await screen.findByRole("button", { name: /usage/i })
+    expect(button).toHaveTextContent("74%")
+
+    const tooltip = await openTooltip(button)
+    expect(tooltip).toHaveTextContent(`${usd(850)} spent`)
+    expect(tooltip).toHaveTextContent(`${usd(2000)} monthly limit`)
+  })
+
+  it("renders nothing for an account with neither plan windows nor credits", async () => {
+    claudeRuntime({ extra_usage: { is_enabled: false, used_credits: null, monthly_limit: null } })
+
+    render(<TokenUsageIndicator agentKind="claude" />)
+    await waitFor(() => expect(authFetch).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.queryByRole("button", { name: /usage/i })).not.toBeInTheDocument()
   })
 })

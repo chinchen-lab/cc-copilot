@@ -1,8 +1,8 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useState, useEffect, useMemo, useCallback, memo } from "react"
+import { useDisclosureKey, useTimelineState } from "./disclosure"
 import { ChevronsUpDown, Maximize2, Minus, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { splitDiffLines } from "../../../shared/diff-utils"
 import {
   Dialog,
   DialogContent,
@@ -10,187 +10,17 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog"
-import { getHighlighter, ensureLang, getLangFromPath, type ThemedToken } from "@/lib/shiki"
+import { getLangFromPath, type ThemedToken } from "@/lib/shiki"
+import { useHighlightedTokens } from "@/hooks/useHighlightedTokens"
+import { renderWork } from "@/lib/rendering/service"
+import { computeDiff, type DiffLine } from "@/lib/rendering/diff"
 import { useIsDarkMode } from "@/hooks/useIsDarkMode"
 import { Button } from "@/components/ui/button"
 import { canHighlightDiff } from "@/lib/diffHighlight"
 import { useFileSnapshots } from "@/hooks/useFileSnapshots"
 import { useSessionContextOptional } from "@/contexts/SessionContext"
 
-// ── Simple line-level diff (LCS-based, optimized) ──────────────────────────
-
-interface DiffLine {
-  type: "added" | "removed" | "unchanged"
-  text: string
-  oldIdx?: number
-  newIdx?: number
-}
-
-// Module-level LRU cache — avoids recomputing identical diffs across re-renders
-const DIFF_CACHE_MAX = 24
-const diffCache: Array<{ oldStr: string; newStr: string; result: DiffLine[] }> = []
-
-function getCachedDiff(oldStr: string, newStr: string): DiffLine[] {
-  for (let i = 0; i < diffCache.length; i++) {
-    const e = diffCache[i]
-    if (e.oldStr === oldStr && e.newStr === newStr) return e.result
-  }
-  const result = computeDiff(oldStr, newStr)
-  if (diffCache.length >= DIFF_CACHE_MAX) diffCache.shift()
-  diffCache.push({ oldStr, newStr, result })
-  return result
-}
-
-/** Size threshold — beyond this, skip LCS and show simple removed/added blocks. */
-const LCS_MAX_PRODUCT = 250_000
-
-function computeDiff(oldStr: string, newStr: string): DiffLine[] {
-  const oldLines = splitDiffLines(oldStr)
-  const newLines = splitDiffLines(newStr)
-  const m = oldLines.length
-  const n = newLines.length
-
-  // Trim common prefix/suffix — typical edits share 90%+ lines,
-  // so this dramatically shrinks the LCS matrix.
-  let prefix = 0
-  while (prefix < m && prefix < n && oldLines[prefix] === newLines[prefix]) prefix++
-  let suffix = 0
-  while (
-    suffix < m - prefix &&
-    suffix < n - prefix &&
-    oldLines[m - 1 - suffix] === newLines[n - 1 - suffix]
-  ) suffix++
-
-  const om = m - prefix - suffix
-  const on = n - prefix - suffix
-
-  const result: DiffLine[] = []
-
-  // Prefix unchanged lines
-  for (let k = 0; k < prefix; k++) {
-    result.push({ type: "unchanged", text: oldLines[k], oldIdx: k, newIdx: k })
-  }
-
-  if (om === 0 && on === 0) {
-    // No middle — just prefix+suffix
-  } else if (om === 0) {
-    for (let k = 0; k < on; k++) {
-      result.push({ type: "added", text: newLines[prefix + k], newIdx: prefix + k })
-    }
-  } else if (on === 0) {
-    for (let k = 0; k < om; k++) {
-      result.push({ type: "removed", text: oldLines[prefix + k], oldIdx: prefix + k })
-    }
-  } else if (om * on > LCS_MAX_PRODUCT) {
-    // Fast path for very large diffs — skip LCS, show removed then added.
-    for (let k = 0; k < om; k++) {
-      result.push({ type: "removed", text: oldLines[prefix + k], oldIdx: prefix + k })
-    }
-    for (let k = 0; k < on; k++) {
-      result.push({ type: "added", text: newLines[prefix + k], newIdx: prefix + k })
-    }
-  } else {
-    // LCS on changed middle section — flat Int32Array (single allocation, pre-zeroed)
-    const stride = on + 1
-    const dp = new Int32Array((om + 1) * stride)
-    for (let i = 1; i <= om; i++) {
-      const oldLine = oldLines[prefix + i - 1]
-      const rowOff = i * stride
-      const prevOff = rowOff - stride
-      for (let j = 1; j <= on; j++) {
-        if (oldLine === newLines[prefix + j - 1]) {
-          dp[rowOff + j] = dp[prevOff + j - 1] + 1
-        } else {
-          const up = dp[prevOff + j]
-          const left = dp[rowOff + j - 1]
-          dp[rowOff + j] = up > left ? up : left
-        }
-      }
-    }
-
-    // Backtrack middle section
-    const middle: DiffLine[] = []
-    let i = om, j = on
-    while (i > 0 || j > 0) {
-      if (i > 0 && j > 0 && oldLines[prefix + i - 1] === newLines[prefix + j - 1]) {
-        middle.push({ type: "unchanged", text: oldLines[prefix + i - 1], oldIdx: prefix + i - 1, newIdx: prefix + j - 1 })
-        i--; j--
-      } else if (j > 0 && (i === 0 || dp[i * stride + j - 1] >= dp[(i - 1) * stride + j])) {
-        middle.push({ type: "added", text: newLines[prefix + j - 1], newIdx: prefix + j - 1 })
-        j--
-      } else {
-        middle.push({ type: "removed", text: oldLines[prefix + i - 1], oldIdx: prefix + i - 1 })
-        i--
-      }
-    }
-    middle.reverse()
-    result.push(...middle)
-  }
-
-  // Suffix unchanged lines
-  for (let k = 0; k < suffix; k++) {
-    const oi = m - suffix + k
-    const ni = n - suffix + k
-    result.push({ type: "unchanged", text: oldLines[oi], oldIdx: oi, newIdx: ni })
-  }
-
-  return result
-}
-
-// ── Syntax highlighting hook ────────────────────────────────────────────────
-
 type TokenizedLines = ThemedToken[][]
-
-function useHighlightedTokens(
-  oldStr: string,
-  newStr: string,
-  filePath: string,
-  isDark: boolean
-): { oldTokens: TokenizedLines | null; newTokens: TokenizedLines | null } {
-  const [highlighted, setHighlighted] = useState<{
-    oldStr: string; newStr: string; filePath: string; isDark: boolean
-    oldTokens: TokenizedLines; newTokens: TokenizedLines
-  } | null>(null)
-
-  useEffect(() => {
-    const lang = getLangFromPath(filePath)
-    if (!lang || !canHighlightDiff(oldStr, newStr)) return
-
-    const theme = isDark ? "github-dark" : "github-light"
-    let cancelled = false
-
-    // Defer highlighting by one frame so the plain-text diff paints first.
-    // This prevents the heavy codeToTokens calls from blocking the initial render.
-    const rafId = requestAnimationFrame(() => {
-      if (cancelled) return
-      getHighlighter()
-        .then(async (hl) => {
-          if (cancelled) return
-          await ensureLang(hl, lang)
-          if (cancelled) return
-          const oldResult = hl.codeToTokens(oldStr, { lang, theme })
-          if (cancelled) return
-          const newResult = hl.codeToTokens(newStr, { lang, theme })
-          if (cancelled) return
-          setHighlighted({ oldStr, newStr, filePath, isDark, oldTokens: oldResult.tokens, newTokens: newResult.tokens })
-        })
-        .catch((err) => {
-          console.warn("[EditDiffView] highlight failed:", err)
-          if (!cancelled) setHighlighted(null)
-        })
-    })
-
-    return () => {
-      cancelled = true
-      cancelAnimationFrame(rafId)
-    }
-  }, [oldStr, newStr, filePath, isDark])
-
-  // A new file paints as plain text immediately, never with a previous file's tokens.
-  const current = highlighted?.oldStr === oldStr && highlighted.newStr === newStr
-    && highlighted.filePath === filePath && highlighted.isDark === isDark ? highlighted : null
-  return { oldTokens: current?.oldTokens ?? null, newTokens: current?.newTokens ?? null }
-}
 
 // ── Diff line style lookups ─────────────────────────────────────────────────
 
@@ -357,12 +187,22 @@ const PROGRESSIVE_THRESHOLD = 120
 const INITIAL_BATCH = 60
 const BATCH_SIZE = 120
 
+/** One diff row: `text-xs` at `leading-relaxed`. */
+const LINE_HEIGHT_REM = 0.75 * 1.625
+/** `max-h-64`, the compact view's cap. */
+const COMPACT_MAX_REM = 16
+/** Edits this small are diffed on the spot, so the view mounts at its final height. */
+const SYNC_DIFF_CHARS = 4_000
+
+const NO_SEPARATORS: readonly number[] = []
+
 function DiffLines({
   lines,
   oldTokens,
   newTokens,
   compact,
   startLine = 1,
+  separatorsKey = null,
 }: {
   lines: DiffLine[]
   oldTokens: TokenizedLines | null
@@ -370,8 +210,10 @@ function DiffLines({
   compact?: boolean
   /** 1-based starting line offset for real file line numbers. */
   startLine?: number
+  /** Where the expanded separators are kept, so they survive a remount. */
+  separatorsKey?: string | null
 }): React.ReactElement {
-  const [expandedSeparators, setExpandedSeparators] = useState<Set<number>>(new Set())
+  const [expandedSeparators, setExpandedSeparators] = useTimelineState<readonly number[]>(separatorsKey, NO_SEPARATORS)
   const collapsed = useMemo(() => collapseUnchangedLines(lines), [lines])
 
   // Progressive rendering: for large diffs, render in batches
@@ -395,10 +237,12 @@ function DiffLines({
   }, [renderedCount, collapsed.length])
 
   const handleExpand = useCallback((fromIdx: number) => {
-    setExpandedSeparators((prev) => new Set(prev).add(fromIdx))
-  }, [])
+    setExpandedSeparators((prev) => prev.includes(fromIdx) ? prev : [...prev, fromIdx])
+  }, [setExpandedSeparators])
 
   const itemsToRender = needsProgressive ? collapsed.slice(0, renderedCount) : collapsed
+  // Lines still to come hold their space, so batches fill a box instead of growing it.
+  const pendingLines = collapsed.length - itemsToRender.length
 
   return (
     <div
@@ -409,7 +253,7 @@ function DiffLines({
     >
       {itemsToRender.map((item, idx) => {
         if (item.kind === "separator") {
-          if (expandedSeparators.has(item.fromIdx)) {
+          if (expandedSeparators.includes(item.fromIdx)) {
             return lines.slice(item.fromIdx, item.toIdx + 1).map((line, j) => {
               const lineIdx = item.fromIdx + j
               return (
@@ -445,6 +289,7 @@ function DiffLines({
           />
         )
       })}
+      {pendingLines > 0 && <div aria-hidden style={{ height: `${pendingLines * LINE_HEIGHT_REM}rem` }} />}
     </div>
   )
 }
@@ -546,6 +391,20 @@ function DiffStats({ lines }: { lines: DiffLine[] }): React.ReactElement {
 
 // ── Main component ──────────────────────────────────────────────────────────
 
+/** The diff without waiting for the worker: computed before, or small enough to compute now. */
+function readyDiff(oldString: string, newString: string): { oldString: string; newString: string; lines: DiffLine[] } | null {
+  const lines = renderWork.peekDiff(oldString, newString)
+    ?? (oldString.length + newString.length <= SYNC_DIFF_CHARS ? computeDiff(oldString, newString) : undefined)
+  return lines ? { oldString, newString, lines } : null
+}
+
+/** The height the diff will take, held while the worker computes it; exact once the compact cap applies. */
+function preparingHeightRem(oldString: string, newString: string, compact: boolean): number {
+  const rows = Math.max(oldString.split("\n").length, newString.split("\n").length)
+  const height = rows * LINE_HEIGHT_REM
+  return compact ? Math.min(height, COMPACT_MAX_REM) : height
+}
+
 interface EditDiffViewProps {
   defaultLayout?: DiffLayout
   oldString: string
@@ -572,19 +431,41 @@ export function EditDiffView({
   const [modalOpen, setModalOpen] = useState(false)
   const [layout, setLayout] = useState<DiffLayout>(defaultLayout)
   const isDark = useIsDarkMode()
-  const lines = useMemo(() => getCachedDiff(oldString, newString), [oldString, newString])
-  const { oldTokens, newTokens } = useHighlightedTokens(
-    oldString,
-    newString,
-    filePath,
-    isDark
+  const [diff, setDiff] = useState<{ oldString: string; newString: string; lines: DiffLine[] } | null>(() => readyDiff(oldString, newString))
+  const separatorsKey = useDisclosureKey("diff:separators")
+  const ready = diff?.oldString === oldString && diff.newString === newString
+  useEffect(() => {
+    if (ready) return
+    const known = readyDiff(oldString, newString)
+    if (known) {
+      setDiff(known)
+      return
+    }
+    const controller = new AbortController()
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const request = () => {
+      void renderWork.diff(oldString, newString, controller.signal).then(lines => {
+        if (controller.signal.aborted) return
+        if (lines) setDiff({ oldString, newString, lines })
+        else retry = setTimeout(request, 100)
+      }).catch(() => undefined)
+    }
+    request()
+    return () => { controller.abort(); clearTimeout(retry) }
+  }, [oldString, newString, ready])
+  const lines = ready && diff ? diff.lines : []
+  const lang = useMemo(
+    () => (canHighlightDiff(oldString, newString) ? getLangFromPath(filePath) : null),
+    [oldString, newString, filePath]
   )
+  const oldTokens = useHighlightedTokens(oldString, lang, isDark)
+  const newTokens = useHighlightedTokens(newString, lang, isDark)
 
   const shortPath = filePath.split("/").slice(-3).join("/")
 
   return (
     <>
-      <div className={cn(
+      <div data-scroll-anchor="" className={cn(
         "overflow-hidden rounded border border-border bg-muted",
         isCompact && "mt-1.5",
         hideHeader && "border-0 rounded-none"
@@ -614,13 +495,30 @@ export function EditDiffView({
           </div>
         )}
         {hideHeader && <div className="flex justify-end border-b border-border px-2 py-1"><LayoutControls layout={layout} onChange={setLayout} /></div>}
-        {layout === "split" ? <SplitDiffLines lines={lines} oldTokens={oldTokens} newTokens={newTokens} compact={isCompact} startLine={startLine} /> : <DiffLines
-          lines={lines}
-          oldTokens={oldTokens}
-          newTokens={newTokens}
-          compact={isCompact}
-          startLine={startLine}
-        />}
+        {ready ? (
+          layout === "split" ? (
+            <SplitDiffLines
+              lines={lines}
+              oldTokens={oldTokens}
+              newTokens={newTokens}
+              compact={isCompact}
+              startLine={startLine}
+            />
+          ) : (
+            <DiffLines
+              lines={lines}
+              oldTokens={oldTokens}
+              newTokens={newTokens}
+              compact={isCompact}
+              startLine={startLine}
+              separatorsKey={separatorsKey}
+            />
+          )
+        ) : (
+          <div role="status" className="p-2 text-xs text-muted-foreground" style={{ height: `${preparingHeightRem(oldString, newString, isCompact)}rem` }}>
+            {t("Preparing diff…")}
+          </div>
+        )}
       </div>
 
       {isCompact && (

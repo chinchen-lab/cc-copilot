@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ProcessPanel } from "../ProcessPanel"
+import { startAgentSignIn } from "@/lib/agents/signIn"
 
 const mocks = vi.hoisted(() => ({
+  ptyStatus: "connected",
+  spawnTerminal: vi.fn(() => "pty_1"),
   killSession: vi.fn(),
   runScript: vi.fn(),
   stopScript: vi.fn(),
@@ -11,7 +14,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/contexts/PtyContext", () => ({
   usePty: () => ({
     sessions: [],
+    status: mocks.ptyStatus,
     killSession: mocks.killSession,
+    spawnTerminal: mocks.spawnTerminal,
   }),
 }))
 
@@ -126,6 +131,8 @@ describe("ProcessPanel", () => {
     expect(screen.getByRole("button", { name: "New terminal" })).toBeDisabled()
     expect(screen.queryByRole("region", { name: "Scripts" })).not.toBeInTheDocument()
     expect(screen.getByText("No terminal open")).toBeInTheDocument()
+    // Nothing is listed beside it, so it points at nothing there.
+    expect(screen.getByText("Open a project to start a terminal.")).toBeInTheDocument()
   })
 
   it("keeps process selection and close actions as separate controls", () => {
@@ -242,5 +249,23 @@ describe("ProcessPanel", () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it("runs an agent's sign-in in a new terminal tab when asked", () => {
+    const onProcessStarted = vi.fn()
+    const { unmount } = render(<ProcessPanel {...defaultProps} collapsed projectDir="/project" onProcessStarted={onProcessStarted} />)
+
+    expect(startAgentSignIn({ kind: "codex", instanceId: "work" })).toBe(true)
+    // The server builds the command from the agent and account; the panel only names them.
+    expect(mocks.spawnTerminal).toHaveBeenCalledWith({ name: "Sign in to Codex", cwd: "/project", signIn: { agent: "codex", instanceId: "work" } })
+    expect(onProcessStarted).toHaveBeenCalledWith({ id: "pty_1", name: "Sign in to Codex", type: "terminal", status: "running", source: "/project" })
+
+    unmount()
+    expect(startAgentSignIn({ kind: "codex", instanceId: null })).toBe(false)
+  })
+
+  it("offers no sign-in runner on a phone", () => {
+    render(<ProcessPanel {...defaultProps} collapsed mobile projectDir="/project" onProcessStarted={vi.fn()} />)
+    expect(startAgentSignIn({ kind: "codex", instanceId: null })).toBe(false)
   })
 })

@@ -37,6 +37,8 @@ import { NetworkAccessSection } from "./NetworkAccessSection"
 import { ExecutableSection } from "./ExecutableSection"
 import { AccountSection } from "./AccountSection"
 import { ProviderInstancesSection } from "./ProviderInstancesSection"
+import { SlackSection } from "./SlackSection"
+import { AgentsSection } from "./AgentsSection"
 import {
   DEFAULT_EXECUTABLE_CHOICE,
   parseExecutableChoice,
@@ -75,7 +77,7 @@ function ValidationStatus({ status, error }: { status: string; error: string | n
     return (
       <div className="flex items-center gap-2 text-sm text-success">
         <CheckCircle data-icon="inline-start" className="size-3.5" />
-        {t("Valid .claude directory found")}
+        {t("Folder found")}
       </div>
     )
   }
@@ -352,10 +354,15 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
                     disabled={!canWriteConfig || useBuiltInEditor}
                   />
                 </Field>
+
+                <SlackSection disabled={!canWriteConfig} />
               </FieldGroup>
             </TabsContent>
             <TabsContent value="agents" keepMounted>
               <FieldGroup>
+                {/* Close for the sign-in terminal, unless that would drop unsaved settings. */}
+                <AgentsSection active={open} onSignInStarted={canSave ? undefined : onClose} />
+
                 <Field>
                   <FieldLabel htmlFor="claude-directory">{t("Claude directory")}</FieldLabel>
                   <FieldDescription>{t("The directory containing your Claude configuration.")}</FieldDescription>
@@ -399,6 +406,9 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
             <TabsContent value="acp" keepMounted>
               <ProviderInstancesSection disabled={!canWriteConfig} />
             </TabsContent>
+            {/* Network Access — hidden for remote devices: changing it through the
+                proxy would revoke the very sessions this hub depends on. Hidden
+                without configWrite: the section is pure editing surface. */}
             {!remoteDevice && canWriteConfig && (
               <TabsContent value="network" keepMounted>
                 <FieldGroup>

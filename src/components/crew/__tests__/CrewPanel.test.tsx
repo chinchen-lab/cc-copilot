@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CrewMember, SessionCrew } from "../../../../shared/contracts/crew"
 import type { WorkspacePanelContext } from "@/plugin-api"
@@ -36,9 +37,15 @@ const crew: SessionCrew = {
   ],
 }
 
+async function allSessions() {
+  const sessions = await screen.findByRole("region", { name: "Sessions" })
+  fireEvent.click(within(sessions).getByRole("radio", { name: "All" }))
+  return sessions
+}
+
 function renderPanel() {
   const openSession = vi.fn()
-  const context = { session: { sessionId: "lane" }, openSession } as unknown as WorkspacePanelContext
+  const context = { sessionId: "lane", openSession } as unknown as WorkspacePanelContext
   render(<CrewPanel context={context} active closePanel={vi.fn()} />)
   return { openSession }
 }
@@ -46,7 +53,7 @@ function renderPanel() {
 beforeEach(() => {
   mocks.crew = crew
   mocks.navigate.mockReset()
-  mocks.fetch.mockReset().mockImplementation(async (url: string) => ({ ok: true, status: 200, json: async () => url.startsWith("/api/crew-chat/") ? { rootId: mocks.crew.rootId, messages: [], members: [], canPost: true, hasMore: false, nextCursor: 0 } : mocks.crew }))
+  mocks.fetch.mockReset().mockImplementation(async (url: string) => Response.json(url.startsWith("/api/crew-chat/") ? { rootId: mocks.crew.rootId, messages: [], members: [], canPost: true, hasMore: false, nextCursor: 0 } : mocks.crew))
   mocks.json.mockReset().mockResolvedValue({ ok: true, status: 200 })
 })
 afterEach(cleanup)
@@ -55,17 +62,15 @@ describe("CrewPanel", () => {
   it("opens a remote member on its owning device", async () => {
     mocks.crew = { ...crew, members: [crew.members[0]!, member("remote", { device: { id: "dev_1", name: "agentbox" } })] }
     const { openSession } = renderPanel()
-    fireEvent.click(await screen.findByRole("button", { name: "remote, Finished" }))
+    fireEvent.click(within(await allSessions()).getByRole("button", { name: "remote, Finished" }))
     expect(mocks.navigate).toHaveBeenCalledWith("/d/dev_1/-remote/remote")
     expect(openSession).not.toHaveBeenCalled()
   })
-  it("rolls the crew up under its root: one cell per member, and counts", async () => {
+  it("rolls the crew up under its root as counts", async () => {
     renderPanel()
     expect(await screen.findByRole("button", { name: "Wave 3 coordinator" })).toBeInTheDocument()
-    expect(mocks.fetch).toHaveBeenCalledWith("/api/session-crew/lane")
+    expect(mocks.fetch.mock.calls.map(([url]) => url)).toContain("/api/session-crew/lane?brief=1")
 
-    const cells = [...document.querySelectorAll("[data-crew-cell]")].map((cell) => cell.getAttribute("data-crew-cell"))
-    expect(cells).toEqual(["working", "needs-you", "done"])
     const summary = screen.getByRole("region", { name: "Crew summary" })
     expect(summary).toHaveTextContent("3 sessions")
     expect(summary).toHaveTextContent("1 working")
@@ -85,7 +90,7 @@ describe("CrewPanel", () => {
 
   it("lists every member, marks where the user is, and opens one", async () => {
     const { openSession } = renderPanel()
-    const sessions = await screen.findByRole("region", { name: "Sessions" })
+    const sessions = await allSessions()
     const lane = within(sessions).getByRole("button", { name: "lane, Bash" })
     expect(lane).toHaveAttribute("aria-current", "true")
     expect(lane).toHaveTextContent("you are here")
@@ -97,7 +102,8 @@ describe("CrewPanel", () => {
 
   it("marks a result read and stops a working member", async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole("button", { name: "Mark theories's result read" }))
+    await allSessions()
+    fireEvent.click(screen.getByRole("button", { name: "Mark theories's result read" }))
     await waitFor(() => expect(mocks.json).toHaveBeenCalledWith("/api/delegated-tasks", { sessionId: "coordinator", taskId: "task-9", action: "ack" }))
 
     fireEvent.click(screen.getByRole("button", { name: "Stop lane" }))
@@ -116,10 +122,76 @@ describe("CrewPanel", () => {
     expect(openSession).toHaveBeenCalledWith("-theories", "theories.jsonl")
   })
 
-  it("filters the list by what members are doing", async () => {
+  it("shows working members by default and filters the list by what members are doing", async () => {
     renderPanel()
     const sessions = await screen.findByRole("region", { name: "Sessions" })
+    expect(within(sessions).getByRole("radio", { name: "Working" })).toHaveAttribute("aria-checked", "true")
+    expect(within(sessions).getAllByRole("listitem").map((item) => item.getAttribute("data-crew-row"))).toEqual(["lane"])
     fireEvent.click(within(sessions).getByRole("radio", { name: "Need you" }))
     expect(within(sessions).getAllByRole("listitem").map((item) => item.getAttribute("data-crew-row"))).toEqual(["rooftop"])
+  })
+
+  it("offers every member when nothing is working", async () => {
+    mocks.crew = { ...crew, members: [crew.members[0]!, member("idle")] }
+    renderPanel()
+    const sessions = await screen.findByRole("region", { name: "Sessions" })
+    expect(sessions).toHaveTextContent("Nothing is working right now.")
+    fireEvent.click(within(sessions).getByRole("button", { name: "Show all" }))
+    expect(within(sessions).getByRole("button", { name: "idle, Finished" })).toBeInTheDocument()
+  })
+
+  function nestedCrew() {
+    mocks.crew = {
+      ...crew,
+      members: [
+        ...crew.members,
+        member("branch", { parentId: "lane", startedAt: 40 }),
+        member("helper", { parentId: "branch", startedAt: 50, outcome: "needs_input" }),
+      ],
+    }
+  }
+
+  it("folds every descendant without opening the parent, preserving nested folds and siblings", async () => {
+    nestedCrew()
+    const { openSession } = renderPanel()
+    const sessions = await allSessions()
+    expect(within(sessions).queryByRole("button", { name: /Collapse theories/ })).not.toBeInTheDocument()
+    fireEvent.click(within(sessions).getByRole("button", { name: "Collapse branch's child sessions" }))
+    fireEvent.click(within(sessions).getByRole("button", { name: "Collapse lane's child sessions" }))
+    expect(openSession).not.toHaveBeenCalled()
+    expect(within(sessions).queryByRole("button", { name: "branch, Finished" })).not.toBeInTheDocument()
+    expect(within(sessions).queryByRole("button", { name: "helper, Plan to review" })).not.toBeInTheDocument()
+    expect(within(sessions).getByRole("button", { name: "theories, Finished · result unread" })).toBeInTheDocument()
+    expect(within(sessions).getByRole("button", { name: "Expand lane's child sessions" })).toHaveAttribute("aria-expanded", "false")
+
+    fireEvent.click(within(sessions).getByRole("button", { name: "Expand lane's child sessions" }))
+    expect(within(sessions).getByRole("button", { name: "branch, Finished" })).toBeInTheDocument()
+    expect(within(sessions).queryByRole("button", { name: "helper, Plan to review" })).not.toBeInTheDocument()
+    fireEvent.click(within(sessions).getByRole("button", { name: "Expand branch's child sessions" }))
+    fireEvent.click(within(sessions).getByRole("button", { name: "helper, Plan to review" }))
+    expect(openSession).toHaveBeenCalledWith("-helper", "helper.jsonl")
+  })
+
+  it("reveals matching descendants in status filters and restores folds on All", async () => {
+    nestedCrew()
+    renderPanel()
+    const sessions = await allSessions()
+    fireEvent.click(within(sessions).getByRole("button", { name: "Collapse lane's child sessions" }))
+    fireEvent.click(within(sessions).getByRole("radio", { name: "Need you" }))
+    expect(within(sessions).getByRole("button", { name: "helper, Plan to review" })).toBeInTheDocument()
+    fireEvent.click(within(sessions).getByRole("radio", { name: "All" }))
+    expect(within(sessions).queryByRole("button", { name: "helper, Plan to review" })).not.toBeInTheDocument()
+  })
+
+  it("supports keyboard folding", async () => {
+    nestedCrew()
+    const user = userEvent.setup()
+    renderPanel()
+    const toggle = within(await allSessions()).getByRole("button", { name: "Collapse lane's child sessions" })
+    toggle.focus()
+    await user.keyboard("{Enter}")
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await user.keyboard(" ")
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
   })
 })

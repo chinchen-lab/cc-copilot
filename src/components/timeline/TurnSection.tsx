@@ -1,6 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { memo, useMemo, useState } from "react"
-import { Clock, RotateCcw } from "lucide-react"
+import { memo, useMemo } from "react"
+import { RotateCcw } from "lucide-react"
 import { UserMessage } from "./UserMessage"
 import { AgentMessageCard } from "./AgentMessageCard"
 import { AssistantText } from "./AssistantText"
@@ -11,104 +11,99 @@ import { RecapBanner } from "./RecapBanner"
 import { TaskNotificationBlock } from "./TaskNotificationCard"
 import { LocalCommandBlock } from "./LocalCommandOutput"
 import { CollapsibleToolCalls } from "./CollapsibleToolCalls"
+import { DelegatedAttentionRow, DelegatedResultRow } from "./DelegatedResultRow"
+import { clockLabel } from "./SessionRow"
+import { CrewStartRows } from "./CrewStartRows"
+import { streamsSubagentOnRow } from "./LiveSubagentTranscript"
+import { startsCrewSession } from "@/lib/crewCommands"
 import { TurnWorkFold } from "./TurnWorkFold"
 import { TurnChangedFiles } from "./TurnChangedFiles"
 import { BranchIndicator } from "@/components/BranchIndicator"
 import { TurnContextMenu } from "@/components/TurnContextMenu"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LiveElapsed } from "./AgentStatusIndicator"
-import { collectActivity } from "@/lib/timelineHelpers"
-import { deriveSessionStatus } from "../../../shared/session/sessionStatus"
-import { WORKING_STATUSES } from "@/lib/sessionActivity"
+import { collectActivity, segmentActivity, type ActivityItem } from "@/lib/timelineHelpers"
+import { isReaderPrompt, promptSource, type PromptSource } from "@/lib/userMessageContent"
+import { InverseColorScheme } from "@/components/InverseColorScheme"
+import { getUserMessageImages, getUserMessageText } from "../../../shared/session/parser"
 import { useAppContext } from "@/contexts/AppContext"
-import { useSessionContext } from "@/contexts/SessionContext"
+import { DisclosureScope, revealedBlock, useDisclosureKey, useIsActiveTurn, useRevealTarget, useTimelineState } from "./disclosure"
+import { WindowedItems, type WindowItem } from "./WindowedItems"
+import { useTimelineLiveStatus, useTimelineRowFacts } from "./TimelineRowsProvider"
+import { newContextId } from "../../../shared/session/composerContext"
 import { useSkillMetadata } from "@/hooks/useSkillMetadata"
 import type { SkillMeta } from "@/hooks/useSkillMetadata"
-import type { Turn, TurnContentBlock } from "../../../shared/session/types"
+import type { ToolCall, Turn, TurnContentBlock, UserContent } from "../../../shared/session/types"
 import { hasEditToolCalls } from "../../../shared/session/edit-calls"
 import { cn } from "@/lib/utils"
-import { formatDuration, getTurnDuration } from "@/lib/format"
+import { getTurnDuration } from "@/lib/format"
 import { planTurnFold, turnFoldLabel } from "@/lib/turnFold"
 
 // ── Style constants ──────────────────────────────────────────────────────────
 
-const PROMPT_CARD = "border border-border bg-prompt-surface"
-
-/**
- * One rail for nesting. Depth is the only thing a rail has to communicate, so
- * every nested block shares a single hairline; a nested agent transcript is a
- * genuine structural difference, so it keeps the one accent.
- */
-const NEST_RAIL = "border-l border-border/40"
-const AGENT_RAIL = "border-l border-border"
+/** What the reader sent: their side of the conversation, set apart on the right. */
+const READER_BUBBLE = "ml-auto w-fit max-w-[min(85%,44rem)] rounded-2xl rounded-tr-md bg-background px-4 py-2.5 text-foreground"
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 interface TurnSectionProps {
   turn: Turn
   index: number
+  /** Stable across prepends; disclosure state inside the row is keyed under it. */
+  turnKey: string
+  /** The last turn is the only one still being worked on. */
+  isLast: boolean
   branchCount?: number
 }
 
 
 // ── TurnSection (thin context bridge → memo'd inner) ────────────────────────
 
-export function TurnSection({ turn, index, branchCount = 0 }: TurnSectionProps) {
+/**
+ * Reads only facts that change rarely, so a streamed record re-renders the
+ * rows whose turn changed and no others. Only the last row can be working.
+ */
+export const TurnSection = memo(function TurnSection({ turn, index, turnKey, isLast, branchCount = 0 }: TurnSectionProps) {
   const {
-    state: { activeTurnIndex, activeToolCallId, expandAll, expandToolPayloads },
+    state: { expandAll, expandToolPayloads },
     isMobile,
   } = useAppContext()
-  const { session, isLive, isSubAgentView, undoRedo, actions, pendingInteraction } = useSessionContext()
+  const facts = useTimelineRowFacts()
+  const status = useTimelineLiveStatus()
 
-  const isSessionLive = isLive && session !== null
-  // Narrower than `isSessionLive`: only the last turn can still be worked on, so
-  // this is what gates in-progress tool state. An unanswered peer message is a
-  // property of the session instead — you can answer one from any turn.
-  const isAgentActive = isSessionLive && index === (session?.turns.length ?? 0) - 1
-
-  // For the last active turn, derive completion from raw messages (immediate on end_turn).
-  // For all other turns, they're done by definition.
-  let isTurnDone = !isAgentActive
-  if (isAgentActive && session) {
-    const { status } = deriveSessionStatus(
-      session.rawMessages as Array<{ type: string; [key: string]: unknown }>
-    )
-    isTurnDone = !WORKING_STATUSES.has(status)
-  }
-
-  const cwd = session?.cwd ?? ""
+  const isSessionLive = facts?.isLive ?? false
+  const isAgentActive = isLast && status.live
+  const isTurnDone = !isAgentActive || !status.working
+  const cwd = facts?.cwd ?? ""
   const skillMetadata = useSkillMetadata(cwd)
-
-  // An async question sits mid-turn with work after it, so only the session's
-  // pending interaction can say whether it is still waiting on an answer.
-  const openQuestionId = pendingInteraction?.type === "question"
-    ? pendingInteraction.toolUseId
-    : undefined
+  const isActive = useIsActiveTurn(turnKey)
 
   return (
-    <TurnSectionInner
-      turn={turn}
-      openQuestionId={openQuestionId}
-      index={index}
-      branchCount={branchCount}
-      isActive={activeTurnIndex === index}
-      activeToolCallId={activeToolCallId}
-      expandAll={expandAll}
-      expandToolPayloads={expandToolPayloads}
-      isAgentActive={isAgentActive}
-      isSessionLive={isSessionLive}
-      isTurnDone={isTurnDone}
-      isMobile={isMobile}
-      cwd={cwd}
-      skillMetadata={skillMetadata}
-      onRestoreToHere={!undoRedo.enabled || isSubAgentView ? undefined : undoRedo.requestUndo}
-      onOpenBranches={actions.handleOpenBranches}
-      onEditCommand={actions.handleEditCommand}
-      onExpandCommand={actions.handleExpandCommand}
-    />
+    <DisclosureScope id={turnKey} root>
+      <TurnSectionInner
+        turn={turn}
+        turnKey={turnKey}
+        openQuestionId={facts?.openQuestionId}
+        index={index}
+        branchCount={branchCount}
+        isActive={isActive}
+        activeToolCallId={isActive ? facts?.activeToolCallId ?? null : null}
+        expandAll={expandAll}
+        expandToolPayloads={expandToolPayloads}
+        isAgentActive={isAgentActive}
+        isSessionLive={isSessionLive}
+        isTurnDone={isTurnDone}
+        isMobile={isMobile}
+        cwd={cwd}
+        skillMetadata={skillMetadata}
+        onRestoreToHere={facts?.restoreToHere}
+        onOpenBranches={facts?.openBranches}
+        onEditCommand={facts?.editCommand}
+        onExpandCommand={facts?.expandCommand}
+      />
+    </DisclosureScope>
   )
-}
+})
 
 // ── Prompt context menu ──────────────────────────────────────────────────────
 
@@ -123,24 +118,21 @@ function MaybePromptContextMenu({
   index: number
   children: React.ReactNode
 }) {
-  const { session, isSubAgentView, undoRedo, actions } = useSessionContext()
-  const { requestUndo, branchesAtTurn } = undoRedo
-  const { handleOpenBranches, handleBranchFromHere } = actions
-
+  const facts = useTimelineRowFacts()
   // Redo ghosts render past the last real turn — there is nothing to restore to.
-  const isGhostTurn = index >= (session?.turns.length ?? 0)
+  const isGhostTurn = index >= (facts?.turnCount ?? 0)
 
-  if (!undoRedo.enabled || isSubAgentView || isGhostTurn || !requestUndo || !handleOpenBranches) {
+  if (!facts?.restoreToHere || !facts.openBranches || !facts.branchesAtTurn || isGhostTurn) {
     return <>{children}</>
   }
 
   return (
     <TurnContextMenu
       turnIndex={index}
-      branches={branchesAtTurn(index)}
-      onRestoreToHere={requestUndo}
-      onOpenBranches={handleOpenBranches}
-      onBranchFromHere={handleBranchFromHere}
+      branches={facts.branchesAtTurn(index)}
+      onRestoreToHere={facts.restoreToHere}
+      onOpenBranches={facts.openBranches}
+      onBranchFromHere={facts.branchFromHere}
     >
       {children}
     </TurnContextMenu>
@@ -151,6 +143,7 @@ function MaybePromptContextMenu({
 
 interface TurnSectionInnerProps {
   turn: Turn
+  turnKey: string
   index: number
   branchCount: number
   isActive: boolean
@@ -196,6 +189,7 @@ function TurnWorkLabel({
 
 const TurnSectionInner = memo(function TurnSectionInner({
   turn,
+  turnKey,
   index,
   branchCount,
   isActive,
@@ -214,6 +208,7 @@ const TurnSectionInner = memo(function TurnSectionInner({
   onExpandCommand,
   openQuestionId,
 }: TurnSectionInnerProps) {
+  const { t } = useTranslation()
   const hasFileChanges =
     hasEditToolCalls(turn.toolCalls, cwd) ||
     turn.subAgentActivity.some((msg) => hasEditToolCalls(msg.toolCalls, cwd))
@@ -225,9 +220,13 @@ const TurnSectionInner = memo(function TurnSectionInner({
   )
   // Undefined follows the global setting. A click becomes a local override,
   // so the disclosure never ignores the user while "expand all" is active.
-  // A turn mounted mid-work is pinned open from the start: the reader is
-  // watching it, and the settle that follows must not fold it under them.
-  const [workExpanded, setWorkExpanded] = useState<boolean | undefined>(() => isTurnDone ? undefined : true)
+  // A turn first mounted mid-work is pinned open: the reader is watching it,
+  // and the settle that follows must not fold it under them. The store keeps
+  // that first decision when the row remounts.
+  const [workExpanded, setWorkExpanded] = useTimelineState<boolean | undefined>(
+    useDisclosureKey("work"),
+    () => isTurnDone ? undefined : true,
+  )
   const workVisible = workExpanded ?? (expandAll || !isTurnDone)
 
   const { leadingBlocks, trailingBlocks } = useMemo(() => {
@@ -246,9 +245,14 @@ const TurnSectionInner = memo(function TurnSectionInner({
     }
   }, [foldPlan, turn.contentBlocks, workVisible])
 
-  const contentBlockProps = {
+  const blockIndex = useMemo(() => new Map(turn.contentBlocks.map((block, index) => [block, index])), [turn.contentBlocks])
+  const liveOnCallRow = useLiveOnCallRow(turn.toolCalls)
+
+  const contentBlockProps: ContentItemsProps = {
     turnId: turn.id,
-    originalBlocks: turn.contentBlocks,
+    blockIndex,
+    lastTextIndex: finalTextIndex(turn.contentBlocks),
+    liveOnCallRow,
     model: turn.model,
     effort: turn.effort,
     expandAll,
@@ -256,54 +260,18 @@ const TurnSectionInner = memo(function TurnSectionInner({
     activeToolCallId,
     isAgentActive,
     isSessionLive,
-    isMobile,
     skillMetadata,
+    t,
   }
 
-  return (
-    <div
-      data-turn-index={index}
-      className={cn(
-        "group relative",
-        isMobile ? "px-0 py-5" : "px-4 py-5",
-        isActive && "rounded-lg ring-1 ring-ring/40",
-      )}
-    >
-      <TurnHeader
-        index={index}
-        turn={turn}
-        branchCount={branchCount}
-        isTurnDone={isTurnDone}
-        isMobile={isMobile}
-        onRestoreToHere={onRestoreToHere}
-        onOpenBranches={onOpenBranches}
-      />
-
-      <div className="flex flex-col gap-3">
-        {turn.userMessage && (
-          <MaybePromptContextMenu index={index}>
-            <div data-turn-prompt className={cn(
-              "rounded-lg p-3",
-              PROMPT_CARD,
-            )}>
-              <UserMessage
-                content={turn.userMessage}
-                timestamp={turn.timestamp}
-                onEditCommand={onEditCommand}
-                onExpandCommand={onExpandCommand}
-              />
-            </div>
-          </MaybePromptContextMenu>
-        )}
-
-        {foldPlan.foldable ? (
-          <>
-            {leadingBlocks.length > 0 && (
-              <ContentBlocks
-                blocks={leadingBlocks}
-                {...contentBlockProps}
-              />
-            )}
+  const keyFor = blockKeyer(blockIndex)
+  const items: WindowItem[] = foldPlan.foldable
+    ? [
+      ...contentItems(leadingBlocks, keyFor, contentBlockProps),
+      {
+        key: "work-fold",
+        render: () => (
+          <div data-scroll-anchor="">
             <TurnWorkFold
               label={
                 <TurnWorkLabel
@@ -315,124 +283,220 @@ const TurnSectionInner = memo(function TurnSectionInner({
               expanded={workVisible}
               onToggle={() => setWorkExpanded(!workVisible)}
             />
-            {trailingBlocks.length > 0 && (
-              <ContentBlocks
-                blocks={trailingBlocks}
-                {...contentBlockProps}
-              />
-            )}
-          </>
+          </div>
+        ),
+      },
+      ...contentItems(trailingBlocks, keyFor, contentBlockProps),
+    ]
+    : contentItems(turn.contentBlocks, keyFor, contentBlockProps)
+
+  // Navigation keeps the block holding its target mounted.
+  const revealed = revealedBlock(turn, useRevealTarget())
+  const pinned = revealed < 0 ? NO_PINS : items.filter((item) => item.blocks && item.blocks[0] <= revealed && revealed <= item.blocks[1]).map((item) => item.key)
+
+  return (
+    <div
+      data-turn-index={index}
+      data-turn-key={turnKey}
+      className={cn(
+        "group relative",
+        isMobile ? "px-0 py-4" : "px-4 py-4",
+        isActive && "rounded-lg ring-1 ring-ring/40",
+      )}
+    >
+      <div className="flex flex-col gap-2.5">
+        {turn.userMessage ? (
+          <TurnPrompt
+            index={index}
+            turn={turn}
+            branchCount={branchCount}
+            isMobile={isMobile}
+            onRestoreToHere={onRestoreToHere}
+            onOpenBranches={onOpenBranches}
+            onEditCommand={onEditCommand}
+            onExpandCommand={onExpandCommand}
+          />
         ) : (
-          <ContentBlocks
-            blocks={turn.contentBlocks}
-            {...contentBlockProps}
+          <TurnActions
+            index={index}
+            branchCount={branchCount}
+            isMobile={isMobile}
+            onRestoreToHere={onRestoreToHere}
+            onOpenBranches={onOpenBranches}
           />
         )}
 
+        <WindowedItems id="blocks" items={items} pinned={pinned} className="flex flex-col gap-2.5" />
+
         {isTurnDone && hasFileChanges && (
-          <TurnChangedFiles turn={turn} turnIndex={index} cwd={cwd} />
+          <div data-scroll-anchor="">
+            <TurnChangedFiles turn={turn} turnIndex={index} cwd={cwd} />
+          </div>
         )}
       </div>
     </div>
   )
 })
 
-// ── Turn header ──────────────────────────────────────────────────────────────
+/** The calls that stream their sub-agent on their own row, keeping its identity while that set is unchanged. */
+function useLiveOnCallRow(toolCalls: ToolCall[]): ReadonlySet<string> {
+  const ids = toolCalls.filter(streamsSubagentOnRow).map((call) => call.id).join("\n")
+  return useMemo(() => new Set(ids ? ids.split("\n") : []), [ids])
+}
 
-function TurnHeader({
-  index,
-  turn,
-  branchCount,
-  isTurnDone,
-  isMobile,
-  onRestoreToHere,
-  onOpenBranches,
-}: {
+// ── The prompt ───────────────────────────────────────────────────────────────
+
+interface TurnActionProps {
   index: number
-  turn: Turn
   branchCount: number
-  isTurnDone: boolean
   isMobile: boolean
   onRestoreToHere?: (turnIndex: number) => void
   onOpenBranches?: (turnIndex: number) => void
-}) {
-  const { t } = useTranslation()
-  const showLiveTimer = !isTurnDone && !!turn.timestamp
-  const durationMs = isTurnDone ? getTurnDuration(turn) : null
+}
 
+/** Restore and branches, for a turn; shown under its prompt, on hover where there is hover. */
+function TurnActions({ index, branchCount, isMobile, onRestoreToHere, onOpenBranches, time }: TurnActionProps & { time?: string }) {
+  const { t } = useTranslation()
+  const clock = time ? clockLabel(time) : ""
+  if (!onRestoreToHere && !(branchCount > 0 && onOpenBranches) && !clock) return null
   return (
-    <div className={cn("flex items-center", isMobile ? "mb-2 gap-1.5" : "mb-4 gap-2")}>
-      {/* The turn boundary is carried by the accented user message below; this
-          number is a label for cross-referencing panels, not a second cue. */}
-      <span className="shrink-0 font-mono text-xs text-muted-foreground">
-        {index + 1}
+    <div className="flex min-h-6 items-center justify-end gap-1 text-xs text-muted-foreground">
+      <span
+        className={cn(
+          "flex items-center gap-1 transition-opacity",
+          !isMobile && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+        )}
+      >
+        {clock && <time className="px-1 tabular-nums" dateTime={time}>{clock}</time>}
+        {onRestoreToHere && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => onRestoreToHere(index)}
+            className="text-muted-foreground hover:text-foreground"
+            title={t("Undo this turn and all after it")}
+          >
+            <RotateCcw data-icon="inline-start" />
+            {t("Restore")}
+          </Button>
+        )}
       </span>
-      <TurnTimer durationMs={durationMs} showLiveTimer={showLiveTimer} timestamp={turn.timestamp} />
-      {onRestoreToHere && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={() => onRestoreToHere(index)}
-          className={cn(
-            "ml-auto text-muted-foreground transition-opacity hover:text-foreground",
-            isMobile ? "opacity-70" : "opacity-0 group-hover:opacity-100",
-          )}
-          title={t("Undo this turn and all after it")}
-        >
-          <RotateCcw data-icon="inline-start" />
-          <span className="hidden sm:inline">{t("Restore")}</span>
-        </Button>
-      )}
       {branchCount > 0 && onOpenBranches && (
-        <div className={cn(!onRestoreToHere && "ml-auto")}>
-          <BranchIndicator
-            branchCount={branchCount}
-            onClick={() => onOpenBranches(index)}
-          />
-        </div>
+        <BranchIndicator
+          branchCount={branchCount}
+          onClick={() => onOpenBranches(index)}
+        />
       )}
     </div>
   )
 }
 
-// ── Turn timer ───────────────────────────────────────────────────────────────
-
-function TurnTimer({
-  durationMs,
-  showLiveTimer,
-  timestamp,
-}: {
-  durationMs: number | null
-  showLiveTimer: boolean
-  timestamp: string
-}): React.ReactElement | null {
-  if (durationMs !== null) {
-    return (
-      <span className="flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
-        <Clock className="size-3" data-icon="inline-start" />
-        {formatDuration(durationMs)}
-      </span>
-    )
-  }
-  if (showLiveTimer) {
-    return (
-      <span className="flex items-center gap-1 font-mono text-xs tabular-nums text-info">
-        <Clock className="size-3" data-icon="inline-start" />
-        <LiveElapsed startTimestamp={timestamp} className="tabular-nums" />
-      </span>
-    )
-  }
-  return null
+/**
+ * What the reader sent, drawn on the opposite theme so it is the first thing
+ * to find when scrolling back. `messageKey` is how the sticky prompt banner
+ * finds it again: "prompt" for the one that opened the turn, the block index
+ * for one sent mid-turn.
+ */
+function ReaderBubble({ messageKey, children }: { messageKey: string; children: React.ReactNode }) {
+  return (
+    <InverseColorScheme data-reader-prompt={messageKey} className={READER_BUBBLE}>
+      {children}
+    </InverseColorScheme>
+  )
 }
+
+/** A prompt nobody typed: a session reporting back, a background task or a teammate. */
+function GeneratedPrompt({ source, content, timestamp }: { source: PromptSource; content: UserContent; timestamp: string }) {
+  if (source.kind === "wakeup") {
+    return (
+      <div className="-mx-2">
+        <DelegatedResultRow wakeup={source.wakeup} timestamp={timestamp} />
+      </div>
+    )
+  }
+  if (source.kind === "attention") {
+    return (
+      <div className="-mx-2">
+        <DelegatedAttentionRow childSessionId={source.childSessionId} detail={source.detail} timestamp={timestamp} />
+      </div>
+    )
+  }
+  return <UserMessage content={content} timestamp={timestamp} compact />
+}
+
+/**
+ * What started the turn. The reader's own words sit on the right as theirs;
+ * a session reporting back, a background task or a teammate is something that
+ * happened, so it runs full width with the rest of the conversation.
+ */
+function TurnPrompt({
+  turn,
+  onEditCommand,
+  onExpandCommand,
+  ...actions
+}: TurnActionProps & {
+  turn: Turn
+  onEditCommand?: (commandName: string) => void
+  onExpandCommand?: (commandName: string, args?: string) => Promise<string | null>
+}) {
+  const content = turn.userMessage!
+  const source = useMemo(() => promptSource(getUserMessageText(content)), [content])
+
+  if (isReaderPrompt(source, getUserMessageImages(content).length)) {
+    return (
+      <div className="flex flex-col gap-0.5">
+        <MaybePromptContextMenu index={actions.index}>
+          <ReaderBubble messageKey="prompt">
+            <UserMessage
+              content={content}
+              timestamp={turn.timestamp}
+              onEditCommand={onEditCommand}
+              onExpandCommand={onExpandCommand}
+              compact
+            />
+          </ReaderBubble>
+        </MaybePromptContextMenu>
+        <TurnActions {...actions} time={turn.timestamp} />
+      </div>
+    )
+  }
+
+  if (source.kind === "silent") return <TurnActions {...actions} />
+
+  // Nobody typed these, so they carry no hover row: Restore stays on the
+  // context menu, and only branches, which are worth knowing about, show.
+  return (
+    <div className="flex flex-col gap-0.5">
+      <MaybePromptContextMenu index={actions.index}>
+        <GeneratedPrompt source={source} content={content} timestamp={turn.timestamp} />
+      </MaybePromptContextMenu>
+      <TurnActions {...actions} onRestoreToHere={undefined} />
+    </div>
+  )
+}
+
+/** A prompt that arrived while the turn was running, which is the reader's only when they sent it. */
+const QueuedPrompt = memo(function QueuedPrompt({ content, timestamp, messageKey }: { content: string; timestamp: string; messageKey: string }) {
+  const source = useMemo(() => promptSource(content), [content])
+  if (source.kind === "silent") return null
+  if (!isReaderPrompt(source, 0)) return <GeneratedPrompt source={source} content={content} timestamp={timestamp} />
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="ml-auto text-xs text-muted-foreground">Sent while it was working</span>
+      <ReaderBubble messageKey={messageKey}>
+        <UserMessage content={content} timestamp={timestamp} compact />
+      </ReaderBubble>
+    </div>
+  )
+})
 
 // ── Content blocks renderer ──────────────────────────────────────────────────
 
 /**
  * A key that follows a block rather than its position. Live updates re-derive
  * every block, and a late sub-agent flush can insert one mid-turn; a positional
- * key would remount everything after it and silently collapse groups the user
- * had opened.
+ * key would remount everything after it and drop the state of what follows.
  */
 function blockIdentity(block: TurnContentBlock): string | null {
   switch (block.kind) {
@@ -446,230 +510,297 @@ function blockIdentity(block: TurnContentBlock): string | null {
   }
 }
 
-function ContentBlocks({
-  blocks,
-  turnId,
-  originalBlocks,
-  model,
-  effort,
-  expandAll,
-  expandToolPayloads,
-  activeToolCallId,
-  isAgentActive,
-  isSessionLive,
-  isMobile,
-  skillMetadata,
-}: {
-  blocks: TurnContentBlock[]
-  turnId: string
-  originalBlocks: TurnContentBlock[]
-  model: string | null
-  effort?: string
+/** Quoting a reply of this turn into the composer, where the open session has one. */
+function useQuoteInReply(turnId: string): ((text: string) => void) | undefined {
+  const facts = useTimelineRowFacts()
+  const source = facts?.sessionSource
+  const sessionId = facts?.sessionId
+  const add = facts?.addComposerContext
+  const allowed = Boolean(facts && !facts.isSubAgentView && facts.canSend)
+  return useMemo(() => {
+    if (!add || !source || !sessionId || !allowed) return undefined
+    return (text: string) => { add({ id: newContextId(), kind: "quote", text, source: { dirName: source.dirName, fileName: source.fileName, sessionId, turnId } }) }
+  }, [add, source, sessionId, turnId, allowed])
+}
+
+interface ActivityProps {
   expandAll: boolean
   expandToolPayloads: boolean
   activeToolCallId: string | null
   isAgentActive: boolean
-  isSessionLive: boolean
-  isMobile: boolean
   skillMetadata?: Map<string, SkillMeta>
-}) {
-  const { t } = useTranslation()
-  const elements: React.ReactNode[] = []
-  // Indent for every nested block, so the rails all line up.
-  const nestIndent = isMobile ? "ml-0 pl-2" : "ml-1 pl-3"
-  const stackGap = "gap-3"
+}
 
+/** Item lists are rebuilt on every render; what matters is whether the blocks inside them changed. */
+function sameActivityItems(a: readonly ActivityItem[], b: readonly ActivityItem[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  return a.every((item, index) => {
+    const other = b[index]
+    if (item.kind === "thinking") return other.kind === "thinking" && item.blocks === other.blocks && item.thoughtForMs === other.thoughtForMs
+    return other.kind === "tool_calls" && item.toolCalls === other.toolCalls
+  })
+}
+
+function sameProps<P extends { items: ActivityItem[] }>(previous: P, next: P): boolean {
+  for (const key of Object.keys(next) as (keyof P)[]) {
+    if (key === "items") continue
+    if (!Object.is(previous[key], next[key])) return false
+  }
+  return sameActivityItems(previous.items, next.items)
+}
+
+/**
+ * A run of thinking and tool calls: grouped work, broken wherever a call
+ * started crew sessions, which show as their own rows.
+ */
+const ActivityRun = memo(function ActivityRun({ items, ...props }: ActivityProps & { items: ActivityItem[] }) {
+  // Work between two starts is named after the start before it, so a group
+  // keeps its identity, and its open state, while calls stream into it.
+  let previousSpawn: string | null = null
+  const rows = segmentActivity(items, startsCrewSession).map((segment) => {
+    if (segment.kind === "spawn") {
+      previousSpawn = segment.toolCall.id
+      return (
+        <CrewStartRows
+          key={`spawn:${segment.toolCall.id}`}
+          toolCall={segment.toolCall}
+          isAgentActive={props.isAgentActive}
+          expandToolPayloads={props.expandToolPayloads}
+        />
+      )
+    }
+    const key = previousSpawn ? `after:${previousSpawn}` : "lead"
+    // A run without thinking skips activityItems, so a lone call renders as its own row.
+    return (
+      <DisclosureScope key={key} id={key}>
+        <CollapsibleToolCalls
+          toolCalls={segment.toolCalls}
+          expandAll={props.expandAll}
+          expandToolPayloads={props.expandToolPayloads}
+          activeToolCallId={props.activeToolCallId}
+          isAgentActive={props.isAgentActive}
+          activityItems={segment.thinkingCount > 0 ? segment.items : undefined}
+          thinkingCount={segment.thinkingCount}
+          thoughtForMs={segment.thoughtForMs}
+          skillMetadata={props.skillMetadata}
+        />
+      </DisclosureScope>
+    )
+  })
+  return <div className="flex min-w-0 flex-col">{rows}</div>
+}, sameProps)
+
+/** A text block, with the activity that follows it until the next text. */
+const TextRun = memo(function TextRun({
+  block,
+  blockIndex,
+  isFinalText,
+  turnId,
+  model,
+  effort,
+  items,
+  ...activity
+}: ActivityProps & {
+  block: Extract<TurnContentBlock, { kind: "text" }>
+  blockIndex: number
+  isFinalText: boolean
+  turnId: string
+  model: string | null
+  effort?: string
+  items: ActivityItem[]
+}) {
+  const quote = useQuoteInReply(turnId)
+  // The trailing activity sits inside the text element rather than after it,
+  // so streaming another paragraph into this block never moves the group to
+  // a different element and remounts it.
+  return (
+    <div data-scroll-anchor="" className="flex min-w-0 flex-col gap-2.5">
+      {block.text.map((text, ti) => (
+        <DisclosureScope key={ti} id={String(ti)}>
+          <AssistantText
+            text={text}
+            model={model}
+            effort={effort}
+            timestamp={block.timestamp}
+            messageKey={`${turnId}:${blockIndex}:${ti}`}
+            onQuote={quote}
+            showMeta={isFinalText && ti === block.text.length - 1}
+          />
+        </DisclosureScope>
+      ))}
+      {items.length > 0 && <ActivityRun items={items} {...activity} />}
+    </div>
+  )
+}, sameProps)
+
+/** Where the turn's last words are, so only that reply carries the turn's model, time and actions. */
+function finalTextIndex(blocks: TurnContentBlock[]): number {
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    if (blocks[index].kind === "text") return index
+  }
+  return -1
+}
+
+const NO_PINS: readonly string[] = []
+
+type KeyFor = (block: TurnContentBlock) => string
+
+/** Keys for the blocks of one render, made unique where two blocks share an identity. */
+function blockKeyer(blockIndex: ReadonlyMap<TurnContentBlock, number>): KeyFor {
   const keyUses = new Map<string, number>()
-  const keyFor = (block: TurnContentBlock, index: number) => {
-    const base = blockIdentity(block) ?? `at-${index}`
+  return (block) => {
+    const base = blockIdentity(block) ?? `at-${blockIndex.get(block)}`
     const used = keyUses.get(base) ?? 0
     keyUses.set(base, used + 1)
     return used === 0 ? base : `${base}#${used}`
+  }
+}
+
+type ContentItemsProps = ActivityProps & {
+  turnId: string
+  /** Each block's index in the turn. */
+  blockIndex: ReadonlyMap<TurnContentBlock, number>
+  lastTextIndex: number
+  /** Calls whose own row streams their sub-agent's live output. */
+  liveOnCallRow: ReadonlySet<string>
+  model: string | null
+  effort?: string
+  isSessionLive: boolean
+  t: (source: string) => string
+}
+
+/**
+ * The blocks of a turn as window items, each its own memoized element under
+ * its own disclosure scope: a record that changes one block re-renders that
+ * block, and a giant turn mounts only the items near the viewport.
+ */
+function contentItems(blocks: TurnContentBlock[], keyFor: KeyFor, {
+  turnId,
+  blockIndex,
+  lastTextIndex,
+  liveOnCallRow,
+  model,
+  effort,
+  isSessionLive,
+  t,
+  ...activity
+}: ContentItemsProps): WindowItem[] {
+  const items: WindowItem[] = []
+  const indexOf = (block: TurnContentBlock) => blockIndex.get(block) ?? -1
+  const push = (key: string, first: TurnContentBlock, last: TurnContentBlock, element: () => React.ReactNode) => {
+    items.push({ key, blocks: [indexOf(first), indexOf(last)], render: () => <DisclosureScope id={key}>{element()}</DisclosureScope> })
   }
 
   let i = 0
   while (i < blocks.length) {
     const block = blocks[i]
 
-    // Group consecutive thinking + tool_calls blocks into one collapsible
     if (block.kind === "thinking" || block.kind === "tool_calls") {
-      const { items, toolCalls, thinkingCount, thoughtForMs, nextIndex } = collectActivity(blocks, i)
-      // A lone tool_calls run has nothing to interleave, so it skips
-      // activityItems — but it keeps the same key, since a run that later grows
-      // a thinking block is still the same group to the user.
-      const isOrphanToolRun = items.length === 1 && items[0].kind === "tool_calls"
-
-      elements.push(
-        <div key={keyFor(block, i)} className={cn(NEST_RAIL, nestIndent)}>
-          <CollapsibleToolCalls
-            toolCalls={toolCalls}
-            expandAll={expandAll}
-            expandToolPayloads={expandToolPayloads}
-            activeToolCallId={activeToolCallId}
-            isAgentActive={isAgentActive}
-            activityItems={isOrphanToolRun ? undefined : items}
-            thinkingCount={thinkingCount}
-            thoughtForMs={thoughtForMs}
-            skillMetadata={skillMetadata}
-          />
-        </div>
-      )
+      const { items: activityItems, nextIndex } = collectActivity(blocks, i, indexOf)
+      push(keyFor(block), block, blocks[nextIndex - 1], () => <ActivityRun items={activityItems} {...activity} />)
       i = nextIndex
       continue
     }
 
     if (block.kind === "text") {
-      const { items, toolCalls, thinkingCount, thoughtForMs, nextIndex } = collectActivity(blocks, i + 1)
-      // The trailing activity sits inside the text element rather than after it,
-      // so streaming another paragraph into this block never moves the group to
-      // a different element and remounts it.
-      elements.push(
-        <div key={keyFor(block, i)}>
-          <div className={cn("flex flex-col", stackGap)}>
-            {block.text.map((text, ti) => (
-              <AssistantText
-                key={ti}
-                text={text}
-                model={model}
-                effort={effort}
-                timestamp={block.timestamp}
-                messageKey={`${turnId}:${originalBlocks.indexOf(block)}:${ti}`}
-              />
-            ))}
-          </div>
-          {(toolCalls.length > 0 || thinkingCount > 0) && (
-            <div className={cn("mt-1.5", NEST_RAIL, nestIndent)}>
-              <CollapsibleToolCalls
-                toolCalls={toolCalls}
-                expandAll={expandAll}
-                expandToolPayloads={expandToolPayloads}
-                activeToolCallId={activeToolCallId}
-                isAgentActive={isAgentActive}
-                activityItems={thinkingCount > 0 ? items : undefined}
-                thinkingCount={thinkingCount}
-                thoughtForMs={thoughtForMs}
-                skillMetadata={skillMetadata}
-              />
-            </div>
-          )}
-        </div>
-      )
+      const { items: activityItems, nextIndex } = collectActivity(blocks, i + 1, indexOf)
+      const index = indexOf(block)
+      push(keyFor(block), block, blocks[nextIndex - 1], () => (
+        <TextRun
+          block={block}
+          blockIndex={index}
+          isFinalText={index === lastTextIndex}
+          turnId={turnId}
+          model={model}
+          effort={effort}
+          items={activityItems}
+          {...activity}
+        />
+      ))
       i = nextIndex
       continue
     }
 
-    if (block.kind === "queued_prompt") {
-      elements.push(
-        <div
-          key={keyFor(block, i)}
-          className={cn(
-            "rounded-lg p-3",
-            PROMPT_CARD,
-          )}
-        >
-          <Badge variant="outline" className="mb-2">{t("Queued while working")}</Badge>
-          <UserMessage content={block.content} timestamp={block.timestamp ?? ""} />
-        </div>
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "agent_message") {
-      elements.push(
-        <AgentMessageCard
-          key={keyFor(block, i)}
-          sender={block.sender}
-          body={block.body}
-          reply={block.reply}
-          timestamp={block.timestamp}
-          isLive={isSessionLive}
-        />
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "sub_agent") {
-      elements.push(
-        <div key={keyFor(block, i)} className={cn(AGENT_RAIL, nestIndent)}>
-          <AgentPanel messages={block.messages} expandAll={expandAll} label={t("Sub-agent activity")} countLabel="subagents active" />
-        </div>
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "background_agent") {
-      elements.push(
-        <div key={keyFor(block, i)} className={cn(AGENT_RAIL, nestIndent)}>
-          <AgentPanel messages={block.messages} expandAll={expandAll} label={t("Background agent activity")} countLabel="agents active" />
-        </div>
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "hook_event") {
-      elements.push(
-        <HookEventChip key={keyFor(block, i)} events={block.events} />
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "plan_mode") {
-      elements.push(
-        <PlanModeBlock
-          key={keyFor(block, i)}
-          plan={block.plan}
-          planFilePath={block.planFilePath}
-          status={block.status}
-          toolCalls={block.toolCalls}
-          expandAll={expandAll}
-          expandToolPayloads={expandToolPayloads}
-          isAgentActive={isAgentActive}
-          skillMetadata={skillMetadata}
-        />
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "recap") {
-      elements.push(
-        <RecapBanner
-          key={keyFor(block, i)}
-          content={block.content}
-        />
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "task_notification") {
-      elements.push(
-        <TaskNotificationBlock key={keyFor(block, i)} content={block.content} />
-      )
-      i++
-      continue
-    }
-
-    if (block.kind === "local_command") {
-      elements.push(
-        <LocalCommandBlock
-          key={keyFor(block, i)}
-          content={block.content}
-          contextUsage={block.contextUsage}
-          usageReport={block.usageReport}
-        />
-      )
-      i++
-      continue
-    }
-
     i++
+    const key = keyFor(block)
+    switch (block.kind) {
+      case "queued_prompt":
+        push(key, block, block, () => (
+          <div data-scroll-anchor="">
+            <QueuedPrompt
+              content={block.content}
+              timestamp={block.timestamp ?? ""}
+              messageKey={String(indexOf(block))}
+            />
+          </div>
+        ))
+        break
+      case "agent_message":
+        push(key, block, block, () => (
+          <div data-scroll-anchor="">
+            <AgentMessageCard
+              sender={block.sender}
+              body={block.body}
+              reply={block.reply}
+              timestamp={block.timestamp}
+              isLive={isSessionLive}
+            />
+          </div>
+        ))
+        break
+      case "sub_agent":
+      case "background_agent":
+        push(key, block, block, () => (
+          <div data-scroll-anchor="">
+            <AgentPanel
+              messages={block.messages}
+              expandAll={activity.expandAll}
+              label={block.kind === "sub_agent" ? t("Sub-agent activity") : t("Background agent activity")}
+              countLabel={block.kind === "sub_agent" ? "subagents active" : "agents active"}
+              liveOnCallRow={liveOnCallRow}
+            />
+          </div>
+        ))
+        break
+      case "hook_event":
+        push(key, block, block, () => <div data-scroll-anchor=""><HookEventChip events={block.events} /></div>)
+        break
+      case "plan_mode":
+        push(key, block, block, () => (
+          <div data-scroll-anchor="">
+            <PlanModeBlock
+              plan={block.plan}
+              planFilePath={block.planFilePath}
+              status={block.status}
+              toolCalls={block.toolCalls}
+              expandAll={activity.expandAll}
+              expandToolPayloads={activity.expandToolPayloads}
+              isAgentActive={activity.isAgentActive}
+              skillMetadata={activity.skillMetadata}
+            />
+          </div>
+        ))
+        break
+      case "recap":
+        push(key, block, block, () => <div data-scroll-anchor=""><RecapBanner content={block.content} /></div>)
+        break
+      case "task_notification":
+        push(key, block, block, () => <div data-scroll-anchor=""><TaskNotificationBlock content={block.content} /></div>)
+        break
+      case "local_command":
+        push(key, block, block, () => (
+          <div data-scroll-anchor="">
+            <LocalCommandBlock
+              content={block.content}
+              contextUsage={block.contextUsage}
+              usageReport={block.usageReport}
+            />
+          </div>
+        ))
+        break
+    }
   }
 
-  return <>{elements}</>
+  return items
 }

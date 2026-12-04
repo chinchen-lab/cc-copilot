@@ -1,4 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
+import { WorktreeStartupStatus } from "@/components/WorktreeStartupStatus"
 import { resolvePluginPanelPreference } from "@/plugins/panelAliases"
 import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
@@ -11,9 +12,11 @@ import { FloatingChrome } from "@/components/FloatingChrome"
 import { SidebarHeader } from "@/components/SidebarHeader"
 import { TodoProgressPanel } from "@/components/TodoProgressPanel"
 import { DesktopWorkspacePanels } from "@/components/workspace-panels/DesktopWorkspacePanels"
+import { StatusPanelProvider } from "@/components/board/StatusPanelContext"
+import { ViewPanelProvider } from "@/components/views/ViewPanelContext"
 import { availableWorkspacePanels } from "@/components/workspace-panels/WorkspaceActivityBar"
 import { useAppContext } from "@/contexts/AppContext"
-import { useSessionContext } from "@/contexts/SessionContext"
+import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import type { EditionMainView } from "@/edition/contract"
 import { useMainView } from "@/edition/hooks"
 import { can } from "@/lib/capabilities"
@@ -22,7 +25,9 @@ import { isBuiltInEditorEnabled, openProject, revealInFolder } from "@/lib/fileO
 import { dirNameToPath } from "@/lib/format"
 import { shortcutLabel } from "@/lib/keybindings"
 import { cn } from "@/lib/utils"
+import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
 import type { ProjectPromptContext, WorkspacePanelContext } from "@/plugin-api"
+import type { ComposerAttachment, ComposerContextItem } from "../../../shared/session/composerContext"
 import { useRuntimePlugins } from "@/plugins/useRuntimePlugins"
 import { RuntimePluginContributions } from "@/plugins/RuntimePluginContributions"
 import { useRuntimeWorkspacePanels } from "@/plugins/runtimeWorkspacePanels"
@@ -35,7 +40,7 @@ import {
   MissionControlView,
 } from "./SharedAppViews"
 import {
-  formatProjectPromptContext,
+  projectContextItem,
   resolveDesktopMainView,
   resolveDesktopProjectPath,
 } from "./desktopView"
@@ -56,8 +61,8 @@ function DesktopSessionContent({
   sessionView,
   floatingChrome,
 }: Pick<DesktopAppShellProps, "sessionView"> & { floatingChrome: ReactNode }) {
-  const { session } = useSessionContext()
-  if (!session) return null
+  const hasSession = useOpenSession((open) => open !== null)
+  if (!hasSession) return null
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -98,7 +103,8 @@ function DesktopMainView({
 }: DesktopViewProps & { view: DesktopMainView; extensionView: EditionMainView | null; floatingChrome: ReactNode }) {
   const { t } = useTranslation()
   const { state, config } = useAppContext()
-  const { session, sessionSource } = useSessionContext()
+  const { sessionSource } = useSessionControls()
+  const sessionCwd = useOpenSession((open) => open?.cwd)
   const pendingPath = state.pendingCwd
     ?? (state.pendingDirName ? dirNameToPath(state.pendingDirName) : null)
 
@@ -108,7 +114,7 @@ function DesktopMainView({
         <div className="motion-session-enter flex min-h-0 flex-1 pt-10">
           <ConfigBrowser
             projectPath={resolveDesktopProjectPath({
-              sessionCwd: session?.cwd,
+              sessionCwd,
               pendingPath,
               sessionDirPath: sessionSource?.dirName ? dirNameToPath(sessionSource.dirName) : null,
               dashboardProjectPath: state.dashboardProject ? dirNameToPath(state.dashboardProject) : null,
@@ -180,6 +186,7 @@ function DesktopMainView({
             }}
           />
         )}
+        {hasPendingTurns && <WorktreeStartupStatus projectCwd={pendingPath} />}
         <SessionInputFooter>{sessionView.pendingComposer}</SessionInputFooter>
         {!hasPendingTurns && (
           <div className="flex items-center justify-center gap-2">
@@ -238,8 +245,9 @@ export function DesktopWorkspace({
   chrome,
 }: DesktopAppShellProps) {
   const { state, config } = useAppContext()
-  const { session, sessionSource } = useSessionContext()
-  const openCrew = useOpenSessionCrew(session?.sessionId ?? null)
+  const { sessionSource } = useSessionControls()
+  const sessionId = useOpenSession((open) => open?.sessionId ?? null)
+  const openCrew = useOpenSessionCrew(sessionId)
   const [pluginsOpen, setPluginsOpen] = useState(() => new URLSearchParams(window.location.search).get("pluginSafeMode") === "1")
   const [pluginSettingsId, setPluginSettingsId] = useState<string>()
   const [expandedPanelId, setExpandedPanelId] = useState<string | null>(null)
@@ -254,19 +262,27 @@ export function DesktopWorkspace({
     sessionView.chatInputRef.current?.focus()
   }
 
-  function addProjectContext({
-    path,
-    text,
-    startLine,
-    endLine,
-    comment,
-  }: ProjectPromptContext): void {
-    composePrompt(formatProjectPromptContext({ path, text, startLine, endLine, comment }))
+  function addProjectContext(value: ProjectPromptContext): void {
+    const item = projectContextItem(value)
+    if (!item) {
+      composePrompt(`@${value.path}`)
+      return
+    }
+    sessionView.chatInputRef.current?.addContext(item)
+    sessionView.chatInputRef.current?.focus()
+  }
+
+  function addComposerContext(item: ComposerContextItem, attachments?: ComposerAttachment[]): string | null {
+    const input = sessionView.chatInputRef.current
+    if (!input) return "Open a session or start a new one to add context"
+    const refusal = input.addContext(item, attachments)
+    input.focus()
+    return refusal
   }
 
   const view = resolveDesktopMainView({
     mainView: state.mainView,
-    hasSession: Boolean(session),
+    hasSession: sessionId !== null,
     pendingDirName: state.pendingDirName,
     extensionViewAvailable: extensionView !== null,
   })
@@ -285,7 +301,7 @@ export function DesktopWorkspace({
   const sidebarRendered = navigation.panels.showSidebar && state.mainView !== "config" && !isHome
 
   const panelContext: WorkspacePanelContext = {
-    session,
+    sessionId,
     sessionAddress: sessionSource ? { dirName: sessionSource.dirName, fileName: sessionSource.fileName } : null,
     sessionChangeKey: state.sessionChangeKey,
     projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
@@ -295,6 +311,10 @@ export function DesktopWorkspace({
     supportsWorktrees: project.supportsWorktrees,
     openSession: navigation.handlers.handleLoadSessionScrollAware,
     composePrompt,
+    addFileContext: (value) => {
+      const item = projectContextItem(value)
+      return item ? addComposerContext(item) : "The reference has no text to add"
+    },
     crew: openCrew,
   }
   const visiblePanels = availableWorkspacePanels(workspacePanels, panelContext)
@@ -318,6 +338,16 @@ export function DesktopWorkspace({
     navigation.panels.toggleWorkspacePanel(panelId)
   }
 
+  function revealViewPanel(): void {
+    if (project.showPreview) project.onCloseRightWorkspace()
+    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.views)
+  }
+
+  function revealStatusPanel(): void {
+    if (project.showPreview) project.onCloseRightWorkspace()
+    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.status)
+  }
+
   function openWorktreeSession(session: WorktreeSessionRef): void {
     navigation.actions.handleDashboardSelect(session.dirName, `${session.sessionId}.jsonl`)
     navigation.panels.closeWorkspacePanel()
@@ -339,6 +369,7 @@ export function DesktopWorkspace({
       onToggleSidebar={navigation.panels.handleToggleSidebar}
       onKillAll={chrome.onKillAll}
       onOpenSettings={config.openConfigDialog}
+      onOpenKeyboardShortcuts={() => chrome.onKeyboardShortcutsOpenChange(true)}
       onLogout={chrome.onLogout}
       onOpenMainView={navigation.panels.openMainView}
     />
@@ -346,6 +377,8 @@ export function DesktopWorkspace({
 
   return (
     <RuntimePluginContributions runtime={runtimePlugins} workspacePath={project.currentCwd ?? null}>
+    <ViewPanelProvider shown={activePanel?.id === BUILT_IN_WORKSPACE_PANEL_IDS.views} onReveal={revealViewPanel}>
+    <StatusPanelProvider openSessionId={sessionId} onReveal={revealStatusPanel}>
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {sidebarRendered && (
         <div className={cn("view-transition-sidebar panel-enter w-80 shrink-0 border-r bg-sidebar text-sidebar-foreground", panelExpanded && "hidden")}>
@@ -367,6 +400,7 @@ export function DesktopWorkspace({
           backgroundAgents: project.backgroundAgents,
           searchInputRef: sessionView.searchInputRef,
           addProjectContext,
+          addComposerContext,
           jumpToTurn: navigation.actions.handleJumpToTurn,
           toggleServer: project.processPanel.handleToggleServer,
           serversChanged: project.processPanel.handleServersChanged,
@@ -386,7 +420,7 @@ export function DesktopWorkspace({
             onSelect: () => setPluginsOpen(true),
           }, {
             id: "config",
-            title: "Config",
+            title: "Agent files",
             icon: SlidersHorizontal,
             active: state.mainView === "config",
             onSelect: navigation.panels.handleToggleConfig,
@@ -418,6 +452,8 @@ export function DesktopWorkspace({
       </Suspense>}
 
     </div>
+    </StatusPanelProvider>
+    </ViewPanelProvider>
     </RuntimePluginContributions>
   )
 }

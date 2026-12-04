@@ -1,17 +1,18 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { ContextWindowControl } from "./ContextWindowControl"
 import { useId, type ReactNode } from "react"
-import { Sparkles, Zap } from "lucide-react"
+import { ExternalLink, Sparkles, Zap } from "lucide-react"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Toggle } from "@/components/ui/toggle"
 import { capabilitiesFor, descriptorFor, type AgentKind } from "@/lib/agents"
 import { agentIcon } from "@/lib/agents/presentation"
+import { refreshAgentAvailability } from "@/lib/agents/availability"
 import { loadModelCatalog } from "@/hooks/useModelOptions"
 import { useProviderInstances } from "@/hooks/useProviderInstances"
 import { cn, type ServiceTierOption } from "@/lib/utils"
 import { SettingsSlider } from "./SettingsSlider"
 import { ModelCatalogRefresh } from "./ModelCatalogRefresh"
-import { AGENT_OPTIONS } from "./modelOptions"
+import { AGENT_OPTIONS, useProviderOptions } from "./modelOptions"
 import {
   PickerChip,
   PickerList,
@@ -74,6 +75,9 @@ export function ModelPicker({
   const activeInstance = instanceId !== "default"
     ? instances.find((instance) => instance.id === instanceId)
     : undefined
+  const providerOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined)
+  const selectedMissing = instanceId === "default" && providerOptions.some((option) => option.value === agentKind && !option.installed)
+  const installPage = descriptorFor(agentKind).cli.install?.page
   const provider = AGENT_OPTIONS.find((option) => option.value === agentKind)
   const ProviderIcon = provider?.Icon
   const providerLabel = activeInstance?.label ?? provider?.label ?? agentKind
@@ -83,10 +87,9 @@ export function ModelPicker({
   const providerLocked = !onAgentKindChange && !onProviderSelect
   const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
   const providerRows = [
-    ...AGENT_OPTIONS
-      .filter((option) => !descriptorFor(option.value).cli.requiresConfiguration || (instanceId === "default" && option.value === agentKind))
-      .map((option) => ({ value: option.value as string, label: option.label, Icon: option.Icon, kind: option.value, instanceId: "default" })),
-    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, Icon: agentIcon(instance.agent), kind: instance.agent, instanceId: instance.id })),
+    ...providerOptions
+      .map((option) => ({ value: option.value as string, label: option.label, Icon: option.Icon, installed: option.installed, kind: option.value, instanceId: "default" })),
+    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, Icon: agentIcon(instance.agent), installed: true, kind: instance.agent, instanceId: instance.id })),
   ]
   const handleProviderValueChange = (next: string) => {
     const match = providerRows.find((row) => row.value === next)
@@ -120,7 +123,7 @@ export function ModelPicker({
   const effortLabelId = useId()
 
   return (
-    <Popover modal={false} onOpenChange={(open) => { if (open) void loadModelCatalog(false, agentKind, instanceId) }}>
+    <Popover modal={false} onOpenChange={(open) => { if (open) { void loadModelCatalog(false, agentKind, instanceId); void refreshAgentAvailability() } }}>
       <PopoverTrigger
         render={(
           <PickerChip
@@ -162,11 +165,23 @@ export function ModelPicker({
                   key={option.value}
                   value={option.value}
                   title={option.label}
+                  description={option.installed ? undefined : "Not installed"}
                   icon={option.Icon}
                   disabled={providerLocked && option.value !== selectedProviderValue}
                 />
               ))}
             </PickerList>
+            {selectedMissing && installPage && (
+              <a
+                href={installPage}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mx-2 mt-1 inline-flex items-center gap-1 text-xs text-info underline-offset-2 hover:underline"
+              >
+                {t("How to install")}
+                <ExternalLink className="size-3" aria-hidden />
+              </a>
+            )}
             {providerLocked && !isNewSession && (
               <p className="mt-auto px-2 pb-1 pt-3 text-[0.6875rem] leading-4 text-muted-foreground">
                 {t("Fixed for this session. Start a new one to switch.")}

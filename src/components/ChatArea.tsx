@@ -1,5 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { type RefObject, memo, useRef, useEffect, useCallback } from "react"
+import { type RefObject, memo, useRef, useEffect, useCallback, useMemo } from "react"
 import {
   Search,
   ArrowDown,
@@ -12,8 +12,9 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { ConversationTimeline } from "@/components/ConversationTimeline"
+import { TimelineRowsProvider } from "@/components/timeline/TimelineRowsProvider"
 import { StickyPromptBanner } from "@/components/StickyPromptBanner"
-import { RateLimitBanner } from "@/components/RateLimitBanner"
+import { AllowanceRecovery } from "@/components/AllowanceRecovery"
 import { QueuedTurns } from "@/components/QueuedTurns"
 import { AgentStatusIndicator } from "@/components/timeline/AgentStatusIndicator"
 import { StreamingTurnOverlay } from "@/components/timeline/StreamingTurnOverlay"
@@ -55,8 +56,9 @@ export const ChatArea = memo(function ChatArea({
 
   const { searchQuery } = state
   const { pendingMessages } = chat
-  const { chatScrollRef, observeChatContent, handleScroll, canScrollDown, scrollToBottomInstant, initialScrollDone } = scroll
+  const { controller, chatScrollRef, canScrollDown, scrollToBottomInstant } = scroll
   const findRef = useRef<FindInSessionHandle>(null)
+  const timelineRef = useMemo(() => ({ current: controller }), [controller])
 
   // Cmd/Ctrl+F (or the command palette) → open find-in-session
   const handleFindOpen = useCallback(() => findRef.current?.open(), [])
@@ -84,9 +86,11 @@ export const ChatArea = memo(function ChatArea({
     onMobileSearchClose?.()
   }, [dispatch, onMobileSearchClose])
 
-  // session is guaranteed non-null when ChatArea renders
-  const currentSession = session!
-  const rateLimitBanner = rateLimit && sessionSource
+  // The shell mounts this once a session is open; the deferred copy shown here
+  // can still be empty in that first commit.
+  if (!session) return null
+  const currentSession = session
+  const rateLimitBanner = sessionSource
     ? { block: rateLimit, dirName: sessionSource.dirName, fileName: sessionSource.fileName }
     : null
   const showTimeline = currentSession.turns.length > 0 || pendingMessages.length === 0
@@ -122,53 +126,67 @@ export const ChatArea = memo(function ChatArea({
       {/* The desktop session chrome floats over the top of this column, so the
           banner clears it the same way the team bar does. */}
       {rateLimitBanner && (
-        <div className={cn("shrink-0", !isMobile && "pt-10")}>
-          <RateLimitBanner
-            {...rateLimitBanner}
-            cwd={currentSession.cwd}
-            terminal={canUseTerminal && permissions.send}
-          />
-        </div>
+        <AllowanceRecovery
+          className={cn("shrink-0", !isMobile && "pt-10")}
+          {...rateLimitBanner}
+          sessionId={currentSession.sessionId}
+          canResume={permissions.send && !isSubAgentView}
+          cwd={currentSession.cwd}
+          terminal={canUseTerminal && permissions.send}
+        />
       )}
 
       {/* Scrollable chat area */}
+      <TimelineRowsProvider sessionKey={currentSession.sessionId}>
       <div className="relative min-h-0 flex-1">
-        <FindInSession ref={findRef} scrollContainerRef={chatScrollRef} />
+        <FindInSession
+          key={currentSession.sessionId}
+          ref={findRef}
+          scrollContainerRef={chatScrollRef}
+          timelineRef={timelineRef}
+          hasMore={hasMore}
+          isLoadingOlder={isLoadingOlder}
+          onLoadMore={onLoadMore}
+        />
         <StickyPromptBanner
           session={currentSession}
           scrollContainerRef={chatScrollRef}
+          timelineRef={timelineRef}
         />
         <div
-          ref={chatScrollRef}
-          onScroll={handleScroll}
-          className={cn("h-full overflow-x-hidden overflow-y-auto", isMobile && "mobile-scroll")}
+          ref={controller.setScroller}
+          className={cn("h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none]", isMobile ? "mobile-scroll" : rateLimit ? "scroll-pt-4" : "scroll-pt-14")}
         >
           <div
-            ref={observeChatContent}
-            className={isMobile ? "px-3 py-3 pb-5" : cn("mx-auto w-full max-w-[var(--chat-width)] px-6", rateLimitBanner ? "pt-4" : "pt-14")}
-            style={isMobile ? undefined : { paddingBottom: `max(var(--session-footer-height, 0px), ${hasTodos ? 12 : 8}rem)` }}
+            className={isMobile ? "px-3 pt-3" : cn("mx-auto w-full max-w-[var(--chat-width)] px-6", rateLimit ? "pt-4" : "pt-14")}
           >
             <ErrorBoundary fallbackMessage="Failed to render conversation timeline">
               {showTimeline && (
                 <ConversationTimeline
-                  chatScrollRef={chatScrollRef}
+                  controller={controller}
                   hasMore={hasMore}
                   isLoadingOlder={isLoadingOlder}
-                  pagingEnabled={initialScrollDone}
                   onLoadMore={onLoadMore}
                 />
               )}
-              <StreamingTurnOverlay />
-              <AgentStatusIndicator />
-              <QueuedTurns
-                sessionId={currentSession.sessionId}
-                turns={currentSession.turns}
-                pendingMessages={pendingMessages}
-                canManage={permissions.send && !isSubAgentView}
-                isMobile={isMobile}
-              />
+              <div
+                ref={controller.observeFooter}
+                className={isMobile ? "pb-5" : undefined}
+                style={isMobile ? undefined : { paddingBottom: `max(var(--session-footer-height, 0px), ${hasTodos ? 12 : 8}rem)` }}
+              >
+                <StreamingTurnOverlay />
+                <AgentStatusIndicator />
+                <QueuedTurns
+                  sessionId={currentSession.sessionId}
+                  turns={currentSession.turns}
+                  pendingMessages={pendingMessages}
+                  canManage={permissions.send && !isSubAgentView}
+                  isMobile={isMobile}
+                />
+              </div>
             </ErrorBoundary>
           </div>
+          <div ref={controller.setBottomSlack} aria-hidden />
         </div>
 
         {/* Scroll-to-bottom FAB */}
@@ -186,6 +204,7 @@ export const ChatArea = memo(function ChatArea({
           <ArrowDown data-icon="inline-start" />
         </Button>
       </div>
+      </TimelineRowsProvider>
     </div>
   )
 })

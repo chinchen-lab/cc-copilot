@@ -264,6 +264,17 @@ describe("Codex prompts", () => {
     expect(meta.turnCount).toBe(2)
   })
 
+  it("skips the AGENTS.md preamble Codex 0.163 writes without a path", async () => {
+    const meta = await getSessionMeta(await writeSession([
+      header[0],
+      codexUserItem("# AGENTS.md instructions\n\n<INSTRUCTIONS>never mention zebras</INSTRUCTIONS>", "2026-10-18T10:00:00Z"),
+      ...currentRollout.slice(header.length),
+    ]))
+
+    expect(meta.firstUserMessage).toBe("rename the billing module")
+    expect(meta.turnCount).toBe(2)
+  })
+
   it("counts an older rollout's echoed prompts once", async () => {
     const meta = await getSessionMeta(await writeSession([
       ...header,
@@ -361,6 +372,54 @@ describe("getSessionMeta ai-title support", () => {
     ])
     const meta = await getSessionMeta(filePath)
     expect(meta.aiTitle).toBe("Long session title")
+  })
+
+  describe("custom-title in a large session", () => {
+    const filler = Array.from({ length: 40 }, (_, i) => ({
+      type: "assistant",
+      sessionId: "s1",
+      message: {
+        role: "assistant",
+        model: "claude-fable-5",
+        content: [{ type: "text", text: `filler ${i} ` + "x".repeat(2000) }],
+      },
+    }))
+
+    it("finds a custom-title that only exists past the head window", async () => {
+      const filePath = await writeSession([
+        userLine("kick off a really long session"),
+        ...filler,
+        { type: "custom-title", customTitle: "Renamed late", sessionId: "s1" },
+        userLine("one more message", "2026-06-10T11:00:00Z"),
+      ])
+      const meta = await getSessionMeta(filePath)
+      expect(meta.customTitle).toBe("Renamed late")
+    })
+
+    it("prefers the newest custom-title over the one the head holds", async () => {
+      const filePath = await writeSession([
+        { type: "custom-title", customTitle: "First name", sessionId: "s1" },
+        userLine("kick off a really long session"),
+        ...filler,
+        { type: "custom-title", customTitle: "Second name", sessionId: "s1" },
+        { type: "ai-title", aiTitle: "Generated", sessionId: "s1" },
+        userLine("one more message", "2026-06-10T11:00:00Z"),
+      ])
+      const meta = await getSessionMeta(filePath)
+      expect(meta.customTitle).toBe("Second name")
+      expect(meta.aiTitle).toBe("Generated")
+    })
+
+    it("keeps the head's custom-title when the tail has none", async () => {
+      const filePath = await writeSession([
+        { type: "custom-title", customTitle: "Only name", sessionId: "s1" },
+        userLine("kick off a really long session"),
+        ...filler,
+        userLine("one more message", "2026-06-10T11:00:00Z"),
+      ])
+      const meta = await getSessionMeta(filePath)
+      expect(meta.customTitle).toBe("Only name")
+    })
   })
 })
 
@@ -639,5 +698,61 @@ describe("getSessionStatus background agents", () => {
 
     const status = await getSessionStatus(filePath)
     expect(status.status).toBe("completed")
+  })
+})
+
+describe("searchSessionMessages", () => {
+  const assistantLine = (text: string) => ({
+    type: "assistant",
+    sessionId: "s1",
+    timestamp: "2026-06-10T10:00:01Z",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+  })
+
+  it("matches prompts case-insensitively and only prompts", async () => {
+    const filePath = await writeSession([
+      assistantLine("the Perf budget"),
+      userLine("Please profile the PERF hot path"),
+    ])
+    await expect(searchSessionMessages(filePath, "perf")).resolves.toContain("PERF hot path")
+    await expect(searchSessionMessages(filePath, "budget")).resolves.toBeNull()
+  })
+
+  it("finds text a transcript stores escaped", async () => {
+    const filePath = await writeSession([userLine("run \"bun test\" in C:\\work/app <now> & then 'stop'\nsecond line")])
+    await expect(searchSessionMessages(filePath, "\"bun test\"")).resolves.toContain("bun test")
+    await expect(searchSessionMessages(filePath, "c:\\work/app")).resolves.toContain("work/app")
+    await expect(searchSessionMessages(filePath, "<now> & then 'stop'")).resolves.toContain("<now>")
+    await expect(searchSessionMessages(filePath, "'stop'\nsecond")).resolves.toContain("second")
+  })
+
+  it("finds non-ASCII text whatever its case", async () => {
+    const filePath = await writeSession([userLine("Überprüfe die ÄNDERUNG")])
+    await expect(searchSessionMessages(filePath, "änderung")).resolves.toContain("ÄNDERUNG")
+  })
+})
+
+describe("searchSessionMessages over raw bytes", () => {
+  it("finds a prompt by letters a regex would read as syntax, after earlier non-matching lines", async () => {
+    const filePath = await writeSession([
+      userLine("nothing to see"),
+      userLine("ÄÖÜ before the fix (v1.2) [draft]?"),
+    ])
+    await expect(searchSessionMessages(filePath, "FIX (V1.2) [draft]?")).resolves.toContain("fix (v1.2)")
+    await expect(searchSessionMessages(filePath, "v1x2")).resolves.toBeNull()
+  })
+
+  it("finds a query in a prompt whose other letters lower into ASCII", async () => {
+    const filePath = await writeSession([userLine("Key İd")])
+    await expect(searchSessionMessages(filePath, "key")).resolves.toBe("\u212Aey İd")
+    await expect(searchSessionMessages(filePath, "i")).resolves.not.toBeNull()
+  })
+
+  it("skips the query where it appears outside prompts and finds it in a later prompt", async () => {
+    const filePath = await writeSession([
+      { type: "assistant", sessionId: "s1", timestamp: "2026-06-10T10:00:01Z", message: { role: "assistant", content: [{ type: "text", text: "needle" }] } },
+      userLine("the needle is here"),
+    ])
+    await expect(searchSessionMessages(filePath, "Needle")).resolves.toBe("the needle is here")
   })
 })

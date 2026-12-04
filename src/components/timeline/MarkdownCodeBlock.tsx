@@ -1,5 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { lazy, Suspense, useContext, useState, type HTMLAttributes } from "react"
+import { lazy, Suspense, useContext, type HTMLAttributes } from "react"
+import { useDisclosure, useDisclosureKey } from "./disclosure"
 import type { ExtraProps } from "react-markdown"
 import { Check, Copy, ChevronDown, ChevronRight } from "lucide-react"
 import { useCopyWithFeedback } from "@/hooks/useCopyWithFeedback"
@@ -7,13 +8,15 @@ import { useIsDarkMode } from "@/hooks/useIsDarkMode"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useHighlightedTokens } from "./ToolCallResult"
-import { cogpitBlockKind, CogpitBlockScope } from "./cogpit-blocks/kinds"
+import { useHighlightedTokens } from "@/hooks/useHighlightedTokens"
+import { cogpitBlockKind, CogpitBlockScope, isCogpitView, isFenceClosed } from "./cogpit-blocks/kinds"
 import { parsePluginBlockLanguage } from "@cogpit/plugin-contracts"
 import { RuntimePluginBlock } from "@/plugins/RuntimePluginContributions"
 
 /** Blocks an agent declares to show structure; loaded with their parser only when a reply has one. */
 const CogpitBlock = lazy(() => import("./cogpit-blocks/CogpitBlock"))
+/** An interactive page an agent built, with the sandbox it runs in. */
+const CogpitView = lazy(() => import("./cogpit-blocks/view/CogpitView"))
 
 // ── Language display name mapping ───────────────────────────────────────────
 
@@ -111,8 +114,19 @@ export function MarkdownCodeBlock({ children, className, node: _node, ...rest }:
     )
   }
 
-  const plain = <HighlightedCodeBlock code={code} lang={lang} {...rest} />
+  const offset = _node?.position?.start.offset
+  const plain = <HighlightedCodeBlock code={code} lang={lang} stateKey={offset === undefined ? undefined : `code:${offset}`} {...rest} />
   if (blockScope && lang && parsePluginBlockLanguage(lang)) return <RuntimePluginBlock language={lang} source={code} instanceKey={`${blockScope.messageKey}:${_node?.position?.start.offset ?? 0}`} fallback={plain} />
+  if (blockScope && isCogpitView(lang)) {
+    const start = _node?.position?.start.offset
+    const end = _node?.position?.end.offset
+    const complete = start !== undefined && end !== undefined && isFenceClosed(blockScope.markdown.slice(start, end))
+    return (
+      <Suspense fallback={plain}>
+        <CogpitView source={code} complete={complete} fallback={plain} renderCode={(text, language) => <HighlightedCodeBlock code={text} lang={language} />} />
+      </Suspense>
+    )
+  }
   const blockKind = blockScope ? cogpitBlockKind(lang) : null
   if (blockKind) {
     return (
@@ -126,18 +140,21 @@ export function MarkdownCodeBlock({ children, className, node: _node, ...rest }:
 
 // ── Highlighted code block with Shiki ───────────────────────────────────────
 
-function HighlightedCodeBlock({
+export function HighlightedCodeBlock({
   code,
   lang,
+  stateKey,
   ...rest
 }: {
   code: string
   lang: string | null
+  /** Where the block sits in its markdown, so its fold outlives the row. */
+  stateKey?: string
 } & Omit<HTMLAttributes<HTMLElement>, "lang">): React.ReactElement {
   const { t } = useTranslation()
   const isDark = useIsDarkMode()
   const tokens = useHighlightedTokens(code, lang, isDark)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useDisclosure(useDisclosureKey(stateKey ?? null), false)
   const lines = code.split("\n")
   const lineCount = lines.length
   const isLong = lineCount > 30
@@ -145,7 +162,7 @@ function HighlightedCodeBlock({
   const Chevron = collapsed ? ChevronRight : ChevronDown
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-border bg-muted">
+    <div data-scroll-anchor="" className="my-3 overflow-hidden rounded-lg border border-border bg-muted">
       <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5">
         <div className="flex items-center gap-2">
           {isLong && (

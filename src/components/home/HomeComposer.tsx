@@ -1,18 +1,24 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 import { FolderOpen, Send } from "lucide-react"
 import { ChatInputSettings } from "@/components/ChatInput/ChatInputSettings"
+import { ImageDropOverlay, ImageNotice, ImageThumbnails } from "@/components/ChatInput/ImageAttachments"
+import { useImageUpload } from "@/components/ChatInput/useImageUpload"
 import { ProjectFavicon } from "@/components/ProjectFavicon"
-import { ProjectSwitcherList, useProjectList } from "@/components/ProjectSwitcherList"
+import { ProjectSwitcherList, useProjectList, type ProjectSwitcherView } from "@/components/ProjectSwitcherList"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
-import { instanceDirName, splitInstanceDirName } from "../../../shared/session/instances"
+import { useModelCapabilities } from "@/hooks/useModelCapabilities"
 import { agentKindForDirName, projectDirNameFor, type AgentKind } from "@/lib/agents"
+import { isAgentInstalled, useAgentAvailability } from "@/lib/agents/availability"
+import { AgentInstallHelp } from "@/components/AgentSetupHelp"
 import { projectName } from "@/lib/format"
+import type { PermissionMode } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { useImeComposition } from "@/hooks/useImeComposition"
 import { ExpandablePromptEditor } from "@/components/ExpandablePromptEditor"
+import { instanceDirName, splitInstanceDirName } from "../../../shared/session/instances"
 
 export interface HomeProject {
   dirName: string
@@ -20,39 +26,69 @@ export interface HomeProject {
   name: string
 }
 
-/** The model and effort the next session starts with: the app's own selection, shared with the new-session composer. */
+/** The model, effort and access the next session starts with: the app's own selection, shared with the new-session composer. */
 export interface HomeModelControls {
   selectedModel: string
   onModelChange: (model: string) => void
   selectedEffort: string
   onEffortChange: (effort: string) => void
+  /** The access a new session of that agent starts with unless the home chooses another. */
+  permissionModeFor?: (agentKind: AgentKind) => PermissionMode
 }
 
 export interface HomeStart {
   defaultAgentKind: AgentKind
   model: HomeModelControls
-  /** Start a session in the project and send the message as its first turn. */
-  onStart: (dirName: string, cwd: string | undefined, message: string) => void
+  /**
+   * Start a session in the project and send the message, with any pasted or
+   * dropped images, as its first turn, with the access chosen on the home if
+   * any. Resolves whether it was sent.
+   */
+  onStart: (dirName: string, cwd: string | undefined, message: string, images?: Array<{ data: string; mediaType: string }>, permissionMode?: PermissionMode) => Promise<boolean>
+}
+
+/** What a getting-started guide above the composer can show and offer. */
+export interface HomeGuideControls {
+  project: HomeProject | null
+  /** The folder browser's button, for the guide to show in place of the project row's. */
+  folderButton: ReactNode
 }
 
 const MAX_CHIPS = 6
 
 /**
  * Where work starts: the projects worked in lately as a row, any other one a
- * picker away, and the composer under them with the model picker inside.
- * Enter sends the first message straight into a new session; the full
- * composer takes over from there.
+ * picker away, and the composer under them with the model and access pickers
+ * inside. Enter sends the first message, and any images pasted or dropped onto
+ * it, straight into a new session; the full composer takes over from there.
+ * With `guide`, it renders above them; with `examples`, each fills the composer.
  */
-export function HomeComposer({ recent, start }: { recent: readonly HomeProject[]; start: HomeStart }) {
+export function HomeComposer({
+  recent,
+  start,
+  guide,
+  examples,
+}: {
+  recent: readonly HomeProject[]
+  start: HomeStart
+  guide?: (controls: HomeGuideControls) => ReactNode
+  examples?: readonly string[]
+}) {
   const { t } = useTranslation()
   const { isComposingEvent, onCompositionStart, onCompositionEnd } = useImeComposition()
   const [picked, setPicked] = useState<HomeProject | null>(null)
   const [text, setText] = useState("")
-  const inputRef = useRef<HTMLTextAreaElement>(null)
+  // Access chosen here, per agent: a draft for the next session, never the open one's.
+  const [accessDraft, setAccessDraft] = useState<Partial<Record<AgentKind, PermissionMode>>>({})
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
   const project = picked ?? recent[0] ?? null
   const chips = (picked && !recent.some((candidate) => sameFolder(candidate, picked)) ? [picked, ...recent] : [...recent]).slice(0, MAX_CHIPS)
   const message = text.trim()
-  const canStart = Boolean(project && message)
+  const agentKind = project ? agentKindForDirName(project.dirName) : start.defaultAgentKind
+  const agentInstalled = isAgentInstalled(useAgentAvailability(), agentKind)
+  const { imageInput } = useModelCapabilities(agentKind, start.model.selectedModel, splitInstanceDirName(project?.dirName).instanceId)
+  const { images, uploading, isDragOver, imageError, hasUnsupportedAttachments, dismissImageError, removeImage, clearImages, handleDragOver, handleDragLeave, handleDrop, handlePaste } = useImageUpload(imageInput)
+  const canStart = Boolean(project && (message || images.length > 0)) && !uploading && !hasUnsupportedAttachments
 
   const choose = (dirName: string, cwd?: string) => {
     setPicked({ dirName, cwd, name: cwd ? projectName(cwd) : dirName })
@@ -70,23 +106,49 @@ export function HomeComposer({ recent, start }: { recent: readonly HomeProject[]
       }
     : undefined
   const switchAgent = switchProvider ? (kind: AgentKind) => switchProvider(kind, "default") : undefined
-  const submit = (event?: FormEvent) => {
+  // Sessions reorder as they work, so the project selected when the message was begun is the one it goes to.
+  const holdProject = () => {
+    if (!picked && project) setPicked(project)
+  }
+  // The text is the user's work: it stays until the session has it.
+  const submit = async (event?: FormEvent) => {
     event?.preventDefault()
-    if (!project || !message) return
-    start.onStart(project.dirName, project.cwd, message)
+    if (!project || !canStart) return
+    const sent = await start.onStart(project.dirName, project.cwd, message, images.length > 0 ? images.map(({ data, mediaType }) => ({ data, mediaType })) : undefined, accessDraft[agentKind])
+    if (!sent) return
     setText("")
+    clearImages()
+  }
+  const permissionModeFor = start.model.permissionModeFor
+  const fill = (example: string) => {
+    holdProject()
+    setText(example)
+    fieldRef.current?.focus()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (isComposingEvent(event)) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
-      submit()
+      void submit()
     }
   }
 
+  const picker = (primary: boolean) => (
+    <ProjectPicker
+      defaultAgentKind={start.defaultAgentKind}
+      onChoose={choose}
+      onChooseFolder={chooseFolder}
+      anyListed={chips.length > 0}
+      primary={primary}
+    />
+  )
+  // While the guide offers the folder button, the empty project row has nothing else to show.
+  const showRow = !guide || chips.length > 0
+
   return (
     <section aria-label={t("Start a session")} className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Projects")}>
+      {guide?.({ project, folderButton: picker(true) })}
+      {showRow && <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Projects")}>
         {chips.map((candidate) => {
           const selected = project !== null && sameFolder(candidate, project)
           return (
@@ -108,47 +170,67 @@ export function HomeComposer({ recent, start }: { recent: readonly HomeProject[]
             </button>
           )
         })}
-        <ProjectPicker defaultAgentKind={start.defaultAgentKind} onChoose={choose} onChooseFolder={chooseFolder} anyListed={chips.length > 0} />
-      </div>
-      <form onSubmit={submit} className="min-w-0">
+        {picker(false)}
+      </div>}
+      {project && !agentInstalled && <AgentInstallHelp kind={agentKind} />}
+      <form
+        onSubmit={submit}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={(event) => { holdProject(); handleDrop(event) }}
+        className="relative min-w-0"
+      >
+        {isDragOver && <ImageDropOverlay />}
+        <ImageThumbnails images={images} onRemove={(_, index) => removeImage(index)} />
+        <ImageNotice message={imageError} onDismiss={hasUnsupportedAttachments ? undefined : dismissImageError} />
         <div className={cn("relative flex items-end gap-2 rounded-xl border bg-popover py-2 pl-4 pr-2 shadow-lg shadow-black/5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50", text.includes("\n") && "flex-col items-stretch pt-9")}>
-          <ExpandablePromptEditor value={text} onChange={setText} inputRef={inputRef} />
+          <ExpandablePromptEditor value={text} onChange={(next) => { holdProject(); setText(next) }} inputRef={fieldRef} />
           <Textarea
-            ref={inputRef}
+            ref={fieldRef}
             aria-label={t("First message")}
             value={text}
             onChange={(event) => {
-              // Sessions reorder as they work, so the project selected when typing started is the one the message goes to.
-              if (!picked && project) setPicked(project)
+              holdProject()
               setText(event.target.value)
             }}
+            onPaste={(event) => { holdProject(); handlePaste(event) }}
             onKeyDown={onKeyDown}
             onCompositionStart={onCompositionStart}
             onCompositionEnd={onCompositionEnd}
-            placeholder={project ? t("Describe the task for {0}", { "0": project.name }) : t("Pick a project, then describe the task")}
+            placeholder={project ? t("Describe the task for {0}", { "0": project.name }) : t("Open a folder, then describe the task")}
             rows={1}
             className="max-h-48 min-h-9 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 shadow-none focus-visible:border-transparent focus-visible:ring-0"
           />
           <div className="flex shrink-0 items-center justify-end gap-1 pb-0.5">
-            {project && (
-              <ChatInputSettings
-                isNewSession
-                agentKind={agentKindForDirName(project.dirName)}
-                instanceId={splitInstanceDirName(project.dirName).instanceId}
-                onAgentKindChange={switchAgent}
-                onProviderSelect={switchProvider}
-                selectedModel={start.model.selectedModel}
-                onModelChange={start.model.onModelChange}
-                selectedEffort={start.model.selectedEffort}
-                onEffortChange={start.model.onEffortChange}
-              />
-            )}
+            <ChatInputSettings
+              isNewSession
+              agentKind={agentKind}
+              instanceId={splitInstanceDirName(project?.dirName).instanceId}
+              onAgentKindChange={switchAgent}
+              onProviderSelect={switchProvider}
+              selectedModel={start.model.selectedModel}
+              onModelChange={start.model.onModelChange}
+              selectedEffort={start.model.selectedEffort}
+              onEffortChange={start.model.onEffortChange}
+              permissionMode={accessDraft[agentKind] ?? permissionModeFor?.(agentKind)}
+              onPermissionModeChange={permissionModeFor && ((mode) => setAccessDraft((draft) => ({ ...draft, [agentKind]: mode })))}
+            />
             <Button type="submit" size="icon-xs" disabled={!canStart} aria-label={t("Start session")} title={t("Start session (Enter)")}>
               <Send data-icon="icon" />
             </Button>
           </div>
         </div>
       </form>
+      {examples && examples.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Example tasks")}>
+          <span className="text-xs text-muted-foreground">{t("Try:")}</span>
+          {examples.map((example) => (
+            <Button key={example} type="button" variant="outline" size="xs" className="rounded-full font-normal text-muted-foreground" onClick={() => fill(example)}>
+              {example}
+            </Button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -158,31 +240,44 @@ function sameFolder(a: HomeProject, b: HomeProject): boolean {
   return a.cwd && b.cwd ? a.cwd === b.cwd : a.dirName === b.dirName
 }
 
-/** Every project the server knows, and the folder browser behind it, for a project the row does not show. */
+/**
+ * Every project the server knows, and the folder browser behind it, for a
+ * project the row does not show. With none in the row, it opens straight on
+ * the folder browser. Either way it only selects: the message starts the session.
+ */
 function ProjectPicker({
   defaultAgentKind,
   onChoose,
   onChooseFolder,
   anyListed,
+  primary,
 }: {
   defaultAgentKind: AgentKind
   onChoose: (dirName: string, cwd?: string) => void
   onChooseFolder: (cwd: string) => void
   anyListed: boolean
+  primary: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const projects = useProjectList(open)
+  const initialView: ProjectSwitcherView = anyListed ? "projects" : "folders"
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant={anyListed ? "ghost" : "outline"} size="xs" className="rounded-full text-muted-foreground" />}>
+      <PopoverTrigger
+        render={primary
+          ? <Button size="xs" />
+          : <Button variant={anyListed ? "ghost" : "outline"} size="xs" className="rounded-full text-muted-foreground" />}
+      >
         <FolderOpen data-icon="inline-start" />
-        {anyListed ? t("Other project") : t("Choose a project")}
+        {anyListed ? t("Other project") : t("Open a folder…")}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 max-w-[calc(100vw-2rem)] p-0">
         <ProjectSwitcherList
           projects={projects}
           defaultAgentKind={defaultAgentKind}
+          initialView={initialView}
+          selectsOnly
           onNewSession={(dirName, cwd) => { setOpen(false); onChoose(dirName, cwd) }}
           onNewFolder={(cwd) => { setOpen(false); onChooseFolder(cwd) }}
         />

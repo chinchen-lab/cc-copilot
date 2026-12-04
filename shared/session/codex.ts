@@ -1,8 +1,11 @@
 // SHARED SESSION CORE: edit shared/session only; cogpit-memory copies are generated.
 import { computeStats, createEmptySessionStats, mergeTokenUsage } from "./sessionStats"
 import { appendAssistantText } from "./turnContent"
+import { agentSignedOutTitle, classifyAgentFailure } from "./agentFailures"
 import { awaitingAgentsStatus, type AgentLaunch } from "./backgroundAgents"
 import { linkAsyncAnswers } from "./asyncAnswers"
+import { cutsBeforeBoundaries } from "./pageCuts"
+import { composerPromptText } from "./composerContext"
 import {
   findFailedNestedPatchCallIds,
   parseCodexToolPatches,
@@ -16,6 +19,7 @@ import {
   type CodexToolOutput,
 } from "./codex-tool-normalization"
 import type {
+  AgentFailure,
   AudioBlock,
   ContentBlock,
   ImageBlock,
@@ -71,17 +75,13 @@ interface CodexMetadata {
 }
 
 const SKIP_PROMPT_PREFIXES = [
-  "# AGENTS.md instructions for ",
+  "# AGENTS.md instructions",
   "<recommended_plugins>",
   "<environment_context>",
   "<permissions instructions>",
   "<collaboration_mode>",
   "<skills_instructions>",
 ]
-
-function randomTurnId(prefix: string): string {
-  return globalThis.crypto?.randomUUID?.() ?? `${prefix}-${Math.random().toString(36).slice(2, 10)}`
-}
 
 function safeParseLine(line: string): CodexRecord | null {
   try {
@@ -184,10 +184,37 @@ function readSubAgentActivity(record: CodexRecord): SubAgentActivity | null {
   }
 }
 
-/** The message a failed turn's `task_complete` carries (Codex 0.160.1+). */
-function turnErrorMessage(payload: Record<string, unknown>): string {
-  if (payload.type !== "task_complete" || !isObject(payload.error)) return ""
-  return typeof payload.error.message === "string" ? payload.error.message.trim() : ""
+/**
+ * HTTP status inside Codex's error info, which the rollout spells in snake case
+ * and the app server in camel case, under variant names that change between
+ * releases.
+ */
+function httpStatusIn(info: unknown, depth = 0): number | undefined {
+  if (info === "unauthorized") return 401
+  if (!isObject(info) || depth > 3) return undefined
+  const status = info.http_status_code ?? info.httpStatusCode
+  if (typeof status === "number") return status
+  for (const nested of Object.values(info)) {
+    const found = httpStatusIn(nested, depth + 1)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/** Why a Codex turn failed, from a rollout `task_complete.error` or an app-server `TurnError`. */
+export function codexErrorFailure(error: unknown): AgentFailure | null {
+  if (!isObject(error) || typeof error.message !== "string" || !error.message.trim()) return null
+  const details = [error.additional_details, error.additionalDetails].find((value) => typeof value === "string" && value.trim())
+  const status = httpStatusIn(error.codex_error_info ?? error.codexErrorInfo)
+  const failure = classifyAgentFailure(error.message.trim(), status)
+  return failure.reason === "other" && typeof details === "string"
+    ? { ...classifyAgentFailure(details, status), message: error.message.trim() }
+    : failure
+}
+
+/** Why a turn failed, when its `task_complete` says it did (Codex 0.160.1+). */
+function turnFailure(payload: Record<string, unknown>): AgentFailure | null {
+  return payload.type === "task_complete" ? codexErrorFailure(payload.error) : null
 }
 
 function isCodexRecord(record: CodexRecord | null): record is CodexRecord {
@@ -465,9 +492,9 @@ function parseMcpEventResult(value: unknown): CodexToolOutput {
  * A turn Codex never labelled falls back to a random id, which is stable
  * within one parse but not across them.
  */
-function createTurn(turnId: string | null, timestamp: string, model: string | null): Turn {
+function createTurn(id: string, timestamp: string, model: string | null): Turn {
   return {
-    id: turnId ? `${turnId}@${timestamp}` : randomTurnId("codex-turn"),
+    id,
     userMessage: null,
     contentBlocks: [],
     thinking: [],
@@ -599,7 +626,7 @@ function extractMetadataFromRecords(records: CodexRecord[]): CodexMetadata {
       cwd ||= typeof record.payload.cwd === "string" ? record.payload.cwd : ""
     }
 
-    const prompt = readPrompt(record)
+    const prompt = composerPromptText(readPrompt(record))
     if (!prompt) continue
 
     if (!firstUserMessage) firstUserMessage = prompt
@@ -802,6 +829,7 @@ function walkCodexRecords(
   // prompt — cutting at the prompt would strand a context record belonging to a
   // turn that no longer exists.
   const turnStartIndices: number[] = []
+  const usedTurnIds = new Set<string>()
   let recordIndex = 0
   let pendingContextIndex: number | null = null
   let pendingTurnStart: number | null = null
@@ -822,8 +850,16 @@ function walkCodexRecords(
     return result
   }
 
+  /**
+   * A turn's id is its CLI turn id and start time, or, for a turn the window
+   * opened inside without one, its start time alone, so parsing the same
+   * records again names it the same.
+   */
   function createActiveTurn(turnId: string | null, timestamp: string, model: string | null): Turn {
-    const turn = createTurn(turnId, timestamp, model)
+    let id = turnId ? `${turnId}@${timestamp}` : `codex-turn@${timestamp}`
+    for (let n = 2; usedTurnIds.has(id); n++) id = `${turnId ?? "codex-turn"}@${timestamp}#${n}`
+    usedTurnIds.add(id)
+    const turn = createTurn(id, timestamp, model)
     pendingTurnStart = pendingContextIndex ?? recordIndex
     pendingContextIndex = null
     if (!sawTurnStart) turn.isFragment = true
@@ -981,9 +1017,11 @@ function walkCodexRecords(
     }
 
     if (record.type === "event_msg" && payload) {
-      const turnError = turnErrorMessage(payload)
-      if (turnError) {
-        appendAssistantText(current, turnError, timestamp)
+      const failure = turnFailure(payload)
+      if (failure) {
+        // A raw 401 with its request ids means nothing to someone who has never
+        // signed in; the session's status carries the original for details.
+        appendAssistantText(current, failure.reason === "not_signed_in" ? agentSignedOutTitle("codex") : failure.message, timestamp)
         continue
       }
     }
@@ -1554,6 +1592,10 @@ export function deriveCodexSessionStatus(rawMessages: readonly RawRecord[]): Ses
       const payload = msg.payload as { type?: string; message?: string } | undefined
       switch (payload?.type) {
         case "task_complete": {
+          const failure = turnFailure(payload as Record<string, unknown>)
+          if (failure) {
+            return { status: "completed", terminalReason: failure.reason === "not_signed_in" ? "authentication_failed" : "turn_failed", failure }
+          }
           // The turn ended, but spawned collab agents may still be running.
           return awaitingAgentsStatus(collectCodexBackgroundAgents(rawMessages)) ?? { status: "completed" }
         }
@@ -1620,4 +1662,17 @@ export function codexTurnBoundaries(
   // never land somewhere the parser does not consider a turn start. Stats are
   // skipped because only the indexes are wanted.
   return walkCodexRecords(records, { skipStats: true }).turnStartIndices
+}
+
+/**
+ * Where a page may start: each turn boundary, moved back over a `compacted`
+ * record, whose note the next turn carries, and the world-state snapshots the
+ * walk skips.
+ */
+export function codexPageCuts(records: readonly Record<string, unknown>[]): number[] {
+  return cutsBeforeBoundaries(
+    codexTurnBoundaries(records),
+    records,
+    (record) => record.type === "compacted" || record.type === "world_state",
+  )
 }

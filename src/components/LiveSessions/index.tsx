@@ -22,7 +22,7 @@ import { usePullRequestSessionSearch } from "@/hooks/usePullRequestSessionSearch
 import { useEditionUi } from "@/edition/hooks"
 import { useSessionListFilter } from "@/lib/sessionListFilter"
 import { matchesSessionSearch } from "../../../shared/session/sessionSearch"
-import { agentKindForDirName, getResumeSpawn } from "@/lib/agents"
+import { agentKindForDirName, getResumeSpawn, type AgentKind } from "@/lib/agents"
 import { useSessionArchive } from "@/hooks/useSessionArchive"
 import { isSessionLive, listedSessions, projectGroupKey, sessionTitle } from "./sessionListView"
 import { classifyAttention, rollUpCrews } from "./attentionGroups"
@@ -31,8 +31,12 @@ import { AttentionStrip } from "./AttentionStrip"
 import { LiveSessionsFeedback, LiveSessionsToolbar } from "./LiveSessionsChrome"
 import { SessionCardList, type SessionListSharedProps } from "./SessionCardList"
 import { ProjectScopePicker } from "./ProjectScopePicker"
+import { NewSessionButton } from "./NewSessionButton"
 import { mergeSessions, projectScopeOptions, scopeSessions } from "./projectScope"
 import { useOlderSessions, type OlderSessionsTarget } from "./useOlderSessions"
+import { SidebarPlaces, type SidebarPlace } from "./SidebarPlaces"
+import { useViewPanel } from "@/components/views/ViewPanelContext"
+import { ViewBrowser } from "@/components/views/ViewBrowser"
 
 // Re-export extracted modules so external imports remain unchanged
 export { SessionRow } from "./SessionRow"
@@ -45,6 +49,10 @@ interface LiveSessionsProps {
   onDuplicateSession?: (dirName: string, fileName: string) => void
   onDeleteSession?: DeleteSession
   onNewSession?: (dirName: string, cwd?: string) => void
+  /** Starts a session in a folder; with `onNewSession` it lets the list offer every project. */
+  onNewFolder?: (cwd: string) => void
+  /** The agent a session started in a new folder runs. */
+  defaultAgentKind?: AgentKind
   creatingSession?: boolean
   /** Info about a session being created — shows a placeholder row */
   pendingSession?: PendingSessionInfo | null
@@ -56,7 +64,7 @@ interface LiveSessionsProps {
 
 const ALL_PROJECTS: OlderSessionsTarget = { key: "all" }
 
-export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activeProject, onSelectSession, onDuplicateSession, onDeleteSession, onNewSession, creatingSession, pendingSession, refreshRef, onPrefetchSession }: LiveSessionsProps) {
+export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activeProject, onSelectSession, onDuplicateSession, onDeleteSession, onNewSession, onNewFolder, defaultAgentKind, creatingSession, pendingSession, refreshRef, onPrefetchSession }: LiveSessionsProps) {
   const { names: sessionNames, rename: renameSession } = useSessionNames()
   const { names: projectNames, rename: renameProject } = useProjectNames()
   const pty = usePty()
@@ -92,6 +100,7 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
   )
   const [killingPids, setKillingPids] = useState<Set<number>>(new Set())
   const [searchQuery, setSearchQuery] = useState("")
+  const [newSessionPickerOpen, setNewSessionPickerOpen] = useState(false)
   // Which project the sidebar is focused on; null lists every project. Kept
   // per device, since projects differ between devices and DeviceRoot remounts
   // on a device change.
@@ -128,6 +137,10 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
     true,
   )
   const groupCrewsPreferred = groupCrewsSetting !== false
+  // Views open in the view panel, so the sidebar offers them only where the layout has one.
+  const canShowViews = useViewPanel() !== null
+  const [storedPlace, setPlace] = useLocalStorage<SidebarPlace>(deviceScopedKey("sidebar-place"), "sessions")
+  const place: SidebarPlace = canShowViews && storedPlace === "views" ? "views" : "sessions"
   const searching = Boolean(searchQuery.trim())
   const groupCrews = groupCrewsPreferred && !searching
   // A search looks through everything, so archived sessions join the list
@@ -367,6 +380,10 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
     scheduleTimeout(fetchData, 3000)
   }, [pty, fetchData, scheduleTimeout])
 
+  const sessionStarts = onNewSession && onNewFolder && defaultAgentKind
+    ? { onNewSession, onNewFolder, defaultAgentKind }
+    : null
+
   const sessionListProps: SessionListSharedProps = {
     activeSessionKey,
     procBySession,
@@ -385,8 +402,34 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
     onResumeSession: canUseTerminal ? handleResumeSession : undefined,
   }
 
+  const scopePickerProps = {
+    options: scopeOptions,
+    value: projectScope,
+    focused: focusedProject,
+    totalSessions: listedUnits.length,
+    crewCount: groupCrewsPreferred ? crews.crewOf.size : 0,
+    onChange: setProjectScope,
+    onRenameProject: renameProject,
+    archivableCount: focusedArchivable.length,
+    onArchiveIdle: () => handleArchiveSessions(focusedArchivable),
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <SidebarPlaces
+      place={place}
+      onPlaceChange={canShowViews ? setPlace : undefined}
+      views={(
+        <>
+          <ProjectScopePicker {...scopePickerProps} />
+          <ViewBrowser
+            scope={projectScope}
+            scopeLabel={focusedProjectLabel}
+            labelFor={(key) => scopeOptions.find((option) => option.key === key)?.customName ?? key}
+            onShowAllProjects={() => setProjectScope(null)}
+          />
+        </>
+      )}
+    >
       <LiveSessionsToolbar
         loading={loading}
         isMobile={isMobile}
@@ -403,19 +446,21 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
 
       {FilterControl && <FilterControl />}
 
-      <ProjectScopePicker
-        options={scopeOptions}
-        value={projectScope}
-        focused={focusedProject}
-        totalSessions={listedUnits.length}
-        crewCount={groupCrewsPreferred ? crews.crewOf.size : 0}
-        onChange={setProjectScope}
-        onNewSession={onNewSession}
-        creatingSession={creatingSession}
-        onRenameProject={renameProject}
-        archivableCount={focusedArchivable.length}
-        onArchiveIdle={() => handleArchiveSessions(focusedArchivable)}
-      />
+      <ProjectScopePicker {...scopePickerProps}>
+        {sessionStarts && (
+          <NewSessionButton
+            {...sessionStarts}
+            project={focusedProject && {
+              dirName: focusedProject.dirName,
+              cwd: focusedProject.cwd,
+              label: focusedProjectLabel ?? focusedProject.key,
+            }}
+            creatingSession={creatingSession}
+            pickerOpen={newSessionPickerOpen}
+            onPickerOpenChange={setNewSessionPickerOpen}
+          />
+        )}
+      </ProjectScopePicker>
 
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-4 p-2">
@@ -431,6 +476,10 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
             onShowAllProjects={() => setProjectScope(null)}
             filterEmpty={listFilter.key !== null && FilterEmpty ? <FilterEmpty className="min-h-56 px-4 py-8" /> : null}
             onShowArchived={() => setShowArchived(true)}
+            onNewSession={sessionStarts ? () => setNewSessionPickerOpen(true) : undefined}
+            onNewSessionHere={sessionStarts && focusedProject
+              ? () => sessionStarts.onNewSession(focusedProject.dirName, focusedProject.cwd)
+              : undefined}
             onRetry={pullRequestResults.error ? pullRequestResults.refresh : fetchData}
           />
 
@@ -458,7 +507,9 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
             lineageSessions={visibleSessions}
             memberStatusOf={memberStatusOf}
             older={{
-              canLoad: (projectScope === null || Boolean(focusedProject)) && !older.loaded && !searching,
+              // The inventory lists the newest sessions, so an empty one has nothing older behind it.
+              canLoad: (projectScope === null || Boolean(focusedProject)) && !older.loaded && !searching
+                && filteredSessions.length > 0,
               loading: older.loading,
               load: older.load,
             }}
@@ -466,6 +517,6 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
 
         </div>
       </ScrollArea>
-    </div>
+    </SidebarPlaces>
   )
 })

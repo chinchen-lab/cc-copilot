@@ -1,5 +1,7 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
+import { DisclosureScope, useDisclosure, useDisclosureKey } from "./disclosure"
+import type { ElidedResult } from "../../../shared/session/types"
 import {
   Check,
   ChevronRight,
@@ -55,6 +57,8 @@ interface CommandRowView {
   analysis: SectionAnalysis
   failed: boolean
   pending: boolean
+  /** The server keeps the rest of this row's output (its preview is `section.output`). */
+  resultRef?: ElidedResult
 }
 
 export function bashSections(toolCall: ToolCall): CommandSection[] {
@@ -118,6 +122,8 @@ function toCallView(toolCall: ToolCall, isAgentActive: boolean): BashCallView {
       analysis: analyses[index],
       failed: analyses[index].failed || index === outerFailure,
       pending: isAgentActive && toolCall.result === null && !toolCall.isError,
+      // One section's output is the whole result; several share one body, shown once below them.
+      ...(toolCall.resultRef && sections.length === 1 ? { resultRef: toolCall.resultRef } : {}),
     })),
     options: bashOptions(toolCall.input),
   }
@@ -132,7 +138,7 @@ function outputSummary(row: CommandRowView): string {
   if (row.pending) return "Output pending"
   if (row.section.output === null) return "Not run"
   if (row.section.output === "") return "No output"
-  const count = lineCount(row.section.output)
+  const count = row.resultRef?.lines ?? lineCount(row.section.output)
   return count === 1 ? "1 line" : `${count} lines`
 }
 
@@ -237,6 +243,7 @@ function CommandOutput({ row, cwd }: { row: CommandRowView; cwd: string | undefi
   return (
     <ToolResultPanel
       result={row.section.output}
+      resultRef={row.resultRef}
       isError={row.failed}
       filePath={row.analysis.readFile?.path}
       renderResult={row.analysis.kind === "search" && !row.failed
@@ -255,7 +262,7 @@ function CommandRow({
   expandAll: boolean
   cwd: string | undefined
 }): React.ReactElement {
-  const [localOpen, setLocalOpen] = useState(false)
+  const [localOpen, setLocalOpen] = useDisclosure(useDisclosureKey("open"), false)
   const open = expandAll || localOpen
   const hasOutput = row.section.output !== null && row.section.output !== ""
   const rowLabel = `${sectionName(row.section)} section: ${row.section.command}`
@@ -370,9 +377,16 @@ export function BashCommandCard({
             {call.rows.map((row, rowIndex) => (
               <div key={rowIndex} className="min-w-0">
                 {rowIndex > 0 && <Separator />}
-                <CommandRow row={row} expandAll={expandAll} cwd={cwd} />
+                <DisclosureScope id={`cmd:${rowIndex}`}>
+                  <CommandRow row={row} expandAll={expandAll} cwd={cwd} />
+                </DisclosureScope>
               </div>
             ))}
+            {toolCall.resultRef && (
+              <DisclosureScope id="all">
+                <ToolResultPanel result={toolCall.result ?? ""} resultRef={toolCall.resultRef} isError={toolCall.isError} />
+              </DisclosureScope>
+            )}
           </div>
         )}
       </div>

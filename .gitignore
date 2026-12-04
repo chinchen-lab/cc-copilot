@@ -6,6 +6,8 @@ dist
 undo-history/
 session-config/
 session-creation-requests/
+/worktree-setup/
+result-refs.key
 usage-model-rates.json
 audit-history/
 test-results/
@@ -29,5 +31,7 @@ qa-notes.md
 
 /generated/runtime-plugins/
 /generated/runtime-plugin-seeds/
+/generated/view-kit/
 
 /plugin-host-classification/
+/install-state.json

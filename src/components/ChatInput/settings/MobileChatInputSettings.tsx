@@ -25,11 +25,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
-import { AGENT_OPTIONS, friendlyModelName } from "./modelOptions"
+import { friendlyModelName, useProviderOptions } from "./modelOptions"
 import { getPermissionModeOptions, type PermissionModeOption } from "./permissionOptions"
 import type { CommonSettingsControlProps, SettingOption } from "./types"
 import type { McpServer } from "../../../../shared/contracts/projectTools"
-import { capabilitiesFor, descriptorFor } from "@/lib/agents"
+import { capabilitiesFor } from "@/lib/agents"
 import { useProviderInstances } from "@/hooks/useProviderInstances"
 import { ModelCatalogRefresh } from "./ModelCatalogRefresh"
 
@@ -150,12 +150,17 @@ function MobileModelControls({
 }: MobileModelControlsProps) {
   const { t } = useTranslation()
   const { instances } = useProviderInstances()
+  const baseProviderOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined)
   const canSwitchProvider = Boolean(onAgentKindChange || onProviderSelect)
   const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
   const providerOptions = [
-    ...AGENT_OPTIONS
-      .filter((option) => !descriptorFor(option.value).cli.requiresConfiguration || (instanceId === "default" && option.value === agentKind))
-      .map((option) => ({ value: option.value as string, label: option.label, kind: option.value, instanceId: "default" })),
+    ...baseProviderOptions
+      .map((option) => ({
+        value: option.value as string,
+        label: option.installed ? option.label : `${option.label} (${t("not installed")})`,
+        kind: option.value,
+        instanceId: "default",
+      })),
     ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, kind: instance.agent, instanceId: instance.id })),
   ]
   const handleProviderChange = (value: string) => {

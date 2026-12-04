@@ -1,3 +1,4 @@
+import { registerSessionStartupRoutes } from "./routes/session-startups"
 import { compressionMiddleware } from "./compression"
 import { catchAsyncErrors, type UseFn } from "./http"
 import { createHubProxyHandler } from "./hub/proxy"
@@ -5,6 +6,7 @@ import { registerAgentPromptRoutes } from "./routes/agent-prompts"
 import { registerAskUserRoutes } from "./routes/ask-user"
 import { registerBrowserRoutes } from "./routes/browser"
 import { registerPluginRoutes } from "./routes/plugins"
+import { registerViewRoutes } from "./routes/views"
 import { registerAgentRuntimeRoutes } from "./routes/agent-runtime"
 import { registerCopilotHistoryRoutes } from "./routes/copilot-history"
 import { registerSessionManageRoutes } from "./routes/session-manage"
@@ -20,12 +22,15 @@ import { registerEditorRoutes } from "./routes/editor"
 import { registerFileContentRoutes } from "./routes/file-content"
 import { registerFileSnapshotRoutes } from "./routes/file-snapshots"
 import { registerFileWatchRoutes } from "./routes/files-watch"
+import { registerToolResultRoutes } from "./routes/tool-result"
+import { registerAutomationRoutes } from "./routes/automations"
 import { registerFileRoutes } from "./routes/files"
 import { registerFolderRoutes } from "./routes/folders"
 import { registerGitDiffRoutes } from "./routes/git-diff"
 import { registerGitStatusRoutes } from "./routes/git-status"
 import { registerGitHubRoutes } from "./routes/github"
 import { registerVercelDeploymentRoutes } from "./routes/vercel-deployments"
+import { registerVoiceRoutes } from "./routes/voice"
 import { registerClickUpRoutes } from "./routes/clickup"
 import { registerProjectIconRoutes } from "./routes/project-icon"
 import { registerHelloRoutes, type HubMode } from "./routes/hello"
@@ -43,6 +48,7 @@ import { registerProjectRoutes } from "./routes/projects"
 import { registerProviderUpdateRoutes } from "./routes/provider-updates"
 import { registerAgentExecutableRoutes } from "./routes/agent-executable"
 import { registerAgentAccountRoutes } from "./routes/agent-accounts"
+import { registerAgentCheckRoutes } from "./routes/agent-check"
 import { registerScriptRoutes } from "./routes/scripts"
 import { registerSessionAccessRoutes } from "./routes/session-access"
 import { registerSessionArchiveRoutes } from "./routes/session-archive"
@@ -51,9 +57,11 @@ import { registerSessionContextRoutes } from "./routes/session-context"
 import { registerSessionFileChangesRoutes } from "./routes/session-file-changes"
 import { registerSessionOrchestrationRoutes } from "./routes/session-orchestration"
 import { registerCrewChatRoutes } from "./routes/crew-chat"
+import { registerSessionBoardRoutes } from "./routes/session-boards"
 import { registerSessionStatusRoutes } from "./routes/session-status"
 import { registerShareGuestRoutes } from "./routes/share-guest"
 import { registerShareRoutes } from "./routes/shares"
+import { registerSlackRoutes } from "./routes/slack"
 import { registerSlashSuggestionRoutes } from "./routes/slash-suggestions"
 import { registerTeamSessionRoutes } from "./routes/team-session"
 import { registerTeamRoutes } from "./routes/teams"
@@ -119,6 +127,8 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("undo", registerUndoRoutes),
   apiRoute("files", registerFileRoutes),
   apiRoute("files-watch", registerFileWatchRoutes),
+  apiRoute("tool-result", registerToolResultRoutes),
+  apiRoute("automations", registerAutomationRoutes),
   apiRoute("session-file-changes", registerSessionFileChangesRoutes),
   apiRoute("file-snapshots", registerFileSnapshotRoutes),
   apiRoute("session-access", registerSessionAccessRoutes),
@@ -128,10 +138,12 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("session-status", registerSessionStatusRoutes),
   apiRoute("session-orchestration", registerSessionOrchestrationRoutes),
   apiRoute("crew-chat", registerCrewChatRoutes),
+  apiRoute("session-boards", registerSessionBoardRoutes),
   apiRoute("shares", registerShareRoutes),
   apiRoute("share-guest", registerShareGuestRoutes),
   apiRoute("editor", registerEditorRoutes),
   apiRoute("worktrees", registerWorktreeRoutes),
+  apiRoute("session-startups", registerSessionStartupRoutes),
   apiRoute("workspaces", registerWorkspaceRoutes),
   apiRoute("usage", registerUsageRoutes),
   apiRoute("usage-cost", registerUsageCostRoutes),
@@ -145,10 +157,12 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("github", registerGitHubRoutes),
   apiRoute("vercel-deployments", registerVercelDeploymentRoutes),
   apiRoute("clickup", registerClickUpRoutes),
+  apiRoute("voice", registerVoiceRoutes),
   apiRoute("project-icon", registerProjectIconRoutes),
   apiRoute("git-diff", registerGitDiffRoutes),
   apiRoute("mcp", registerMcpRoutes),
   apiRoute("notifications", registerNotificationRoutes),
+  apiRoute("slack", registerSlackRoutes),
   apiRoute("scripts", registerScriptRoutes),
   apiRoute("permissions", registerPermissionRoutes),
   apiRoute("mission-control", registerMissionControlRoutes),
@@ -161,8 +175,10 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("provider-updates", registerProviderUpdateRoutes),
   apiRoute("agent-executable", registerAgentExecutableRoutes),
   apiRoute("agent-accounts", registerAgentAccountRoutes),
+  apiRoute("agent-check", registerAgentCheckRoutes),
   apiRoute("browser", registerBrowserRoutes),
   apiRoute("plugins", registerPluginRoutes),
+  apiRoute("views", registerViewRoutes),
 ] as const satisfies readonly ApiRouteDefinition[]
 
 export function registerApiRoutes(use: UseFn, context: ApiRouteContext): void {

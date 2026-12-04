@@ -145,13 +145,15 @@ export function usePtySocket(enabled = true) {
     subscribersRef.current.delete(sessionId)
   }, [])
 
-  const spawnTerminal = useCallback((opts: { name?: string; cwd?: string } = {}) => {
+  /** A shell, or an agent's sign-in, which the server builds from the agent and account it names. */
+  const spawnTerminal = useCallback((opts: { name?: string; cwd?: string; signIn?: { agent: string; instanceId: string | null } } = {}) => {
     const id = `pty_${randomUUID().slice(0, 8)}`
     send({
       type: "spawn",
       id,
       name: opts.name ?? "Terminal",
       cwd: opts.cwd,
+      ...(opts.signIn ? { signIn: opts.signIn } : {}),
       metadata: { type: "terminal" },
     })
     return id

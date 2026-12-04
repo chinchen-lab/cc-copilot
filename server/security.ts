@@ -14,6 +14,8 @@ import { getShareWithHash, touchShare } from "./share/registry"
 import { markShareGuestRequest } from "./share/requestGuest"
 import { clearRequestAuthentication, setRequestAuthentication } from "./requestAuthentication"
 import { allowsHttpBrowserAccess } from "./lib/browserTransport"
+import { PLUGIN_SHELL_PATH } from "./plugins/shell"
+import { VIEW_SHELL_PATH } from "../shared/views/shell"
 
 // ── Network auth helpers ─────────────────────────────────────────────
 
@@ -338,6 +340,7 @@ export function isAuthenticatedHttpStreamRequest(req: IncomingMessage): boolean 
     || path?.startsWith("/api/team-watch/") === true
     || path === "/api/workflow-watch"
     || path?.startsWith("/api/workflow-watch/") === true
+    || path === "/api/session-list/events"
 }
 
 /** An edition's hold on a stream's session access, kept in step with the token's. */
@@ -811,7 +814,7 @@ function setSecurityHeaders(req: IncomingMessage, res: ServerResponse): void {
   res.setHeader("X-Content-Type-Options", "nosniff")
   res.setHeader("X-Frame-Options", "DENY")
   res.setHeader("Referrer-Policy", "no-referrer")
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
   res.setHeader("X-XSS-Protection", "0")
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin")
@@ -831,13 +834,33 @@ function setSecurityHeaders(req: IncomingMessage, res: ServerResponse): void {
   }
 }
 
+/** The only Cogpit documents that render in a frame; every other response forbids framing. */
+const FRAMED_DOCUMENTS: ReadonlySet<string> = new Set([VIEW_SHELL_PATH, PLUGIN_SHELL_PATH])
+
+/**
+ * A sandboxed view or plugin can still navigate its own frame to any Cogpit
+ * URL, which a local install would answer as the user, so it never reaches a route.
+ */
+function isStrayFrameNavigation(req: IncomingMessage): boolean {
+  const destination = req.headers["sec-fetch-dest"]
+  if (destination !== "iframe" && destination !== "frame") return false
+  const path = requestTargetPath(req.url ?? "/")
+  return path === null || !FRAMED_DOCUMENTS.has(path)
+}
+
 export function securityHeaders(req: IncomingMessage, res: ServerResponse, next: NextFn): void {
   setSecurityHeaders(req, res)
+  if (isStrayFrameNavigation(req)) return sendJson(res, 403, { error: "Not available in a frame" })
   next()
 }
 
+/** Vite's documents keep their inline scripts, but a frame may only go where production lets it, or to a local preview. */
+const DEV_DOCUMENT_POLICY = "frame-src 'self' http://localhost:* http://127.0.0.1:*"
+
 export function devSecurityHeaders(req: IncomingMessage, res: ServerResponse, next: NextFn): void {
   if (isProtectedTransportRequest(req)) setSecurityHeaders(req, res)
+  else res.setHeader("Content-Security-Policy", DEV_DOCUMENT_POLICY)
+  if (isStrayFrameNavigation(req)) return sendJson(res, 403, { error: "Not available in a frame" })
   next()
 }
 
@@ -1016,10 +1039,20 @@ export function handleShareRequest(
   next()
 }
 
+/**
+ * A webhook delivery to a scheduled task: `POST /api/automation-hooks/<id>`
+ * exactly. It answers before sign-in because its sender has none; the route
+ * admits only a delivery signed with the task's secret, as input to the task.
+ */
+export function isAutomationIngress(req: IncomingMessage): boolean {
+  return req.method === "POST" && /^\/api\/automation-hooks\/[a-zA-Z0-9_-]{8,128}$/.test(requestTargetPath(req.url || "/") ?? "")
+}
+
 export function authMiddleware(req: IncomingMessage, res: ServerResponse, next: NextFn): void {
   clearRequestAuthentication(req)
   const editionAuth = editionModule().auth
   if (editionAuth) return editionAuth.middleware(req, res, next)
+  if (isAutomationIngress(req)) return next()
 
   const url = req.url || "/"
   const publicPath = isPublicPath(url)

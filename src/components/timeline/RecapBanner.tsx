@@ -1,5 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { memo, useState } from "react"
+import { memo } from "react"
+import { useDisclosure, useDisclosureKey } from "./disclosure"
 import { ChevronDown, ChevronRight, History } from "lucide-react"
 import ReactMarkdown from "react-markdown"
 import { markdownComponents, markdownPlugins, markdownUrlTransform } from "./markdown-components"
@@ -22,7 +23,7 @@ interface Props {
  */
 export const RecapBanner = memo(function RecapBanner({ content }: Props) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useDisclosure(useDisclosureKey("recap"), true)
   const Chev = open ? ChevronDown : ChevronRight
 
   return (

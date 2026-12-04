@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Turn } from "../../../../shared/session/types"
 import type { SlashSuggestion } from "../../../../shared/contracts/projectTools"
 import { makeTurn } from "@/__tests__/fixtures"
 
@@ -10,15 +9,17 @@ const mocks = vi.hoisted(() => ({
   restoreImages: vi.fn(),
   clearImages: vi.fn(),
   images: [] as Array<{ id: string; data: string; mediaType: string }>,
-  session: null as { sessionId: string; turns?: Turn[] } | null,
   pendingMessages: [] as string[],
   slashSuggestions: [] as SlashSuggestion[],
+  promptSuggestion: null as string | null,
 }))
 vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch }))
 
-vi.mock("@/contexts/SessionContext", () => ({
+vi.mock("@/contexts/SessionContext", async () => (await import("@/__tests__/sessionContextMock")).withSessionHooks({
+  // No plugin runtime is mounted here, so composer plugins never read these.
+  useSessionContextOptional: () => null,
+  useSessionChatContextOptional: () => null,
   useSessionContext: () => ({
-    session: mocks.session,
     isLive: false,
     actions: { handleEditConfig: vi.fn() },
     pendingInteraction: null,
@@ -29,7 +30,7 @@ vi.mock("@/contexts/SessionContext", () => ({
     slashSuggestions: mocks.slashSuggestions,
     slashSuggestionsLoading: false,
     turnError: null,
-    promptSuggestion: null,
+    promptSuggestion: mocks.promptSuggestion,
   }),
   useSessionChatContext: () => ({
     chat: { status: "idle", error: null, isConnected: false, pendingMessages: mocks.pendingMessages, sendMessage: mocks.sendMessage, interrupt: vi.fn() },
@@ -40,26 +41,23 @@ vi.mock("@/hooks/useElapsedTimer", () => ({ useElapsedTimer: () => 0 }))
 vi.mock("@/hooks/useProjectFileSuggestions", () => ({
   useProjectFileSuggestions: () => ({ files: [], loading: false }),
 }))
-vi.mock("../useImageUpload", () => ({
-  useImageUpload: () => ({
-    images: mocks.images,
-    isDragOver: false,
-    imageError: null,
-    hasUnsupportedAttachments: false,
-    dismissImageError: vi.fn(),
-    removeImage: vi.fn(),
-    clearImages: mocks.clearImages,
-    restoreImages: mocks.restoreImages,
-    handleDragOver: vi.fn(),
-    handleDragLeave: vi.fn(),
-    handleDrop: vi.fn(),
-    handlePaste: vi.fn(),
-  }),
-}))
+vi.mock("../useImageUpload", async (original) => {
+  const actual = await original<typeof import("../useImageUpload")>()
+  return { ...actual, useImageUpload: (enabled = true, initial: typeof mocks.images = []) => {
+    const result = actual.useImageUpload(enabled, initial.length ? initial : mocks.images)
+    return { ...result,
+      restoreImages: (draft: typeof mocks.images) => { mocks.restoreImages(draft); result.restoreImages(draft) },
+    }
+  } }
+})
 vi.mock("@/components/SlashSuggestions", () => ({ SlashSuggestions: () => null }))
 vi.mock("@/components/FileSuggestions", () => ({ FileSuggestions: () => null }))
 
 import { ChatInput } from "../index"
+import { resetUnsentRecoveriesForTest } from "../unsentRecovery"
+import { showSession } from "@/__tests__/sessionContextMock"
+
+beforeEach(() => { localStorage.clear(); resetUnsentRecoveriesForTest(); mocks.promptSuggestion = null })
 
 describe("ChatInput footer", () => {
   it("stacks the message above a control row that ends with Send", () => {
@@ -88,6 +86,16 @@ describe("ChatInput footer", () => {
 })
 
 describe("ChatInput sending", () => {
+  beforeEach(() => {
+    mocks.sendMessage.mockReset()
+    mocks.authFetch.mockReset()
+    mocks.restoreImages.mockReset()
+    mocks.images = []
+    mocks.pendingMessages = []
+    mocks.slashSuggestions = []
+    showSession(null)
+  })
+
   it("edits a multiline prompt in the expanded view without sending until the composer submits", async () => {
     mocks.sendMessage.mockResolvedValue(true)
     render(<ChatInput />)
@@ -104,7 +112,7 @@ describe("ChatInput sending", () => {
     await waitFor(() => expect(message).toHaveFocus())
     expect(message).toHaveValue("first\nrevised\n中文")
     await act(async () => fireEvent.keyDown(message, { key: "Enter" }))
-    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith("first\nrevised\n中文", undefined)
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith("first\nrevised\n中文", undefined, expect.any(Function))
   })
 
   it("lets Enter confirm Chinese input and only sends on the next ordinary Enter", async () => {
@@ -122,7 +130,7 @@ describe("ChatInput sending", () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled()
     expect(message).toHaveValue("中文訊息")
     await act(async () => { fireEvent.keyDown(message, { key: "Enter" }) })
-    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith("中文訊息", undefined)
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith("中文訊息", undefined, expect.any(Function))
   })
 
   it("ignores native composing Enter and preserves Shift+Enter", () => {
@@ -133,15 +141,6 @@ describe("ChatInput sending", () => {
     fireEvent.keyDown(message, { key: "Enter", shiftKey: true })
     expect(mocks.sendMessage).not.toHaveBeenCalled()
     expect(message).toHaveValue("中文")
-  })
-  beforeEach(() => {
-    mocks.sendMessage.mockReset()
-    mocks.authFetch.mockReset()
-    mocks.restoreImages.mockReset()
-    mocks.images = []
-    mocks.session = null
-    mocks.pendingMessages = []
-    mocks.slashSuggestions = []
   })
 
   it.each(["copilot", "codex"] as const)("executes /usage for %s as a quota query without sending a model turn", async kind => {
@@ -176,7 +175,7 @@ describe("ChatInput sending", () => {
   })
 
   it("recalls existing and newly sent prompts without sending until Enter is pressed", async () => {
-    mocks.session = { sessionId: "history", turns: [makeTurn({ userMessage: "earlier prompt" })] }
+    showSession({ sessionId: "history", turns: [makeTurn({ userMessage: "earlier prompt" })] })
     mocks.pendingMessages = ["just sent"]
     mocks.sendMessage.mockResolvedValue(true)
     render(<ChatInput />)
@@ -192,7 +191,7 @@ describe("ChatInput sending", () => {
   })
 
   it("leaves arrows to Chinese input and active command suggestions", () => {
-    mocks.session = { sessionId: "ime-history", turns: [makeTurn({ userMessage: "older prompt" })] }
+    showSession({ sessionId: "ime-history", turns: [makeTurn({ userMessage: "older prompt" })] })
     mocks.slashSuggestions = [{ name: "review", description: "Review changes", type: "command", source: "project", filePath: "/work/review.md" }]
     render(<ChatInput />)
     const message = screen.getByRole("combobox", { name: "Message" })
@@ -223,7 +222,7 @@ describe("ChatInput sending", () => {
     render(<ChatInput />)
 
     const message = submit("  ship it  ")
-    expect(mocks.sendMessage).toHaveBeenCalledWith("ship it", undefined)
+    expect(mocks.sendMessage).toHaveBeenCalledWith("ship it", undefined, expect.any(Function))
     expect(message).toHaveValue("")
 
     await act(async () => answer(false))
@@ -238,13 +237,15 @@ describe("ChatInput sending", () => {
     render(<ChatInput />)
 
     submit("look at this")
-    expect(mocks.sendMessage).toHaveBeenCalledWith("look at this", [{ data: "eA==", mediaType: "image/png" }])
+    expect(mocks.sendMessage).toHaveBeenCalledWith("look at this", [{ data: "eA==", mediaType: "image/png" }], expect.any(Function))
     await act(async () => answers[0](true))
     expect(mocks.restoreImages).not.toHaveBeenCalled()
 
+    mocks.images = draft
+    // Restore a new image through the normal draft API in the dedicated stash suite.
     submit("and this")
     await act(async () => answers[1](false))
-    expect(mocks.restoreImages).toHaveBeenCalledWith(draft)
+    expect(mocks.restoreImages).not.toHaveBeenCalled()
   })
 
   it("never overwrites what was typed after a refused message", async () => {
@@ -267,11 +268,11 @@ describe("ChatInput sending", () => {
 
     /** The composer as App renders it for a session: the session's own project comes with it. */
     function composerFor(sessionId: string) {
-      mocks.session = { sessionId }
+      showSession({ sessionId })
       return <ChatInput projectCwd={`/work/${sessionId}`} />
     }
 
-    function showSession(sessionId: string) {
+    function mountFor(sessionId: string) {
       return render(composerFor(sessionId))
     }
 
@@ -279,35 +280,35 @@ describe("ChatInput sending", () => {
       const refuse = refuseLater()
       mocks.images = [{ id: "img-1", data: "eA==", mediaType: "image/png" }]
       const draft = mocks.images
-      const composer = showSession("refused-while-gone")
+      const composer = mountFor("refused-while-gone")
       submit("ship it")
       composer.unmount()
       await refuse()
       mocks.images = []
 
-      showSession("refused-while-gone")
+      mountFor("refused-while-gone")
 
       expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
-      expect(mocks.restoreImages).toHaveBeenCalledWith(draft)
+      expect(screen.getByRole("img", { name: "Upload 1" })).toHaveAttribute("src", `data:${draft[0].mediaType};base64,${draft[0].data}`)
     })
 
     it("outlives the composer it was put back into", async () => {
       const refuse = refuseLater()
-      const composer = showSession("refused-then-gone")
+      const composer = mountFor("refused-then-gone")
       submit("ship it")
       await refuse()
       expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
 
       // The refusal lowered the caller's access, so a read-only notice replaces the composer.
       composer.unmount()
-      showSession("refused-then-gone")
+      mountFor("refused-then-gone")
 
       expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
     })
 
     it("stays with the session it was sent to, not the one on screen when the answer arrives", async () => {
       const refuse = refuseLater()
-      const composer = showSession("sent-to")
+      const composer = mountFor("sent-to")
       submit("ship it")
       composer.rerender(composerFor("moved-to"))
       await refuse()
@@ -317,24 +318,18 @@ describe("ChatInput sending", () => {
       expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
     })
 
-    it("waits while the composer holds other text, and comes back once it is empty", async () => {
+    it("keeps each session's newer typing separate from another session's refused send", async () => {
       const refuse = refuseLater()
-      const gone = showSession("refused-behind-text")
+      const gone = mountFor("refused-behind-text")
       submit("ship it")
       gone.unmount()
       await refuse()
-
-      // The one composer App renders carries what was typed from session to session.
-      const composer = showSession("typed-elsewhere")
-      const message = screen.getByRole("combobox", { name: "Message" })
-      fireEvent.change(message, { target: { value: "for another session" } })
+      const composer = mountFor("typed-elsewhere")
+      fireEvent.change(screen.getByRole("combobox", { name: "Message" }), { target: { value: "for another session" } })
       composer.rerender(composerFor("refused-behind-text"))
-      expect(message).toHaveValue("for another session")
-
-      fireEvent.change(message, { target: { value: "" } })
+      expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
       composer.rerender(composerFor("typed-elsewhere"))
-      composer.rerender(composerFor("refused-behind-text"))
-      expect(message).toHaveValue("ship it")
+      expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("for another session")
     })
 
     it.each([
@@ -343,12 +338,12 @@ describe("ChatInput sending", () => {
     ])("leaves the composer with its session when it was %s", async (_case, broughtBack) => {
       const sessionId = `left-with-its-session-${broughtBack}`
       const refuse = refuseLater()
-      let composer = showSession(sessionId)
+      let composer = mountFor(sessionId)
       submit("ship it")
       if (broughtBack) {
         composer.unmount()
         await refuse()
-        composer = showSession(sessionId)
+        composer = mountFor(sessionId)
       } else {
         await refuse()
       }
@@ -356,14 +351,14 @@ describe("ChatInput sending", () => {
       expect(message).toHaveValue("ship it")
 
       composer.rerender(composerFor(`elsewhere-${broughtBack}`))
-      expect(message).toHaveValue("")
+      expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("")
       composer.rerender(composerFor(sessionId))
-      expect(message).toHaveValue("ship it")
+      expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("ship it")
     })
 
     it("is gone once it was sent after all", async () => {
       const refuse = refuseLater()
-      const composer = showSession("sent-after-all")
+      const composer = mountFor("sent-after-all")
       submit("ship it")
       await refuse()
       mocks.sendMessage.mockResolvedValueOnce(true)
@@ -371,9 +366,45 @@ describe("ChatInput sending", () => {
       await act(async () => {})
 
       composer.unmount()
-      showSession("sent-after-all")
+      mountFor("sent-after-all")
 
       expect(screen.getByRole("combobox", { name: "Message" })).toHaveValue("")
     })
+  })
+})
+
+describe("ChatInput prompt suggestion", () => {
+  it("waits in the empty composer as its placeholder and fills it on Tab without sending", () => {
+    mocks.sendMessage.mockClear()
+    mocks.promptSuggestion = "Run the tests"
+    render(<ChatInput />)
+    const message = screen.getByRole("combobox", { name: "Message" })
+    expect(message).toHaveAttribute("placeholder", "Run the tests  (Tab)")
+
+    fireEvent.keyDown(message, { key: "Tab" })
+    expect(message).toHaveValue("Run the tests")
+    expect(mocks.sendMessage).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /Use the suggestion/ })).toBeNull()
+  })
+
+  it("fills the composer from the sparkle button, and steps aside once the user types", () => {
+    mocks.promptSuggestion = "Run the tests"
+    render(<ChatInput footer={<span>session controls</span>} />)
+    const message = screen.getByRole("combobox", { name: "Message" })
+
+    fireEvent.change(message, { target: { value: "Something else" } })
+    expect(message).toHaveAttribute("placeholder", expect.not.stringContaining("Run the tests"))
+    fireEvent.keyDown(message, { key: "Tab" })
+    expect(message).toHaveValue("Something else")
+
+    fireEvent.change(message, { target: { value: "" } })
+    fireEvent.click(screen.getByRole("button", { name: "Use the suggestion: Run the tests" }))
+    expect(message).toHaveValue("Run the tests")
+  })
+
+  it("takes no room when the CLI sent no suggestion", () => {
+    render(<ChatInput />)
+    expect(screen.getByRole("combobox", { name: "Message" })).toHaveAttribute("placeholder", expect.stringContaining("Enter to send"))
+    expect(screen.queryByRole("button", { name: /Use the suggestion/ })).toBeNull()
   })
 })

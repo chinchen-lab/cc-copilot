@@ -4,26 +4,28 @@ import { agentPermissionModes } from "@/lib/agents/presentation"
 import {
   type PermissionsConfig,
   type PermissionMode,
-  DEFAULT_PERMISSIONS,
+  defaultPermissions,
   PERMISSIONS_STORAGE_KEY,
 } from "@/lib/permissions"
 import { deviceScopedKey } from "@/lib/device"
 
 // Permissions are per-device: the local device keeps the unscoped key; a remote
 // device gets its own scoped key. A fresh remote scope has no stored value and
-// falls back to explicit DEFAULT_PERMISSIONS — it never inherits the local
-// device's stored value.
+// falls back to that device's defaults — it never inherits the local device's
+// stored value.
 function storageKey(): string {
   return deviceScopedKey(PERMISSIONS_STORAGE_KEY)
 }
 
-function loadFromStorage(): PermissionsConfig {
+/** The stored choice, or null while nobody on this device has made one. */
+function loadFromStorage(): PermissionsConfig | null {
   try {
     const raw = localStorage.getItem(storageKey())
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PermissionsConfig>
+      if (!parsed.mode) return null
       return {
-        mode: (parsed.mode as PermissionMode) || DEFAULT_PERMISSIONS.mode,
+        mode: parsed.mode as PermissionMode,
         allowedTools: Array.isArray(parsed.allowedTools) ? parsed.allowedTools : [],
         disallowedTools: Array.isArray(parsed.disallowedTools) ? parsed.disallowedTools : [],
       }
@@ -31,7 +33,7 @@ function loadFromStorage(): PermissionsConfig {
   } catch {
     // corrupted storage
   }
-  return DEFAULT_PERMISSIONS
+  return null
 }
 
 function saveToStorage(config: PermissionsConfig): void {
@@ -53,20 +55,34 @@ interface SessionPermissionMode {
   applied: PermissionMode
 }
 
-export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND, sessionScope?: string) {
-  const [storedConfig, setConfig] = useState<PermissionsConfig>(loadFromStorage)
-  const [appliedConfig, setAppliedConfig] = useState<PermissionsConfig>(loadFromStorage)
+/**
+ * The access picker's value. Until the user picks a mode on this device it
+ * follows the server's install: ask first on a new one, Full access on one
+ * from before (see {@link defaultPermissions}). Agents with session-scoped
+ * permissions (e.g. ACP) start in ask mode for each session scope without
+ * modifying the shared device preference.
+ */
+export function usePermissions(
+  agentKind: AgentKind = DEFAULT_AGENT_KIND,
+  freshInstallOrScope: boolean | string = false,
+  sessionScopeArg?: string,
+) {
+  const freshInstall = typeof freshInstallOrScope === "boolean" ? freshInstallOrScope : false
+  const sessionScope = typeof freshInstallOrScope === "string" ? freshInstallOrScope : sessionScopeArg
+  const [storedConfig, setConfig] = useState<PermissionsConfig | null>(loadFromStorage)
+  const [appliedConfig, setAppliedConfig] = useState<PermissionsConfig | null>(loadFromStorage)
   const [sessionPermission, setSessionPermission] = useState<SessionPermissionMode>()
+  const fallback = useMemo(() => defaultPermissions(freshInstall), [freshInstall])
   const sessionScoped = capabilitiesFor(agentKind).sessionScopedPermissionMode
   const currentSession = sessionPermission?.scope === sessionScope ? sessionPermission : undefined
   const sessionMode = currentSession?.mode ?? "default"
   const appliedSessionMode = currentSession?.applied ?? "default"
   const config = useMemo(() => supportedConfig(agentKind, sessionScoped
-    ? { ...DEFAULT_PERMISSIONS, mode: sessionMode }
-    : storedConfig), [storedConfig, agentKind, sessionScoped, sessionMode])
+    ? { ...fallback, mode: sessionMode }
+    : (storedConfig ?? fallback)), [storedConfig, fallback, agentKind, sessionScoped, sessionMode])
   const applied = useMemo(() => supportedConfig(agentKind, sessionScoped
-    ? { ...DEFAULT_PERMISSIONS, mode: appliedSessionMode }
-    : appliedConfig), [appliedConfig, agentKind, sessionScoped, appliedSessionMode])
+    ? { ...fallback, mode: appliedSessionMode }
+    : (appliedConfig ?? fallback)), [appliedConfig, fallback, agentKind, sessionScoped, appliedSessionMode])
   const isInitial = useRef(true)
 
   useEffect(() => {
@@ -74,7 +90,7 @@ export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND, sessio
       isInitial.current = false
       return
     }
-    saveToStorage(storedConfig)
+    if (storedConfig) saveToStorage(storedConfig)
   }, [storedConfig])
 
   const hasPendingChanges =
@@ -82,18 +98,30 @@ export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND, sessio
     JSON.stringify(config.allowedTools) !== JSON.stringify(applied.allowedTools) ||
     JSON.stringify(config.disallowedTools) !== JSON.stringify(applied.disallowedTools)
 
-  const setMode = useCallback((mode: PermissionMode) => {
-    const nextMode = supportedMode(agentKind, mode)
-    if (sessionScoped) {
+  /** The mode a session of `kind` starts with, for a composer whose agent is not the open session's. */
+  const modeFor = useCallback(
+    (kind: AgentKind) => supportedMode(
+      kind,
+      capabilitiesFor(kind).sessionScopedPermissionMode ? sessionMode : (storedConfig ?? fallback).mode,
+    ),
+    [storedConfig, fallback, sessionMode],
+  )
+
+  /** Store a mode chosen for an agent `kind`, checked against that agent, not the open session's. */
+  const setModeFor = useCallback((kind: AgentKind, mode: PermissionMode) => {
+    const nextMode = supportedMode(kind, mode)
+    if (capabilitiesFor(kind).sessionScopedPermissionMode) {
       setSessionPermission((prev) => ({
         scope: sessionScope,
         mode: nextMode,
         applied: prev && prev.scope === sessionScope ? prev.applied : "default",
       }))
     } else {
-      setConfig((prev) => ({ ...prev, mode: nextMode }))
+      setConfig((prev) => ({ ...(prev ?? fallback), mode: nextMode }))
     }
-  }, [agentKind, sessionScoped, sessionScope])
+  }, [fallback, sessionScope])
+
+  const setMode = useCallback((mode: PermissionMode) => setModeFor(agentKind, mode), [agentKind, setModeFor])
 
   const markApplied = useCallback(() => {
     if (sessionScoped) {
@@ -109,6 +137,8 @@ export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND, sessio
     config,
     hasPendingChanges,
     setMode,
+    modeFor,
+    setModeFor,
     markApplied,
   }
 }

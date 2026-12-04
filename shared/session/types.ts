@@ -36,12 +36,24 @@ export interface SessionStatusInfo {
   pendingQueue?: number
   /** Why the session terminated (from Claude Code's terminal_reason). Only set for non-normal endings. */
   terminalReason?: string
+  /** Set when the last turn ended on an error the agent reported instead of a reply. */
+  failure?: AgentFailure
   /** Number of background agents/workflows still running (status awaiting_agents) */
   pendingAgents?: number
   /** Short descriptions of the pending background agents, oldest first */
   pendingAgentDescriptions?: string[]
   /** Agents launched since the oldest one still running, in launch order (status awaiting_agents) */
   backgroundAgents?: BackgroundAgent[]
+}
+
+export type AgentFailureReason = "not_installed" | "not_signed_in" | "http_status" | "other"
+
+/** A failure sorted into what the user can do about it; see `agentFailures.ts`. */
+export interface AgentFailure {
+  reason: AgentFailureReason
+  /** The agent's own words, for the details view and logs. */
+  message: string
+  httpStatus?: number
 }
 
 /** A background agent launched by the session. */
@@ -466,11 +478,28 @@ export interface ToolFileDiff {
   hunks: Array<{ oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }>
 }
 
+/** What an elided result body (result projection v1) says about the body it stands for. */
+export interface ElidedResult {
+  /** Opaque, signed by the server that projected it; meaningful only to that server's `/api/tool-result`. */
+  ref: string
+  /** UTF-8 bytes of the original body. */
+  bytes: number
+  /** Lines in the original body. */
+  lines: number
+  /** `image` stands for an image's base64 data. */
+  kind: "text" | "image"
+  /** The transcript address the body is served under, as the reader opened it. */
+  source: { dirName: string; fileName: string }
+}
+
 export interface ToolCall {
   id: string
   name: string
   input: Record<string, unknown>
+  /** The result's text, or its preview while `resultRef` holds the rest on the server. */
   result: string | null
+  /** Set when `result` is a preview of a body the server keeps until a reader expands it. */
+  resultRef?: ElidedResult
   /** Binary images returned by a tool, when the provider persists them. */
   resultImages?: ImageBlock[]
   isError: boolean

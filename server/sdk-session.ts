@@ -24,9 +24,10 @@ import { claudeCliPath } from "./agents/claudeExecutable"
 import { appendToSystemPrompt, withControlQuery } from "./agents/sdk"
 import { pluginSkillContext } from "./plugins/skillContext"
 import { readSdkRateLimit } from "./agents/rateLimit"
+import { logAgentFailure } from "./agents/failureLog"
 import { AgentMessageNotSentError, type UserQuestionAnswers } from "./agents/runtimeTypes"
 import { BROWSER_CONTEXT_APPEND, BROWSER_HOOK_TOOL, browserPreToolUseHook } from "./browser/agentContext"
-import { cogpitAgentEnv, browserPluginPaths, browserShimInstalled } from "./browser/agentEnv"
+import { cogpitAgentEnv, browserShimInstalled } from "./browser/agentEnv"
 import * as streamBus from "./lib/streamBus"
 import { projectElicitationSchema } from "./lib/elicitationSchema"
 import { asRecord } from "../shared/objects"
@@ -132,7 +133,7 @@ export interface SDKSessionState {
   disallowedTools: string[]
   model?: string
   effort?: string
-  /** Fast is a Claude session setting, independent from reasoning effort. */
+  /** Fast is a session setting, independent from reasoning effort. */
   fastMode?: boolean
   /** Ultracode: standing dynamic-workflow orchestration for the session, at
    *  whatever effort is selected. Set at launch via the SDK `settings` option
@@ -186,6 +187,16 @@ export function observeSDKResult(state: SDKSessionState) {
   observers.add(observer); resultObservers.set(state, observers)
   return { completion, cancel: () => { observers.delete(observer); observer.resolve({ is_error: true, result: "Message was not accepted" }) } }
 }
+/** Whether a turn is still owed an answer: a caller waits on it, or it was mid-flight. */
+function hasUnfinishedWork(state: SDKSessionState): boolean {
+  return state.onResult !== null || (resultObservers.get(state)?.size ?? 0) > 0 || state.running
+}
+
+function logTurnFailure(state: SDKSessionState, result: Record<string, unknown>): void {
+  const httpStatus = typeof result.api_error_status === "number" ? result.api_error_status : undefined
+  logAgentFailure("turn", { sessionId: state.sessionId, kind: "claude", message: describeErrorResult(result), httpStatus })
+}
+
 function notifyResultObservers(state: SDKSessionState, result: Record<string, unknown>, end = false) {
   const turns = inputTurns.get(state)
   // A send that joins a running turn gets no result of its own, so a result
@@ -471,13 +482,6 @@ function buildQueryOptions(state: SDKSessionState, opts: {
   queryOpts.env = cogpitAgentEnv({ ...process.env }, state.sessionId)
   delete queryOpts.env.CLAUDECODE
 
-  // The browser skill reaches the CLI as a local plugin, so an agent knows the
-  // Browser panel exists without the user installing anything.
-  const browserPlugins = browserPluginPaths().map((path) => ({ type: "local" as const, path }))
-  if (browserPlugins.length > 0) {
-    queryOpts.plugins = [...(queryOpts.plugins ?? []), ...browserPlugins]
-  }
-
   // A skill is only read if the agent decides to read it, so the panel and the
   // subagent throwaway rule also arrive as context it cannot skip and a hook it
   // cannot ignore. Both cost nothing to a machine without agent-browser, so
@@ -544,6 +548,7 @@ function processSDKEvent(state: SDKSessionState, msg: SDKMessage): void {
     state.running = (msg.queued_turn_count ?? 0) > 0
     streamBus.clear(state.sessionId)
     const result = msg as unknown as Record<string, unknown>
+    if (result.is_error) logTurnFailure(state, result)
     notifyResultObservers(state, result)
     if (state.onResult) {
       state.onResult(result)
@@ -716,6 +721,8 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
   worktreeName?: string
   mcpConfig?: string | null
   images?: ImageAttachment[]
+  beforeFirstTurn?: (identity: { sessionId?: string; cwd: string; nativeWorktree?: boolean }) => Promise<void>
+  onStartupError?: (error: unknown) => void
 }, pluginInstructions?: string, preparation?: AbortController): void {
   if (pluginInstructions === undefined) {
     const loading = pluginSkillContext(state.cwd)
@@ -728,6 +735,7 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
         state.messageStream?.close(); state.messageStream = null
         abort.abort()
         const result = { type: "result", is_error: true, result: String(error) }
+        logTurnFailure(state, result)
         notifyResultObservers(state, result, true)
         const callback = state.onResult
         state.onResult = null
@@ -747,6 +755,30 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
   const messageStream = new SDKMessageStream()
   const first = buildUserMessage(prompt, opts.images)
   inputTurns.set(state, { sent: [first.uuid!], completed: 0, taken: null })
+  if (opts.beforeFirstTurn) {
+    // The CLI never calls an SDK SessionStart callback. It does hold each
+    // prompt until UserPromptSubmit returns, and reports the session's own cwd
+    // there, which for `--worktree` is the initialized worktree.
+    let readiness: Promise<void> | undefined
+    queryOpts.hooks = {
+      ...queryOpts.hooks,
+      UserPromptSubmit: [...(queryOpts.hooks?.UserPromptSubmit ?? []), { timeout: 86400, hooks: [async (input) => {
+        try {
+          await (readiness ??= (async () => {
+            state.cwd = input.cwd
+            await opts.beforeFirstTurn!({ sessionId: state.sessionId, cwd: input.cwd })
+            state.abort?.signal.throwIfAborted()
+          })())
+          return {}
+        } catch (error) {
+          opts.onStartupError?.(error)
+          messageStream.close()
+          state.abort?.abort()
+          return { continue: false, decision: "block", reason: "Worktree startup did not complete" }
+        }
+      }] }],
+    }
+  }
   messageStream.enqueue(first)
   state.messageStream = messageStream
 
@@ -760,6 +792,7 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
   attachSubagentWatcher(state)
 
   ;(async () => {
+    let failureLogged = false
     try {
       for await (const msg of q) {
         processSDKEvent(state, msg)
@@ -770,6 +803,7 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
       // Append captured stderr so the surfaced error is verbose enough to
       // diagnose (the SDK's own message is just "exited with code 1").
       const result = detail && !base.includes(detail) ? `${base}\n\n${detail}` : base
+      if (hasUnfinishedWork(state)) { logTurnFailure(state, { is_error: true, result }); failureLogged = true }
       notifyResultObservers(state, { is_error: true, result }, true)
       if (state.onResult) {
         state.onResult({ type: "result", is_error: true, result })
@@ -784,6 +818,10 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
       // running flag, pending prompts) must only be torn down by the query that
       // still owns it, or this finally blanks a live turn seconds after it began.
       const ownsSession = state.activeQuery === q
+      // A query that already answered every turn ends quietly; one that dies
+      // with a turn still owed is a failure worth a log line.
+      const ended = { is_error: true, result: "Session ended before the turn completed" }
+      if (!failureLogged && ownsSession && hasUnfinishedWork(state)) logTurnFailure(state, ended)
       messageStream.close()
       if (ownsSession) {
         state.subagentWatcher?.close()
@@ -796,7 +834,7 @@ function runQuery(state: SDKSessionState, prompt: string, opts: {
       if (state.activeQuery === q) state.activeQuery = null
       if (state.abort === queryOpts.abortController) state.abort = null
       if (ownsSession) rejectAllPending(state, "Session ended")
-      notifyResultObservers(state, { is_error: true, result: "Session ended before the turn completed" }, true)
+      notifyResultObservers(state, ended, true)
       // The iterator can finish without ever yielding a `result` — Query.close()
       // (teardownState/stopSDKSession) ends it cleanly rather than throwing. Any
       // HTTP response parked on onResult would otherwise never end, leaving the
@@ -887,6 +925,8 @@ interface SDKSessionInitOpts {
   name?: string
   worktreeName?: string
   mcpConfig?: string | null
+  beforeFirstTurn?: (identity: { sessionId?: string; cwd: string; nativeWorktree?: boolean }) => Promise<void>
+  onStartupError?: (error: unknown) => void
 }
 
 function initSDKSessionState(opts: SDKSessionInitOpts): SDKSessionState {
@@ -925,6 +965,8 @@ export function createSDKSession(opts: SDKSessionInitOpts): SDKSessionState {
   runQuery(state, opts.message, {
     name: opts.name,
     worktreeName: opts.worktreeName,
+    beforeFirstTurn: opts.beforeFirstTurn,
+    onStartupError: opts.onStartupError,
     mcpConfig: opts.mcpConfig,
     images: opts.images,
   })

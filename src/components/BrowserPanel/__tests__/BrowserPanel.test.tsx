@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { BrowserPanel } from "@/components/BrowserPanel"
+import { InSession } from "@/__tests__/InSession"
 import type { UseBrowserSessions } from "@/hooks/useBrowserSessions"
 import type { BrowserFrame, BrowserSocketStatus, UseBrowserSocket } from "@/hooks/useBrowserSocket"
 import type { WorkspacePanelContext } from "@/plugin-api"
 import type { BrowserClientMessage, BrowserTab } from "../../../../shared/browser/protocol"
 import type { BrowserSessionInfo, BrowserSkillTarget } from "../../../../shared/browser/types"
 import { AGENT_KINDS } from "../../../../shared/session/agent-descriptors"
-import type { ParsedSession, ToolCall, Turn } from "../../../../shared/session/types"
+import type { ToolCall, Turn } from "../../../../shared/session/types"
+import { type SessionView, EMPTY_SESSION_DIGEST } from "../../../../shared/session/sessionDigest"
 
 vi.mock("@/hooks/useBrowserSessions", () => ({
   useBrowserSessions: (enabled: boolean) => sessionsDouble(enabled),
@@ -41,7 +43,7 @@ const SKILL_TARGETS: BrowserSkillTarget[] = [
   { kind: AGENT_KINDS[0], label: "First CLI", configRoot: "/home/me/.first", installed: true, automatic: true },
   { kind: AGENT_KINDS[1], label: "Second CLI", configRoot: "/home/me/.second", installed: false, automatic: false },
 ]
-const installSkill = vi.fn(async () => ({ ok: true as const, paths: ["/home/me/.second/skills/cogpit-browser"] }))
+const installSkill = vi.fn(async () => ({ ok: true as const, paths: ["/home/me/.second/skills/cogpit"] }))
 const readSkillTargets = vi.fn(async () => ({ ok: true as const, targets: SKILL_TARGETS }))
 const remove = vi.fn(async () => ({ ok: true as const }))
 const setArchived = vi.fn(async (_name: string, _archived: boolean) => ({ ok: true as const }))
@@ -62,6 +64,8 @@ let listRead = true
 let lastFrameAt: number | null = null
 let frame: BrowserFrame | null = null
 let tabs: BrowserTab[] = []
+let page: UseBrowserSocket["page"] = null
+let pageGeneration = 0
 let sessionBarRenders = 0
 
 function sessionsDouble(enabled: boolean): UseBrowserSessions {
@@ -85,18 +89,21 @@ function socketDouble(session: string | null): UseBrowserSocket {
   return {
     status: session === null ? "idle" : socketStatus,
     state: session === null ? null : { type: "status", state: socketState, session },
-    page: null,
+    page,
     tabs,
     followed: null,
     frame,
     lastFrameAt,
+    pageGeneration,
     error: socketError,
     send,
   }
 }
 
-function frameOf(ts: number): BrowserFrame {
+function frameOf(ts: number, drawnFor: UseBrowserSocket["page"] = null, generation = 0): BrowserFrame {
   return {
+    page: drawnFor,
+    pageGeneration: generation,
     bitmap: { close: () => {} } as unknown as ImageBitmap,
     header: {
       deviceWidth: 1280,
@@ -130,7 +137,7 @@ function browserOf(overrides: Partial<BrowserSessionInfo> = {}): BrowserSessionI
 const WORK = browserOf({ name: "work", isDefault: false })
 const SHOP = browserOf({ name: "shop", isDefault: false })
 
-function sessionDriving(command: string, done = true): ParsedSession {
+function sessionDriving(command: string, done = true): SessionView {
   const call: ToolCall = {
     id: "tool-1",
     name: "Bash",
@@ -171,13 +178,13 @@ function sessionDriving(command: string, done = true): ParsedSession {
       totalDurationMs: 0,
       turnCount: 1,
     },
-    rawMessages: [],
+    digest: EMPTY_SESSION_DIGEST,
   }
 }
 
-function contextOf(session: ParsedSession | null = null): WorkspacePanelContext {
+function contextOf(session: SessionView | null = null): WorkspacePanelContext {
   return {
-    session,
+    sessionId: session?.sessionId ?? null,
     sessionChangeKey: 0,
     projectPath: "/repo",
     hasFileChanges: false,
@@ -186,13 +193,18 @@ function contextOf(session: ParsedSession | null = null): WorkspacePanelContext 
   }
 }
 
-function panel(context = contextOf()) {
-  return <BrowserPanel context={context} active closePanel={closePanel} />
+/** The panel with `session` open, as the workspace shows it. */
+function panel(session: SessionView | null = null) {
+  return (
+    <InSession session={session}>
+      <BrowserPanel context={contextOf(session)} active closePanel={closePanel} />
+    </InSession>
+  )
 }
 
-function setup(context = contextOf()) {
+function setup(session: SessionView | null = null) {
   const user = userEvent.setup()
-  return { user, ...render(panel(context)) }
+  return { user, ...render(panel(session)) }
 }
 
 function selectedName(): string {
@@ -213,6 +225,8 @@ beforeEach(() => {
   lastFrameAt = Date.now()
   frame = null
   tabs = []
+  page = null
+  pageGeneration = 0
   sessionBarRenders = 0
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -304,7 +318,7 @@ describe("BrowserPanel", () => {
 
   it("follows the agent to another browser that exists", async () => {
     browsers = [browserOf(), WORK]
-    setup(contextOf(sessionDriving("agent-browser --session work open https://example.com")))
+    setup(sessionDriving("agent-browser --session work open https://example.com"))
 
     await waitFor(() => expect(selectedName()).toContain("work"))
     expect(socketSessions).toContain("work")
@@ -312,7 +326,7 @@ describe("BrowserPanel", () => {
 
   it("leaves an unknown browser alone", async () => {
     browsers = [browserOf()]
-    setup(contextOf(sessionDriving("agent-browser --session ghost open https://example.com")))
+    setup(sessionDriving("agent-browser --session ghost open https://example.com"))
 
     await waitFor(() => expect(selectedName()).toContain("default"))
     expect(socketSessions).not.toContain("ghost")
@@ -326,7 +340,7 @@ describe("BrowserPanel", () => {
     await user.click(await screen.findByRole("button", { name: "Switch to shop" }))
     await waitFor(() => expect(selectedName()).toContain("shop"))
 
-    rerender(panel(contextOf(sessionDriving("agent-browser --session work open https://example.com"))))
+    rerender(panel(sessionDriving("agent-browser --session work open https://example.com")))
 
     await waitFor(() => expect(selectedName()).toContain("shop"))
     expect(socketSessions).not.toContain("work")
@@ -335,14 +349,14 @@ describe("BrowserPanel", () => {
   it("captions the page only while the agent drives the browser on screen", async () => {
     browsers = [browserOf(), WORK]
     const { user, rerender } = setup(
-      contextOf(sessionDriving("agent-browser open https://example.com", false)),
+      sessionDriving("agent-browser open https://example.com", false),
     )
 
     expect(screen.getByText("agent-browser open https://example.com")).toBeInTheDocument()
     expect(screen.getByText("running")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Follow agent" }))
-    rerender(panel(contextOf(sessionDriving("agent-browser --session work snapshot"))))
+    rerender(panel(sessionDriving("agent-browser --session work snapshot")))
 
     expect(selectedName()).toContain("default")
     expect(screen.queryByText("agent-browser --session work snapshot")).not.toBeInTheDocument()
@@ -440,7 +454,7 @@ describe("BrowserPanel archiving", () => {
 
   it("does not follow stale transcript activity into an archived browser", async () => {
     browsers = [browserOf(), browserOf({ name: "work", isDefault: false, running: false, archived: true })]
-    setup(contextOf(sessionDriving("agent-browser --session work open https://example.com")))
+    setup(sessionDriving("agent-browser --session work open https://example.com"))
     expect(selectedName()).toContain("default")
   })
 })
@@ -498,7 +512,7 @@ describe("BrowserPanel for a caller with an account of their own", () => {
   it("offers no way to open a stopped browser they may only watch", () => {
     socketState = "stopped"
     browsers = [MINE, { ...ALICES, running: false }]
-    setup(contextOf(sessionDriving("agent-browser open https://example.com")))
+    setup(sessionDriving("agent-browser open https://example.com"))
 
     expect(screen.getByText(/isn.t running/)).toBeInTheDocument()
     expect(screen.queryByLabelText("Page to open")).not.toBeInTheDocument()
@@ -506,9 +520,55 @@ describe("BrowserPanel for a caller with an account of their own", () => {
 
   it("follows an agent that named no browser into the session owner's own", async () => {
     browsers = [MINE, { ...ALICES, control: "drive" }]
-    setup(contextOf(sessionDriving("agent-browser open https://example.com")))
+    setup(sessionDriving("agent-browser open https://example.com"))
 
     await waitFor(() => expect(selectedName()).toContain("Alice's browser"))
     expect(socketSessions).toContain("user-u_alice")
+  })
+})
+
+describe("BrowserPanel annotation", () => {
+  const frozen = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }))
+  vi.mock("@/components/BrowserPanel/BrowserAnnotator", async (importOriginal) => ({
+    ...await importOriginal<typeof import("../BrowserAnnotator")>(),
+    freezeFrame: (_bitmap: ImageBitmap, provenance: Record<string, unknown>) => ({ ...provenance, canvas: document.createElement("canvas") }),
+    BrowserAnnotator: (props: { frame: Record<string, unknown> }) => { frozen.props = props.frame; return <div>annotating</div> },
+  }))
+
+  function annotatingPanel() {
+    return render(<BrowserPanel context={contextOf()} active closePanel={closePanel} onAnnotate={() => null} />)
+  }
+
+  const pageA = { type: "page" as const, targetId: "target-1", url: "https://a.test/", title: "Page A", canGoBack: false, canGoForward: false }
+
+  it("labels the frozen frame with the page it was drawn for, its tab and its draw time", async () => {
+    const user = userEvent.setup()
+    tabs = [{ targetId: "target-1", url: "https://a.test/", title: "Page A" }, { targetId: "target-2", url: "https://b.test/", title: "Page B" }]
+    page = pageA
+    pageGeneration = 3
+    frame = frameOf(Date.parse("2026-10-29T12:00:00.000Z"), pageA, 3)
+    annotatingPanel()
+    await user.click(screen.getByRole("button", { name: "Annotate this frame for the message" }))
+    expect(frozen.props).toMatchObject({ url: "https://a.test/", title: "Page A", tab: "Page A", capturedAt: "2026-10-29T12:00:00.000Z", deviceWidth: 1280 })
+  })
+
+  it("refuses a frame drawn before the page changed, or for another tab", async () => {
+    const user = userEvent.setup()
+    frozen.props = null
+    tabs = [{ targetId: "target-1", url: "https://a.test/", title: "Page A" }]
+    // Same tab, but the page navigated after the frame arrived (it may still have been decoding).
+    page = { ...pageA, url: "https://a.test/next", title: "Next" }
+    pageGeneration = 4
+    frame = frameOf(Date.now(), pageA, 3)
+    const { rerender } = annotatingPanel()
+    await user.click(screen.getByRole("button", { name: "Annotate this frame for the message" }))
+    expect(frozen.props).toBeNull()
+    expect(screen.getByText(/still drawing/)).toBeInTheDocument()
+
+    // The frame's tab is not the tab its page report names.
+    frame = frameOf(Date.now(), { ...pageA, targetId: "target-2" }, 4)
+    rerender(<BrowserPanel context={contextOf()} active closePanel={closePanel} onAnnotate={() => null} />)
+    await user.click(screen.getByRole("button", { name: "Annotate this frame for the message" }))
+    expect(frozen.props).toBeNull()
   })
 })

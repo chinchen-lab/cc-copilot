@@ -121,6 +121,12 @@ Cogpit stores the user's executable preference in `AppConfig.agentExecutable` (o
 
 The descriptor's `AgentCli.bundledBySdk` boolean (set to `true` only for Claude) indicates whether the SDK vendors a copy, which is what enables the executable picker. The live binary path is queried via `GET /api/agent-executable/:kind`, which is read-only, so an edition's route policy may treat it as authed-only.
 
+A lookup that finds no binary is not remembered, so a CLI installed while Cogpit runs is used by the next session. Before spawning, the Claude runtime checks that the resolved binary exists and otherwise fails with `AGENT_NOT_INSTALLED`, never the SDK's own "reinstall the SDK" error. `/api/provider-updates` reports the bundled copy with `installMethod: "bundled"` and no registry lookup, because it updates with Cogpit.
+
+### Missing or signed-out agents
+
+`AgentCli.install` (official page, per-platform command) and `AgentCli.signIn` (argv for the CLI's own login) are the facts; `shared/session/agentFailures.ts` turns any agent's failure text and HTTP status into `not_installed`, `not_signed_in`, `http_status` or `other`, with the plain wording the UI shows. Each format maps its own failure records onto that: Claude's synthetic `isApiErrorMessage` reply, Codex's failed `task_complete`, Copilot's `session.error`. The derived status then ends the turn with `failure`, so `cogpit-session` reports outcome `error` and the conversation shows a sign-in card. Its Sign in button (and `/login` in the composer) names only the agent and the session's provider-account instance; the terminal panel, which registers itself as the runner (`src/lib/agents/signIn.ts`), sends that as a PTY `spawn` with `signIn: { agent, instanceId }`, and the server builds the launch in `server/agents/signIn.ts`: the binary Cogpit spawns (the bundled copy included) or the instance's own executable, `signIn.args`, the instance's home and config folders from the worker's environment builder, and `resolveAgentCommand` so a Windows npm shim runs through `cmd.exe`. Without a terminal the card shows the same launch as a command to copy: `signInCommand` from `/api/provider-updates` for the default account, the instance's `setupCommand` from `/api/provider-instances` for an administrator. `/api/agent-check` takes its sign-in command from the same builder (`agentSignInTerminalCommand`), so setup, Settings → Agents and the "Check agent setup" dialog show what the terminal runs, and their Sign in button starts that terminal sign-in where a terminal panel exists. The renderer's view of `/api/provider-updates` (`src/lib/agents/availability.ts`) is keyed by device scope, so another machine's answer is never shown. `server/agents/failureLog.ts` writes one line per failed start or turn with the classified reason.
+
 ## Enforcement
 
 `bun run check:agents` (wired into `.github/workflows/quality.yml`) splits the
@@ -164,8 +170,13 @@ owned zone, that file is the bug, not the plan.
 5. **`server/agents/<agent>Store.ts`** — implement `AgentStore` over the CLI's
    sessions root, using the shared containment primitive in `./containment`,
    with the head-read identity and full metadata readers as a sibling
-   `<agent>Metadata.ts`. An agent that records the project only inside the
-   transcript gets its project listings from `./transcriptProjects`.
+   `<agent>Metadata.ts`. Listings come from a session catalog
+   (`server/sessionCatalog/storeCatalog.ts`) the store creates from a
+   `StoreCatalogSource`: its `listDir` describes one directory of the tree, and
+   the catalog watches those directories, re-reading only what changed;
+   `listSessionFiles` stays a fresh walk over the same `listDir`. An agent that
+   records the project only inside the transcript gets its project files from
+   `./transcriptProjects`.
    `agentsWroteSince` is polled while a session is watched, so it answers false
    when the CLI's agent transcripts cannot be found cheaply.
    Register it in `server/agents/index.ts`.
@@ -174,7 +185,9 @@ owned zone, that file is the bug, not the plan.
    same directory, and the live model catalog in `<agent>Models.ts`.
    `activity().agentsRunning` comes from the process itself, never from
    transcript timing: `sessionAgentsRunning` in `./agentsRunning` already falls
-   back to the store for sessions no runtime holds.
+   back to the store for sessions no runtime holds. `listActive()` is read every
+   2 s while a client follows the session list (`server/sessionList/`), so it
+   stays an in-memory answer.
    Register it in `server/agents/runtimes.ts`.
 7. **Per-record tables in `server/agents/`** — add a row to `tailRecords.ts`
    (status from the tail), `summaryFolds.ts` (Mission Control cards),

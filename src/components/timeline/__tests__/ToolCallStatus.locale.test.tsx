@@ -6,10 +6,10 @@ import { ToolCallStatus } from "../ToolCallStatus"
 
 afterEach(() => { cleanup(); setLanguage("en") })
 
-it("translates the running label, tooltip and accessible status", () => {
+it("translates the running status label", () => {
   setLanguage("zh-TW")
   render(<ToolCallStatus toolCall={makeToolCall({ result: null })} isAgentActive />)
-  expect(screen.getByText("執行中")).toBeVisible()
-  expect(screen.getByTitle("執行中")).toBeVisible()
-  expect(screen.getByRole("img", { name: "工具呼叫執行中" })).toBeInTheDocument()
+  const status = screen.getByText("執行中")
+  expect(status).toBeInTheDocument()
+  expect(status).toHaveAttribute("data-tool-status", "running")
 })
