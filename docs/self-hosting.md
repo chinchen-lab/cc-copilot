@@ -106,6 +106,13 @@ cd release/cc-copilot-linux-x64
 CC_COPILOT_UI_PASSWORD='replace-with-your-own-password' CC_COPILOT_UI_PORT=19384 ./CC-Copilot
 ```
 
+The build finds Cargo on `PATH`, then in `CARGO_HOME/bin` (or `~/.cargo/bin`
+when `CARGO_HOME` is unset), so a newly installed rustup works without reopening
+the shell. If Cargo is missing, it stops before installing dependencies or
+building the web app. Install Rust with the command above, or check `CARGO_HOME`
+if you installed it elsewhere. `CARGO_TARGET_DIR` is honoured when locating the
+core to include in the package.
+
 Open `http://<server-ip>:19384` from Windows over the VPN. The default bind address
 is `0.0.0.0`; remote access still requires a password of at least 6 characters.
 Set `CC_COPILOT_UI_PORT` for another port, or `CC_COPILOT_UI_HOST=127.0.0.1` for local access only.

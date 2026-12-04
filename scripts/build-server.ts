@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { basename, dirname } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { packageServer } from "./lib/serverPackage"
+import { requireCargoForBuild } from "./lib/rustToolchain"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const args = process.argv.slice(2)
@@ -17,6 +18,12 @@ if (!("Bun" in globalThis) || !("Terminal" in (globalThis as unknown as { Bun: o
 }
 // Bun run scripts and package tools must use this same installed runtime.
 process.env.PATH = `${dirname(process.execPath)}:${process.env.PATH ?? ""}`
+try {
+  process.env.PATH = requireCargoForBuild().env.PATH
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
 function run(args: string[]) {
   const child = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit", env: { ...process.env, COGPIT_WITHOUT_TEAM: "1" } })
   if (child.error) throw child.error
@@ -27,7 +34,8 @@ run(["install", "--frozen-lockfile", "--ignore-scripts"])
 // server APIs imported by vite.config.ts (for example zstd on Node 18).
 run(["run", "--bun", "build:web"])
 run(["run", "build:core", "--release"])
-const output = packageServer({ root, bun: process.execPath })
+const targetDir = process.env.CARGO_TARGET_DIR?.trim() ? resolve(root, process.env.CARGO_TARGET_DIR) : join(root, "target")
+const output = packageServer({ root, bun: process.execPath, coreBin: join(targetDir, "release/cogpit-core") })
 const archive = `${output}.tar.gz`
 const packed = spawnSync("tar", ["-czf", archive, "-C", dirname(output), basename(output)], { stdio: "inherit" })
 if (packed.error) throw packed.error

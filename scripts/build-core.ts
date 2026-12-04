@@ -14,6 +14,7 @@ import { chmodSync, copyFileSync, mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { CORE_BINARY_NAME } from "../server/core/binary"
 import { root } from "./lib/sourceFiles"
+import { requireCargoForBuild } from "./lib/rustToolchain"
 
 const FLAGS = ["--release", "--stage"]
 const args = process.argv.slice(2)
@@ -29,22 +30,22 @@ if (stage && !release) {
   process.exit(2)
 }
 
-if (!Bun.which("cargo")) {
-  console.error(
-    "build:core: cargo was not found. Cogpit's server needs its Rust core: install the toolchain from "
-    + "https://rustup.rs (rust-toolchain.toml picks the version), then run this again.",
-  )
+let cargo: ReturnType<typeof requireCargoForBuild>
+try {
+  cargo = requireCargoForBuild()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)
 }
 
 const result = Bun.spawnSync(
-  ["cargo", "build", "--locked", "-p", "cogpit-core", ...(release ? ["--release"] : [])],
-  { cwd: root, stdout: "inherit", stderr: "inherit" },
+  [cargo.command, "build", "--locked", "-p", "cogpit-core", ...(release ? ["--release"] : [])],
+  { cwd: root, env: cargo.env, stdout: "inherit", stderr: "inherit" },
 )
 if (result.exitCode !== 0) process.exit(result.exitCode ?? 1)
 
 if (stage) {
-  const targetDir = process.env.CARGO_TARGET_DIR?.trim() ? resolve(process.env.CARGO_TARGET_DIR) : join(root, "target")
+  const targetDir = process.env.CARGO_TARGET_DIR?.trim() ? resolve(root, process.env.CARGO_TARGET_DIR) : join(root, "target")
   const stagedDir = join(root, "core-dist", `${process.platform}-${process.arch}`)
   mkdirSync(stagedDir, { recursive: true })
   copyFileSync(join(targetDir, "release", CORE_BINARY_NAME), join(stagedDir, CORE_BINARY_NAME))
