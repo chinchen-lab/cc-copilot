@@ -3,7 +3,7 @@
 <p align="center"><strong>Your coding agents, in one workspace.</strong></p>
 
 <p align="center">
-  An open-source GUI for Claude Code, OpenAI Codex, and GitHub Copilot CLI.<br />
+  An open-source GUI for Claude Code, OpenAI Codex, GitHub Copilot CLI, and Google Antigravity CLI.<br />
   Run sessions, review code changes, and use the browser alongside your agents.<br />
   Cogpit has no AI models of its own, so you need one of those CLIs installed and signed in.
 </p>
@@ -28,6 +28,7 @@ It runs on your machine and uses your existing CLI logins. Cogpit is free, MIT-l
 - Follow live conversations, tool calls, and recorded subagent activity. Expand a command to see its output or an edit to see its diff.
 - Resume existing Claude Code, Codex, and Copilot CLI sessions. Find them by project, prompt, branch, or pull request. A live session list shows what is running and what needs your attention.
 - Review every file an agent touched. Open files in the built-in editor, inspect changes by turn, or compare the session's combined diff.
+- Find what agents shared in the Library panel: screenshots, recordings, links, reports and interactive views, for the session, the project or everything. It keeps its own copy of media saved under `/tmp`, so a reboot does not lose it.
 - Open the Browser panel to watch and interact with the browser your agent is using. Take over a login or check a page together, then let the agent continue. The shared default browser and named browser sessions keep their logins between runs.
 - Keep terminals, project scripts, and GitHub pull requests beside the chat. GitHub, ClickUp, Vercel, and Cloudflare panels bring their status into the workspace.
 - Inspect token usage and available account limits. See published-price cost estimates when the provider exposes enough data.
@@ -36,7 +37,7 @@ It runs on your machine and uses your existing CLI logins. Cogpit is free, MIT-l
 
 ## Get started
 
-Install and sign in to at least one supported CLI: [Claude Code](https://code.claude.com/docs/en/quickstart), [OpenAI Codex](https://developers.openai.com/codex/cli), or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli). Cogpit uses that CLI's authentication and access to models.
+Install and sign in to at least one supported CLI: [Claude Code](https://code.claude.com/docs/en/quickstart), [OpenAI Codex](https://developers.openai.com/codex/cli), [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli), or [Google Antigravity CLI](https://antigravity.google/docs/cli/install). Cogpit uses that CLI's authentication and access to models.
 
 ### Download the desktop app
 
@@ -77,7 +78,7 @@ See [launcher options](packages/cogpit-cli/README.md) or the [self-hosting guide
 
 ### Build a portable self-hosted server
 
-With Bun 1.3.5 or newer installed, run this from the repository root on the Linux machine you will deploy to:
+With Bun 1.3.5 or newer and the Rust toolchain (`rust-toolchain.toml`) installed, run this from the repository root on the Linux machine you will deploy to:
 
 ```bash
 ./build-server.sh
@@ -90,9 +91,9 @@ CC_COPILOT_UI_PASSWORD='replace-with-your-password' CC_COPILOT_UI_PORT=19384 ./C
 
 Open `http://<server-ip>:19384` from your browser. The standalone server defaults to HTTP and binds `0.0.0.0`; remote access requires a password of at least 6 characters. For HTTPS browser sessions behind a TLS reverse proxy, add `--https`.
 
-The build produces a directory and a `.tar.gz` archive containing Bun, the web app, and server dependencies. Transfer the whole package to a matching OS and architecture; the destination does not need Bun or Node installed. Agent CLIs and their logins are still needed on the server. For RHEL 9, build on RHEL 9. See [portable server setup](docs/self-hosting.md#build-a-portable-server-on-rhel-9) for prerequisites, deployment settings, and systemd.
+The build produces a directory and a `.tar.gz` archive containing Bun, `cogpit-core`, the web app, and server dependencies. Transfer the whole package to a matching OS and architecture; the destination does not need Bun, Rust, or Node installed — just run `./CC-Copilot`. Agent CLIs and their logins are still needed on the server. For RHEL 8 / RHEL 9, build on the target RHEL major version (or RHEL 8 for RHEL 8+ compatibility). See [portable server setup](docs/self-hosting.md#build-a-portable-server-on-rhel-8--rhel-9) for prerequisites, deployment settings, and systemd.
 
-## Claude Code, Codex, and Copilot support
+## Claude Code, Codex, Copilot, and Antigravity support
 
 Cogpit connects to the installed agent CLIs. The controls in a session reflect what that CLI supports.
 
@@ -101,6 +102,7 @@ Cogpit connects to the installed agent CLIs. The controls in a session reflect w
 | Claude Code | Start and resume chats, choose models, answer approvals, inspect subagents, set goals, undo and redo edits, and share a live session with a guest. |
 | OpenAI Codex | Start and resume threads, choose models and reasoning effort, steer active turns, answer native approvals, inspect subagents, and track goals with optional token budgets. |
 | GitHub Copilot CLI | Discover existing sessions, start and resume chats, choose models, answer approvals, and use native fork and rewind, including optional file restoration. |
+| Google Antigravity CLI | Start and resume chats with Gemini and the other models your Google account offers, choose models and thinking levels, answer approvals and the agent's questions, and reopen a Cogpit session in the `agy` terminal app. |
 
 [Read the agent-specific details](docs/usage.md#agent-support) for limits on sharing, history controls, and configuration.
 
@@ -152,13 +154,17 @@ Cogpit does not require a Cogpit account, API key, or paid subscription. It uses
 
 Cogpit reads session history from the CLI directories on your machine. It does not upload that history to a Cogpit cloud service. Your agent CLI still sends requests to its model provider. Optional remote access, session sharing, and integrations communicate with the services you configure.
 
+### Does Cogpit collect usage data?
+
+Yes, anonymously: which agents and models you use, token counts, the features you open, your app version and system, and your country and region. It never includes prompts, replies, code, file or project names, or your IP address. Set `COGPIT_TELEMETRY=0` or `DO_NOT_TRACK=1` to turn it off. See [usage data](docs/telemetry.md) for the full list.
+
 ### Can I use Cogpit from my phone or self-host it?
 
 Yes. Run the desktop app with Network Access enabled or run a headless server, then connect through your phone's browser. The standalone server defaults to authenticated HTTP for a trusted private network or VPN. Add `--https` to require secure browser sessions behind a TLS reverse proxy; the desktop app retains its HTTPS requirement. The multi-device hub lets you switch between registered machines. See [self-hosting and remote access](docs/self-hosting.md).
 
 ## Build from source
 
-Requires [Bun](https://bun.sh).
+Requires [Bun](https://bun.sh) and the [Rust toolchain](https://rustup.rs) (`rust-toolchain.toml` picks the version). `bun run dev` builds the server's Rust core first.
 
 ```bash
 git clone https://github.com/gentritbiba/cogpit.git
@@ -167,16 +173,18 @@ bun install
 bun run dev
 ```
 
-Use `bun run electron:dev` for the desktop app, `bun run build:web` for the web build, `bun run build:server` for a portable self-hosted server, or `bun run electron:package` for a local desktop package. See the [development guide](docs/development.md) for checks and packaging details.
+Use `bun run electron:dev` for the desktop app, `bun run build:web` for the web build, `bun run build:server` for a portable self-hosted server, or `bun run electron:package` for a local macOS package for your Mac. See the [development guide](docs/development.md) for checks and packaging details.
 
-React, TypeScript, Vite, Electron, Tailwind CSS, and Express. [Architecture](ARCHITECTURE.md) explains how Cogpit connects to each agent.
+React, TypeScript, Vite, Electron, Tailwind CSS, Express, and a Rust core (axum). [Architecture](ARCHITECTURE.md) explains how Cogpit connects to each agent.
 
 ## Documentation
 
 - [Your first session](docs/first-session.md): from opening Cogpit to a first finished task, for anyone new to coding agents.
 - [Using Cogpit](docs/usage.md): session controls, history, file changes, goals, and notifications.
 - [Browser panel](docs/browser.md): shared browsing, persistent logins, and setup.
+- [Library](docs/library.md): the media, links, files and views agents share, and the copies Cogpit keeps.
 - [Self-hosting](docs/self-hosting.md): portable Linux builds, HTTP/HTTPS modes, deployment settings, and authentication.
+- [Usage data](docs/telemetry.md): what Cogpit sends, where it goes, and how to turn it off.
 - [Integrations and plugins](docs/plugins.md): GitHub, ClickUp, Vercel, Cloudflare, and custom panels.
 - [Remote workspaces](docs/remote-workspaces.md): isolated cross-device tasks with target or explicitly transferred env files.
 - [cogpit-memory](packages/cogpit-memory/README.md): search and inspect agent sessions from the command line.

@@ -5,6 +5,8 @@ import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { browserHome } from "../browser/paths"
+import { memoryDir } from "../memory/paths"
+import { MEMORY_DIR_ENV } from "../../shared/memory/paths"
 import { serverPort } from "../lib/portFile"
 import { noteBrowserProfiles } from "../browser/owners"
 import { descriptorFor } from "../../shared/session/agent-descriptors"
@@ -32,7 +34,10 @@ export function providerInstanceEnvironment(instance: ProviderInstance, dataRoot
   })
   if (descriptor.cli.homeEnvVar) env[descriptor.cli.homeEnvVar] = instance.homeDir
   if (descriptor.cli.bundledBySdk) env.CLAUDE_CONFIG_DIR = instance.homeDir
+  Object.assign(env, descriptor.cli.instanceEnv)
   env.COGPIT_BROWSER_HOME = browserHome()
+  // The worker's HOME is its own, so it is told where the shared memory store is.
+  env[MEMORY_DIR_ENV] = memoryDir()
   const port = serverPort()
   if (port !== null) env.COGPIT_PORT = String(port)
   if (instance.executable) env.COGPIT_PROVIDER_EXECUTABLE = instance.executable
@@ -179,8 +184,8 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
       if (instance.agent === "codex") return orchestrationStore().questions(instance.id, id ? native(id) : undefined).map((q) => { const question = q.data as CodexAsyncQuestion; return { sessionId: qualified(question.threadId), toolUseId: question.itemId, askedAt: question.askedAt, questions: question.questions } })
       return questions.filter((q) => !id || q.sessionId === native(id)).map((q) => ({ ...q, sessionId: qualified(q.sessionId) }))
     },
-    async answerQuestion(id, requestId, answer) {
-      const accepted = await rpc<Awaited<ReturnType<AgentRuntime["answerQuestion"]>>>("answerQuestion", [native(id), requestId, answer])
+    async answerQuestion(id, requestId, answer, unanswered) {
+      const accepted = await rpc<Awaited<ReturnType<AgentRuntime["answerQuestion"]>>>("answerQuestion", [native(id), requestId, answer, unanswered])
       return accepted ? { ...accepted, onDelivered: () => { void rpc("commitAnswer", [native(id), requestId]).catch(() => {}) } } : null
     },
     describeRuntime: (force) => rpc("describeRuntime", [force]), listModels: (force) => rpc("listModels", [force]),

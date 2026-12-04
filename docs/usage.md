@@ -4,24 +4,30 @@
 
 ## Mission Control
 
-Mission Control is the first screen: start a task in any project folder, answer what your sessions are waiting on, and find your sessions. Until a new install has its first session, it leads with a **Get started** checklist that ticks itself as an agent is ready, a folder is chosen and a task is sent; dismiss it at any time. **Open a folder…** goes straight to the folder browser. Type a path there, `~/code/app` included, or browse to it. Cogpit warns before you choose your whole home folder or the top of a disk, because the agent can then reach everything in it. Choosing the folder only selects it; the first message starts the session. Press `Cmd+Enter` or `Ctrl+Enter` to choose the folder shown.
+Mission Control is the first screen: start a task in any project folder, answer what your sessions are waiting on, and find your sessions. Until a new install has its first session, it leads with a **Get started** checklist that ticks itself as an agent is ready, a folder is chosen and a task is sent; dismiss it at any time. The box holds the choices for the next session: its folder, its access and its model. **Choose a folder** goes straight to the folder browser; once there is a folder, its name opens your projects, with the folder browser at their foot. A server can name the folder people start in, so they can type straight away. Type a path there, `~/code/app` included, or browse to it. Cogpit warns before you choose your whole home folder or the top of a disk, because the agent can then reach everything in it. Choosing the folder only selects it; the first message starts the session. Press `Cmd+Enter` or `Ctrl+Enter` to choose the folder shown.
+
+## Simple view
+
+**Simple view** in the ⋯ menu keeps what it takes to ask for something and read the answer: it names the rail's buttons and puts away worktrees, session details, scheduled tasks, speed and context controls, goals and the server monitor. Someone who signs in to a server they do not run starts with it. The choice is kept per account in the browser.
 
 ## Agent support
 
-Start sessions with Claude Code, OpenAI Codex, or GitHub Copilot CLI. Model options come from the installed CLIs. Cogpit shows reasoning effort, image input, and speed controls when the selected provider and model support them.
+Start sessions with Claude Code, OpenAI Codex, GitHub Copilot CLI, or Google Antigravity CLI. Model options come from the installed CLIs. Cogpit shows reasoning effort, image input, and speed controls when the selected provider and model support them.
 
-| Control | Claude Code | OpenAI Codex | GitHub Copilot CLI |
-| --- | --- | --- | --- |
-| Start and resume sessions | Yes | Yes | Yes |
-| Model selection | Yes | Yes | Yes |
-| Approvals and questions | Yes | Yes | Yes |
-| Branch and rewind | Cogpit history controls | Cogpit history controls | Native fork and rewind |
-| Redo | Yes | Yes | No |
-| Goals | Native goal lifecycle | Goals with optional token budgets | No |
-| Guest session sharing | Yes | No | No |
-| MCP server selector | Yes | No | No |
+| Control | Claude Code | OpenAI Codex | GitHub Copilot CLI | Antigravity CLI |
+| --- | --- | --- | --- | --- |
+| Start and resume sessions | Yes | Yes | Yes | Sessions started in Cogpit |
+| Model selection | Yes | Yes | Yes | Yes, with thinking level |
+| Approvals and questions | Yes | Yes | Yes | Yes |
+| Branch and rewind | Cogpit history controls | Cogpit history controls | Native fork and rewind | No |
+| Redo | Yes | Yes | No | No |
+| Goals | Native goal lifecycle | Goals with optional token budgets | No | No |
+| Guest session sharing | Yes | No | No | No |
+| MCP server selector | Yes | No | No | No |
 
 Codex uses a persistent app-server connection for native threads, turns, steering, interruption, goals, and approvals. Older installations can use a legacy CLI fallback. If a requested Codex model is unavailable, Cogpit reports the fallback and retries with the provider default.
+
+Antigravity runs Google's `agy` CLI (1.5 or newer) as an Agent Client Protocol server, `agy acp`. Install it with `curl -fsSL https://antigravity.google/cli/install.sh | bash` (on Windows, `irm https://antigravity.google/cli/install.ps1 | iex`), then sign in once with `agy acp --login`: it prints a Google link and asks for the code that page shows. Cogpit keeps its own transcript of each Antigravity session in `~/.gemini/antigravity-cli/cogpit-sessions`, named by the agent's conversation id, so `agy --conversation <id>` opens the same conversation in a terminal. Conversations started in the `agy` terminal app are not listed. The access chip maps onto the agent's modes: **Ask**, **Plan** and **Accept Edits** select the agent's own mode, and **Full access** keeps its default mode while Cogpit allows each request. A multiple-choice question the agent asks always reaches you, whatever the access level. Models, and each model's thinking levels, come from your Google account before any session starts: Cogpit reads them from one empty Antigravity conversation of its own, which it reuses.
 
 Copilot discovery reads events from `~/.copilot/session-state`. It does not import VS Code Copilot Chat history. Copilot timelines include recorded nested agent activity, file changes, pull request links, and available usage data. Cogpit does not expose Copilot goals, workflows, or MCP editing. You can browse its instructions, settings, and skills in the configuration editor.
 
@@ -33,7 +39,7 @@ before opening a conversation. Project cards show their paths and session counts
 including older projects outside the recent-session list. Use **Mission Control**
 above the history to return home, or **All projects** to open the full browser.
 
-The sidebar and mobile Sessions tab show live and recent sessions, with status and attention cues. Search by project, prompt, title, branch, or pull request. Enter `#157`, a project name plus `#157`, or a GitHub pull request URL to find sessions that created or worked on that PR. Sessions are one list of cards, newest first, shelved under "Today", "Yesterday", "Last 7 days", "Last 30 days" and "Older". Each card shows its project, title, last prompt, status, branch and turns; hover a card for the full first and latest prompts. The scope picker below the search box narrows the list to one project, where cards drop the project line and the picker shows how many sessions in other projects are waiting for you. **New**, beside the picker, starts a session: in the focused project straight away, or, across every project, from a list of your projects with the most recently used first and a folder browser at the bottom. "Load older sessions" at the end fetches beyond the newest ones.
+The sidebar and mobile Sessions tab show live and recent sessions, with status and attention cues. Search by project, prompt, title, branch, or pull request. Enter `#157`, a project name plus `#157`, or a GitHub pull request URL to find sessions that created or worked on that PR. Sessions are one list of cards, newest first, shelved under "Today", "Yesterday", "Last 7 days", "Last 30 days" and "Older". Each card shows its project, title, last prompt, status, branch and turns; hover a card for the full first and latest prompts. The scope picker below the search box narrows the list to one project, where cards drop the project line and the picker shows how many sessions in other projects are waiting for you. **New session** starts one straight away, in the focused project or, across every project, the one you are in; the arrow beside it lists every project with the most recently used first and a folder browser at the bottom. "Load older sessions" at the end fetches beyond the newest ones.
 
 Opening, switching, or starting a chat automatically focuses the sidebar on that chat's project. Worktree sessions use their parent project's group. You can still choose **All projects** or another project in the scope picker: background refreshes preserve that choice until you navigate to another chat. With no chat open, the sidebar keeps its remembered scope for that device.
 
@@ -60,7 +66,7 @@ to edit a long prompt in a larger window. Enter adds newlines there; **Done**,
 Escape, or closing the window keeps your edits and returns to the original input
 without sending. This is available in chats and the home screen's first message.
 
-The model chip beside Send opens the provider, model, reasoning effort, and available speed controls. You can change several settings before clicking outside to close it. Image drag-and-drop and paste appear for models that accept images. Slash command suggestions include supported built-in commands and project skills and commands. Claude sessions offer `/output-style` to list output styles or switch to one.
+The model chip beside Send opens the provider, model, reasoning effort, and available speed controls. It offers the agents that are installed and signed in, and **Set up another** shows the rest. You can switch provider until a session's first message, and what you typed stays; a running session keeps its own, so its chip shows models only. If an agent turns out to be signed out, **Continue with** another one sends it your message instead. You can change several settings before clicking outside to close it. Image drag-and-drop and paste appear for models that accept images. Slash command suggestions include supported built-in commands and project skills and commands. Claude sessions offer `/output-style` to list output styles or switch to one.
 
 In Codex and Copilot conversations, type `/` to find installed user and project skills. Shared `.agents/skills` directories are included; Copilot also reads project `.github/skills`. Codex includes `.system` skills and custom prompts from its configured `prompts` directory as `/prompts:name`. Selecting a skill sends a native skill input to Codex or attaches its instructions for Copilot. Interactive terminal menus such as `/model` use the workspace controls instead.
 
@@ -101,6 +107,8 @@ The Worktrees panel in the right rail lists active git worktrees, whether they h
 The [Browser panel](browser.md) shows the browser your agent is using. Select the same browser and tab to watch it work or interact with the page yourself. The shared default browser retains logins. Named browsers keep separate profiles, and subagents use private temporary browsers.
 
 On desktop, terminals and discovered project scripts share the bottom process panel. Select terminal output to add it to the chat composer. In light mode, terminals use a pale gray-blue background (`#E8EDF3`), dark text (`#263445`), a slate cursor (`#334155`), and darker ANSI colors so prompts and output stay readable. Terminal dividers use `#D7DEE7`.
+
+Claude Code's experimental Code Mode runs only in its own interactive terminal, and needs Opus 5.5, Sonnet 5.5 or a later model. Enable **Configuration → Start Claude Code sessions in Code Mode** and a new Claude session opens in the process panel instead: type and answer prompts there, and the chat shows the transcript as it is written. The first launch asks you to turn Code Mode on in that terminal. A Code Mode session's composer offers its terminal, or **Continue in terminal** once it has stopped; a phone says to continue from a computer. The setting is per machine. It applies to your default account's sessions, not to a provider-account instance, and is not offered where the server signs accounts in. Code Mode sessions cannot take attached images or start in a new worktree.
 
 The project file editor reads and writes files within the project, checks modification times to avoid overwriting concurrent edits, and previews supported content. Use `@` in the composer to mention a file.
 
@@ -147,7 +155,9 @@ Changes to `push.json` take effect without restarting. Restart a standalone serv
 
 Enable Network Access in the desktop app or run a standalone server to connect from another device. The standalone server defaults to HTTP for a trusted private network or VPN. A non-loopback bind requires a network password of at least 6 characters. Use `--https` to require HTTPS browser sessions behind a TLS reverse proxy; the desktop app retains its HTTPS requirement. The [self-hosting guide](self-hosting.md) covers portable builds, forwarding headers, password policy, and session expiry.
 
-The device switcher shows one machine at a time and restores the view you left on each device. Use `Cmd+Shift+1–9` or `Ctrl+Shift+1–9` to select a machine, and `Cmd+Shift+0` or `Ctrl+Shift+0` to cycle.
+The device switcher shows one machine at a time. Use `Ctrl+Cmd+1–9` (`Ctrl+Alt+1–9` on Windows and Linux) to select a machine, `Ctrl+Cmd+0` or `Ctrl+Alt+0` to cycle, or swipe sideways with two fingers on the trackpad wherever nothing on screen scrolls sideways. The machines slide past with dots that show where you are; the machine you land on answers as soon as you let go, and a new swipe catches a slide midway. Turn the swipe off under **Appearance**. Up to five machines you opened stay loaded in the background, so switching back finds each one as you left it: the open session, its scroll position and your drafts.
+
+Each machine keeps its own theme. Choosing one under **Appearance** sets it on the machine on screen, so every computer that opens that machine shows it the same way. A machine running an older Cogpit keeps the choice on your computer only. In team edition, members see the machine's theme and can choose another for themselves; only admins change it for everyone.
 
 Under **Devices → Add device**, enter the address of a Cogpit app with Network Access enabled or a headless server. Use its network password for personal edition, or a username and password for team edition. Cogpit checks connectivity, authentication, bootstrap state, and version differences. The hub proxies traffic to the selected device.
 
@@ -174,7 +184,7 @@ hidden when viewing a remote device or without permission to change server setti
 
 GitHub, ClickUp, Vercel, and Cloudflare panels are read-only integrations. GitHub uses your authenticated `gh` CLI for Actions, pull requests, and issues. ClickUp uses a personal API token and supports a linked list per project. Vercel uses CLI 50.5.1 or newer and the project linked at the exact session root. Cloudflare uses Wrangler 4.65.0 or newer and the nearest Wrangler configuration in the workspace. The [plugin guide](plugins.md) covers setup, installation from signed `.cogpit-plugin` files, and the SDK for building custom panels. Runtime plugins can be installed through Plugins → Install from file without rebuilding Cogpit.
 
-Press `Cmd+K` to open the command palette. Press `?` to see and change keyboard shortcuts, with conflict detection. **Help & docs** in the ⋯ menu and the command palette (and the **Help** menu in the desktop app) link to this documentation, the shortcuts and the issue tracker. Cogpit includes Dark, Deep OLED, and Light themes.
+Press `Cmd+K` to open the command palette. Press `?` to see and change keyboard shortcuts, with conflict detection. **Help & docs** in the ⋯ menu and the command palette (and the **Help** menu in the desktop app) link to this documentation, the shortcuts and the issue tracker. Cogpit includes Layered Black, Layered Light, Default Dark, Deep OLED, and Light themes.
 
 Browser sessions without a saved preference default to the white light theme. The moon/sun button in the top-right toolbar switches light and dark mode on desktop browsers and phones. The choice is saved in that browser and restored on reload; existing saved preferences are preserved. The Electron desktop app keeps its dark default. Use **Appearance** in the command palette for the full theme list and chat width settings.
 

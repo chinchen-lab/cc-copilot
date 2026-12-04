@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build } from "esbuild"
@@ -11,7 +11,6 @@ assert.equal(manifest.name, "cogpit")
 assert.deepEqual(manifest.bin, { cogpit: "dist/cli.js" })
 assert.equal(manifest.engines.node, ">=22.16")
 assert.ok(manifest.dependencies.express)
-assert.ok(manifest.dependencies["node-pty"])
 
 // esbuild leaves every package external, so each one the bundle imports has
 // to be declared here — on a machine with nothing else installed, `npx cogpit`
@@ -32,6 +31,15 @@ const externals = new Set(
 )
 for (const name of externals) {
   assert.ok(manifest.dependencies[name], `dist/cli.js imports ${name} but package.json does not declare it`)
+}
+
+// The bundle is built and tested against the app's own dependencies, so it
+// asks for exactly those. A looser range lets npm keep an older copy it finds
+// installed, as npx does in the folder it reuses for cogpit@latest.
+const app = JSON.parse(readFileSync("../../package.json", "utf8"))
+const appSpecs = { ...app.devDependencies, ...app.dependencies }
+for (const [name, spec] of Object.entries(manifest.dependencies)) {
+  assert.equal(spec, appSpecs[name], `package.json asks for ${name}@${spec}, but the app builds with ${appSpecs[name]}`)
 }
 
 const help = spawnSync(process.execPath, ["dist/cli.js", "--help"], { encoding: "utf8" })
@@ -57,6 +65,17 @@ for (const [, src] of pageScripts) {
   assert.ok(files.some((file) => file.path === `dist/web/${src.replace(/^\//, "")}`), `Missing startup asset: ${src}`)
 }
 assert.ok(files.some((file) => file.path.startsWith("dist/web/assets/")))
+// The Rust core ships prebuilt: this platform's always, every target's in a release.
+const corePath = (platform) => `dist/core/${platform}/cogpit-core${platform.startsWith("win32") ? ".exe" : ""}`
+const coreTargets = process.env.COGPIT_CORE_DIST
+  ? ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"]
+  : [`${process.platform}-${process.arch}`]
+for (const platform of coreTargets) {
+  const core = files.find((file) => file.path === corePath(platform))
+  assert.ok(core, `Missing the Rust core for ${platform}`)
+  if (process.platform !== "win32") assert.equal(core.mode, 0o755)
+}
+assert.ok(existsSync(corePath(`${process.platform}-${process.arch}`)))
 assert.ok(files.some((file) => file.path === "LICENSE"))
 assert.equal(files.find((file) => file.path === "dist/cli.js")?.mode, 0o755)
 assert.equal(files.some((file) => file.path.includes("src/")), false)
@@ -66,7 +85,11 @@ const dataDir = mkdtempSync(join(tmpdir(), "cogpit-npx-contract-"))
 const child = spawn(
   process.execPath,
   ["dist/cli.js", "--no-open", "--data-dir", dataDir],
-  { stdio: ["ignore", "pipe", "pipe"] },
+  {
+    stdio: ["ignore", "pipe", "pipe"],
+    // No checkout build to fall back on: the server has to start on the core the package ships.
+    env: { ...process.env, COGPIT_CORE_BIN: "", CARGO_TARGET_DIR: join(dataDir, "no-target") },
+  },
 )
 
 let stdout = ""

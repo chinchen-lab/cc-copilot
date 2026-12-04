@@ -7,7 +7,7 @@ import { packageServer } from "./lib/serverPackage"
 const root = fileURLToPath(new URL("..", import.meta.url))
 const args = process.argv.slice(2)
 if (args.includes("--help") || args.includes("-h")) {
-  console.log("Usage: ./build-server.sh\nBuild a native server package with its own Bun runtime in release/cc-copilot-<os>-<arch>/ and a .tar.gz archive. Build on RHEL 9 for RHEL 9 deployments; no cross-compilation. Requires Bun >= 1.3.5, git and tar. Installs locked dependencies and builds the web app without Electron lifecycle scripts.")
+  console.log("Usage: ./build-server.sh\nBuild a native server package with its own Bun runtime in release/cc-copilot-<os>-<arch>/ and a .tar.gz archive. Build on RHEL 9 for RHEL 9 deployments; no cross-compilation. Requires Bun >= 1.3.5, the pinned Rust toolchain, git and tar. Installs locked dependencies and builds the web app without Electron lifecycle scripts.")
   process.exit(0)
 }
 if (args.length) throw new Error(`Unknown build option: ${args[0]}`)
@@ -26,6 +26,7 @@ run(["install", "--frozen-lockfile", "--ignore-scripts"])
 // Vite's node shebang would otherwise use the system Node, which may lack
 // server APIs imported by vite.config.ts (for example zstd on Node 18).
 run(["run", "--bun", "build:web"])
+run(["run", "build:core", "--release"])
 const output = packageServer({ root, bun: process.execPath })
 const archive = `${output}.tar.gz`
 const packed = spawnSync("tar", ["-czf", archive, "-C", dirname(output), basename(output)], { stdio: "inherit" })

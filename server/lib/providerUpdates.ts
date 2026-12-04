@@ -9,6 +9,7 @@
  */
 import { realpathSync } from "node:fs"
 
+import type { SignInState } from "../../shared/contracts/agentCheck"
 import {
   type ProviderInstallMethod,
   type ProviderUpdateId,
@@ -24,6 +25,7 @@ import {
   type AgentDescriptor,
 } from "../../shared/session/agent-descriptors"
 import { compareVersions } from "../../shared/versions"
+import { signInState } from "../agents/agentCheck"
 import { spawnedExecutableFor } from "../agents/executables"
 import { agentSignInCommand } from "../agents/signIn"
 import { CLI_OUTPUT_MAX_CHARS, probeCliVersion, runCli } from "./cliProcess"
@@ -31,7 +33,12 @@ import { CLI_OUTPUT_MAX_CHARS, probeCliVersion, runCli } from "./cliProcess"
 const REGISTRY_TIMEOUT_MS = 4_000
 const REGISTRY_CACHE_TTL_MS = 60 * 60 * 1_000
 const PROBE_CACHE_TTL_MS = 60 * 1_000
+/** Short, so a provider someone just signed in to is offered the next time they look. */
+const SIGN_IN_CACHE_TTL_MS = 10 * 1_000
 const UPDATE_TIMEOUT_MS = 5 * 60_000
+
+/** Everything about a provider but its sign-in, which changes on its own. */
+type ProviderProbe = Omit<ProviderUpdateInfo, "signedIn">
 
 export function deriveStatus(
   current: string | null,
@@ -124,6 +131,7 @@ export function buildUpdateCommand(
   method: ProviderInstallMethod,
 ): UpdateCommand | null {
   const { binName, cli } = descriptorFor(provider)
+  if ((method === "bun" || method === "pnpm" || method === "npm") && !cli.packageName) return null
   switch (method) {
     case "native":
       return cli.selfUpdate
@@ -230,7 +238,8 @@ function makeCache<K, V>(ttlMs: number) {
 }
 
 const registryCache = makeCache<string, string | null>(REGISTRY_CACHE_TTL_MS)
-const probeCache = makeCache<ProviderUpdateId, ProviderUpdateInfo>(PROBE_CACHE_TTL_MS)
+const probeCache = makeCache<ProviderUpdateId, ProviderProbe>(PROBE_CACHE_TTL_MS)
+const signInCache = makeCache<ProviderUpdateId, SignInState>(SIGN_IN_CACHE_TTL_MS)
 
 /** Latest published version, or null when the registry is unreachable. */
 export function fetchLatestVersion(packageName: string): Promise<string | null> {
@@ -258,10 +267,11 @@ export function fetchLatestVersion(packageName: string): Promise<string | null> 
 export function _resetProviderUpdateCachesForTests(): void {
   registryCache.clear()
   probeCache.clear()
+  signInCache.clear()
   updateLocks.clear()
 }
 
-async function probeProvider(descriptor: AgentDescriptor): Promise<ProviderUpdateInfo> {
+async function probeProvider(descriptor: AgentDescriptor): Promise<ProviderProbe> {
   const executable = spawnedExecutableFor(descriptor.kind)
   const paths = executable ? resolveBinaryPaths(executable.path) : []
   const base = {
@@ -291,7 +301,7 @@ async function probeProvider(descriptor: AgentDescriptor): Promise<ProviderUpdat
   const installMethod = executable?.source === "bundled" ? "bundled" : detectInstallMethod(descriptor.kind, paths)
   const [currentVersion, latestVersion] = await Promise.all([
     probeCliVersion(base.binaryPath, descriptor.cli.versionArgs),
-    installMethod === "bundled" ? null : fetchLatestVersion(descriptor.cli.packageName),
+    installMethod === "bundled" || !descriptor.cli.packageName ? null : fetchLatestVersion(descriptor.cli.packageName),
   ])
   const command = buildUpdateCommand(descriptor.kind, installMethod)
 
@@ -304,6 +314,18 @@ async function probeProvider(descriptor: AgentDescriptor): Promise<ProviderUpdat
     installMethod,
     updateCommand: command && formatCommand(command),
   }
+}
+
+async function providerInfo(id: ProviderUpdateId): Promise<ProviderUpdateInfo> {
+  const descriptor = descriptorFor(id)
+  const [probe, signedIn] = await Promise.all([
+    probeCache.get(id, () => probeProvider(descriptor)),
+    signInCache.get(id, async () => {
+      const executable = spawnedExecutableFor(id)
+      return executable ? signInState(descriptor, executable.path, process.env) : "unknown"
+    }),
+  ])
+  return { ...probe, signedIn }
 }
 
 /**
@@ -323,9 +345,7 @@ const REPORT_ORDER: readonly ProviderUpdateId[] = [
  * this on mount.
  */
 export function getProviderUpdates(): Promise<ProviderUpdateInfo[]> {
-  return Promise.all(
-    REPORT_ORDER.map((id) => probeCache.get(id, () => probeProvider(descriptorFor(id)))),
-  )
+  return Promise.all(REPORT_ORDER.map(providerInfo))
 }
 
 export function isProviderUpdateId(value: unknown): value is ProviderUpdateId {
@@ -360,7 +380,7 @@ export async function runProviderUpdate(
   provider: ProviderUpdateId,
 ): Promise<ProviderUpdateRunResult> {
   const descriptor = descriptorFor(provider)
-  const before = await probeCache.get(provider, () => probeProvider(descriptor))
+  const before = await providerInfo(provider)
   const result = (
     status: ProviderUpdateRunStatus,
     message: string,
@@ -398,7 +418,7 @@ export async function runProviderUpdate(
 
   // The registry answer is still valid; the installed version is what changed.
   probeCache.invalidate(provider)
-  const after = await probeCache.get(provider, () => probeProvider(descriptor))
+  const after = await providerInfo(provider)
   if (after.status === "behind" || after.currentVersion === before.currentVersion) {
     return result(
       "unchanged",

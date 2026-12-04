@@ -22,6 +22,7 @@ process-state.json
 /runtime-plugin-connections/
 packages/cogpit-memory/cogpit-memory
 .claude/deployments.md
+.claude/deployments-logs.md
 .claude/work_report/
 
 # Local QA scratch — screenshots and notes, regenerable
@@ -35,3 +36,10 @@ qa-notes.md
 
 /plugin-host-classification/
 /install-state.json
+/telemetry.json
+
+# Rust core build output, and the release builds staged for packaging
+/target
+/core-dist
+.vitest-reports/
+test-report.json

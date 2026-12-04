@@ -8,8 +8,10 @@ export const SessionBrowser = memo(function SessionBrowser({
   activeSessionKey,
   activeProject,
   onSelectSession,
+  onOpenQuoteSource,
   onNewSession,
   onNewFolder,
+  onNewInStartFolder,
   defaultAgentKind,
   creatingSession,
   isMobile,
@@ -18,7 +20,7 @@ export const SessionBrowser = memo(function SessionBrowser({
   pendingSession,
   liveSessionsRefreshRef,
   onPrefetchSession,
-  header,
+  headerActions,
 }: SessionBrowserProps): React.ReactElement {
   const { t } = useTranslation()
   return (
@@ -29,20 +31,22 @@ export const SessionBrowser = memo(function SessionBrowser({
       )}
       aria-label={t("Session browser")}
     >
-      {header}
       <LiveSessions
         activeSessionKey={activeSessionKey}
         activeProject={activeProject}
         onSelectSession={onSelectSession}
+        onOpenQuoteSource={onOpenQuoteSource}
         onDuplicateSession={onDuplicateSession}
         onDeleteSession={onDeleteSession}
         onNewSession={onNewSession}
         onNewFolder={onNewFolder}
+        onNewInStartFolder={onNewInStartFolder}
         defaultAgentKind={defaultAgentKind}
         creatingSession={creatingSession}
         pendingSession={pendingSession}
         refreshRef={liveSessionsRefreshRef}
         onPrefetchSession={onPrefetchSession}
+        headerActions={headerActions}
       />
     </aside>
   )

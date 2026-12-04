@@ -10,10 +10,11 @@ export interface ClientSettings {
   useBuiltInEditor?: unknown
   notificationsEnabled?: unknown
   desktopNotificationsEnabled?: unknown
+  codeMode?: unknown
   agentExecutable?: unknown
 }
 
-type StoredSettings = Pick<AppConfig, "networkAccess" | "terminalApp" | "editorApp" | "useBuiltInEditor" | "agentExecutable" | "notificationsEnabled" | "desktopNotificationsEnabled">
+type StoredSettings = Pick<AppConfig, "networkAccess" | "terminalApp" | "editorApp" | "useBuiltInEditor" | "codeMode" | "agentExecutable" | "notificationsEnabled" | "desktopNotificationsEnabled">
 
 /** A client's settings as the config stores them: flags as booleans, blanks and the automatic executable left out. */
 export function storedSettings(settings: ClientSettings, current?: AppConfig | null): StoredSettings {
@@ -24,6 +25,7 @@ export function storedSettings(settings: ClientSettings, current?: AppConfig | n
     useBuiltInEditor: typeof settings.useBuiltInEditor === "boolean" ? settings.useBuiltInEditor : current?.useBuiltInEditor,
     notificationsEnabled: (settings.notificationsEnabled ?? current?.notificationsEnabled) !== false,
     desktopNotificationsEnabled: (settings.desktopNotificationsEnabled ?? current?.desktopNotificationsEnabled) !== false,
+    codeMode: settings.codeMode === true || undefined,
     agentExecutable: parseExecutableChoice(settings.agentExecutable),
   }
 }

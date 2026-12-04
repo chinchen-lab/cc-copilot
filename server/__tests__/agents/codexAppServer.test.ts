@@ -205,15 +205,37 @@ describe("CodexAppServer transport", () => {
     await Promise.resolve()
   })
 
+  it("reports a lost connection to the threads with a turn in flight", async () => {
+    const harness = createHarness()
+    const child = await initialize(harness)
+    child.send({ method: "turn/started", params: { threadId: "thread-busy", turn: { id: "turn-1" } } })
+    child.send({ method: "turn/started", params: { threadId: "thread-done", turn: { id: "turn-2" } } })
+    child.send({ method: "turn/completed", params: { threadId: "thread-done", turn: { id: "turn-2", status: "completed" } } })
+    await vi.waitFor(() => expect(harness.server.listActiveTurns()).toEqual([{ threadId: "thread-busy", turnId: "turn-1" }]))
+    const completion = harness.server.waitForCompletion("thread-busy", "turn-1")
+    child.close(7)
+    await expect(completion).rejects.toThrow(/^Codex disconnected before completing this turn\.$/)
+    expect(harness.reportError.mock.calls).toEqual([["thread-busy", "Codex disconnected before completing this turn."]])
+  })
+
+  it("says why it could not start", async () => {
+    const harness = createHarness()
+    const starting = harness.server.start()
+    harness.children[0]!.stderr.write("unexpected argument 'app-server'")
+    harness.children[0]!.close(2)
+    await expect(starting).rejects.toThrow("Codex app-server exited with code 2: unexpected argument 'app-server'")
+  })
+
   it("rejects in-flight calls on close and reconnects on the next call", async () => {
     const harness = createHarness()
     const firstChild = await initialize(harness)
     const interrupted = harness.server.call("test/pending", {})
-    firstChild.stderr.write("lost transport")
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {})
+    firstChild.stderr.write("another thread's output")
     firstChild.close(7)
-    await expect(interrupted).rejects.toThrow(
-      "Codex app-server exited with code 7: lost transport",
-    )
+    await expect(interrupted).rejects.toThrow(/^Codex app-server exited with code 7$/)
+    expect(warned).toHaveBeenCalledWith("[codex] Codex app-server exited with code 7: another thread's output")
+    warned.mockRestore()
 
     const reconnectedCall = harness.server.call<{ ok: boolean }>("test/again", {})
     expect(harness.children).toHaveLength(2)
@@ -438,6 +460,29 @@ describe("CodexAppServer threads and goals", () => {
     child.send(completed)
     expect(harness.server.getActiveTurnId("thread-1")).toBeUndefined()
     expect(notifications).toHaveBeenCalledWith(completed)
+  })
+
+  it.each([
+    ["0.165+", "The 'gpt-does-not-exist-9' model is not supported when using Codex with a ChatGPT account.", "modelNotFound"],
+    ["0.164 and earlier", "{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'gpt-does-not-exist-9' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\"}}", "other"],
+  ])("accepts a model Codex %s cannot find, then fails the turn with that reason", async (_version, message, codexErrorInfo) => {
+    const harness = createHarness()
+    const child = await initialize(harness)
+    const start = harness.server.startTurn("thread-1", "hi", { model: "gpt-does-not-exist-9" })
+    child.send({ id: requestFor(child, "turn/start").id, result: { turn: { id: "turn-1", items: [], itemsView: "notLoaded", status: "inProgress", error: null } } })
+    await start
+    const completion = harness.server.waitForCompletion("thread-1", "turn-1")
+
+    child.send({
+      method: "turn/completed",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", rootTurnId: "turn-1", items: [], itemsView: "notLoaded", status: "failed", error: { message, codexErrorInfo, additionalDetails: null, misalignment: null }, startedAt: 1794940675, completedAt: 1794940678, durationMs: 3083 },
+      },
+    })
+
+    const notFound = "The 'gpt-does-not-exist-9' model is not supported when using Codex with a ChatGPT account."
+    await expect(completion).resolves.toEqual({ isError: true, message: notFound, failure: { reason: "model_unavailable", message: notFound } })
   })
 
   it("lists active parent and subagent turns reported by the transport", async () => {

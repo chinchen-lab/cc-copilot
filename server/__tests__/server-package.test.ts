@@ -17,7 +17,7 @@ function fixture() {
     writeFileSync(join(root, path), value)
   }
   write("package.json", JSON.stringify({ workspaces: ["packages/example"], patchedDependencies: { "example@1": "patches/example.patch" } }))
-  for (const path of ["bun.lock", "dist/index.html", "server/standalone.ts", "server/agents/instanceWorker.ts", "shared/brand.json", "generated/runtime-plugin-seeds/index.json", "generated/view-kit/index.json", "packages/example/dist/index.js", "packages/example/package.json", "patches/example.patch", "docs/self-hosting.md", "LICENSE"]) write(path, "fixture")
+  for (const path of ["target/release/cogpit-core", "bun.lock", "dist/index.html", "server/standalone.ts", "server/agents/instanceWorker.ts", "shared/brand.json", "generated/runtime-plugin-seeds/index.json", "generated/view-kit/index.json", "packages/example/dist/index.js", "packages/example/package.json", "patches/example.patch", "docs/self-hosting.md", "LICENSE"]) write(path, "fixture")
   for (const path of [".env", "config.local.json", "server/.env.local", "server/config.local.json", "server/__tests__/secret.ts", "shared/node_modules/local/credentials", "server/something.test.ts"]) write(path, "must not ship")
   const bun = join(root, "fake-bun")
   write("fake-bun", '#!/bin/sh\nif [ "$1" = --version ]; then echo 1.4.3; else printf "%s\\n" "$@"; printf "cwd=%s\\n" "$PWD"; fi\n')
@@ -34,7 +34,7 @@ describe("portable server package", () => {
     write("package.json", JSON.stringify({
       name: "server-build-fixture", private: true, type: "module", workspaces: ["packages/example"],
       dependencies: { example: "workspace:*" },
-      scripts: { "build:web": "bun run build:plugins && vite build", "build:plugins": "fixture-plugin-build" },
+      scripts: { "build:web": "bun run build:plugins && vite build", "build:plugins": "fixture-plugin-build", "build:core": "bun -e 'process.exit(0)'" },
     }))
     write("packages/example/package.json", JSON.stringify({
       name: "example", version: "1.0.0", type: "module",
@@ -76,12 +76,15 @@ writeFileSync(${JSON.stringify(join(root, `${tool}.runtime`))}, process.versions
     expect(run).toHaveBeenCalledWith(bun, ["install", "--production", "--frozen-lockfile", "--ignore-scripts"], expect.stringContaining("/app"))
     for (const path of ["server/agents/instanceWorker.ts", "dist/index.html", "generated/runtime-plugin-seeds/index.json", "generated/view-kit/index.json", "packages/example/dist/index.js", "patches/example.patch"]) expect(existsSync(join(output, "app", path))).toBe(true)
     for (const path of [".env", "config.local.json", "server/.env.local", "server/config.local.json", "server/__tests__", "shared/node_modules", "server/something.test.ts"]) expect(existsSync(join(output, "app", path))).toBe(false)
+    expect(readFileSync(join(output, "bin/cogpit-core"), "utf8")).toBe("fixture")
     expect(JSON.parse(readFileSync(join(output, "build-info.json"), "utf8"))).toMatchObject({ platform: "linux", arch: "x64" })
     if (process.platform !== "win32") {
       const start = spawnSync(join(output, "CC-Copilot"), ["--https"], { cwd: tmpdir(), encoding: "utf8" })
       expect(start.status).toBe(0)
       expect(start.stdout.split("\n")).toContain(join(output, "app/server/standalone.ts"))
       expect(start.stdout.split("\n")).toContain("--https")
+      expect(start.stdout.split("\n")).toContain("--core-bin")
+      expect(start.stdout.split("\n")).toContain(join(output, "bin/cogpit-core"))
       expect(start.stdout).toContain(`cwd=${realpathSync(tmpdir())}`)
     }
   })

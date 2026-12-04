@@ -7,7 +7,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export PATH="$root/runtime:$PATH"
 export SHELL="\${SHELL:-/bin/bash}"
-exec "$root/runtime/bun" "$root/app/server/standalone.ts" "$@"
+exec "$root/runtime/bun" "$root/app/server/standalone.ts" --core-bin "$root/bin/cogpit-core" "$@"
 `
 
 type Run = (command: string, args: string[], cwd: string) => void
@@ -24,14 +24,17 @@ export function packageServer({
   platform = process.platform,
   arch = process.arch,
   run = runCommand,
+  coreBin = join(root, "target/release/cogpit-core"),
 }: {
   root: string
   bun: string
   platform?: NodeJS.Platform
   arch?: string
+  coreBin?: string
   run?: Run
 }): string {
   if (platform !== "linux" && platform !== "darwin") throw new Error("Build on Linux or macOS; cross-compilation is not supported")
+  if (!existsSync(coreBin)) throw new Error("Build cogpit-core first with bun run build:core --release")
   const release = join(root, "release")
   mkdirSync(release, { recursive: true })
   const name = `cc-copilot-${platform}-${arch}`
@@ -65,6 +68,9 @@ export function packageServer({
     }
     // Frozen versions, production dependencies only; no Electron postinstall.
     run(bun, ["install", "--production", "--frozen-lockfile", "--ignore-scripts"], app)
+    mkdirSync(join(staging, "bin"))
+    copyFileSync(coreBin, join(staging, "bin/cogpit-core"))
+    chmodSync(join(staging, "bin/cogpit-core"), 0o755)
     mkdirSync(join(staging, "runtime"))
     copyFileSync(bun, join(staging, "runtime/bun"))
     chmodSync(join(staging, "runtime/bun"), 0o755)

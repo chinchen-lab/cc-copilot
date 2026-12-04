@@ -11,7 +11,7 @@ import { PlanApprovalBar } from "./PlanApprovalBar"
 import { PermissionRequestBar } from "./PermissionRequestBar"
 import { useImageUpload } from "./useImageUpload"
 import { ImageDropOverlay, ImageNotice, ImageThumbnails } from "./ImageAttachments"
-import { deviceScopedKey } from "@/lib/device"
+import { useDeviceScopedKey } from "@/contexts/DevicePaneContext"
 import { combineContext } from "./composerEditing"
 import { unsentRecovery, downloadUnsentBackup } from "./unsentRecovery"
 import { ContextChips } from "./ContextChips"
@@ -21,10 +21,14 @@ import { registerComposer, emitComposerEvent, dispatchComposerKey, type Composer
 import { RuntimePluginActions } from "@/plugins/RuntimePluginActions"
 import { DictationBar, DictationButton, useComposerDictation } from "@/plugins/RuntimeDictation"
 import { ErrorBanner } from "./ErrorBanner"
+import { CodeModeComposer } from "./CodeModeComposer"
+import { codeModeAvailable, resumeInCodeMode, useCanRunCodeMode, useIsCodeModeSession } from "@/lib/agents/codeMode"
+import { useOptionalPty } from "@/contexts/PtyContext"
+import { isAgentCodeModeOnly } from "../../../shared/session/agentFailures"
 import { capabilitiesFor, DEFAULT_AGENT_KIND, descriptorFor, type AgentKind } from "@/lib/agents"
-import { isAgentInstalled, useAgentAvailability } from "@/lib/agents/availability"
+import { isAgentInstalled, noAgentSetUp, useAgentAvailability } from "@/lib/agents/availability"
 import { signInTargetFor, startAgentSignIn } from "@/lib/agents/signIn"
-import { AgentInstallHelp, AgentSignInCard } from "@/components/AgentSetupHelp"
+import { AgentInstallHelp, AgentSignInCard, AgentSignInEndingNotice, NoAgentReady } from "@/components/AgentSetupHelp"
 import { findFileMention, replaceFileMention } from "@/lib/fileMentions"
 import { useProjectFileSuggestions } from "@/hooks/useProjectFileSuggestions"
 import { submitUserQuestionAnswers } from "@/lib/askUserApi"
@@ -120,7 +124,7 @@ function getPlaceholder(isPlanApproval: boolean, isUserQuestion: boolean, isConn
   if (isPlanApproval) return "Provide feedback to request changes..."
   if (isUserQuestion) return "Type a custom response..."
   if (compact) return isSteering ? "Steer…" : "Message…"
-  if (isSteering) return "Steer the active turn… (Enter to send)"
+  if (isSteering) return "Add to what it's working on… (Enter to send)"
   if (isConnected) return "Message... (Enter to send)"
   return "Send a message... (Enter to send)"
 }
@@ -147,8 +151,25 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const { sessionSource } = useSessionControls()
   const sessionId = useOpenSession((open) => open?.sessionId ?? null)
   const sessionCwd = useOpenSession((open) => open?.cwd)
-  const identity = JSON.stringify([sessionSource?.dirName ?? props.composerIdentity ?? props.agentKind ?? "", sessionId ?? "pending"])
-  const scope = JSON.stringify([deviceScopedKey("composer-v1"), props.projectCwd ?? sessionCwd ?? "", identity])
+  const dirName = sessionSource?.dirName ?? props.composerIdentity ?? props.agentKind ?? ""
+  // Until a session starts, its draft belongs to the folder alone: switching provider or account keeps the text.
+  const owner = sessionId === null && props.projectCwd ? "" : dirName
+  const identity = JSON.stringify([owner, sessionId ?? "pending"])
+  const composerKey = useDeviceScopedKey("composer-v1")
+  const scope = JSON.stringify([composerKey, props.projectCwd ?? sessionCwd ?? "", identity])
+  const terminals = useOptionalPty()?.sessions
+  const inTerminal = Boolean(sessionId && terminals?.some((terminal) => terminal.status === "running" && terminal.metadata?.sessionId === sessionId))
+  const codeMode = useIsCodeModeSession(sessionId) || inTerminal
+  if (sessionId && codeMode && props.agentKind) {
+    return (
+      <CodeModeComposer
+        sessionId={sessionId}
+        agentKind={props.agentKind}
+        cwd={sessionCwd || props.projectCwd || null}
+        running={inTerminal}
+      />
+    )
+  }
   return <ScopedChatInput key={scope} {...props} scope={scope} ref={ref} />
 }))
 
@@ -186,9 +207,17 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     slashSuggestionsLoading,
     turnError,
     promptSuggestion,
+    signInEndsAt,
   } = useSessionControls()
   const { chat: { status, error, isConnected, pendingMessages = [], sendMessage: onSend, interrupt: onInterrupt } } = useSessionChatContext()
   const canInterrupt = isConnected || isLive
+  // A session the agent continues only in its own terminal can be continued in the panel's.
+  const sessionCwd = useOpenSession((open) => open?.cwd)
+  const canRunCodeMode = useCanRunCodeMode()
+  const codeModeCwd = sessionCwd || projectCwd
+  const terminalAction = (message: string) => (canRunCodeMode && sessionId && codeModeCwd && isAgentCodeModeOnly(message) && codeModeAvailable(agentKind ?? DEFAULT_AGENT_KIND, sessionId)
+    ? () => resumeInCodeMode(agentKind ?? DEFAULT_AGENT_KIND, sessionId, codeModeCwd)
+    : undefined)
 
   const [text, setText] = useState(initial.text)
   const [usageAgent, setUsageAgent] = useState<AgentKind | null>(null)
@@ -213,10 +242,13 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
   contextRef.current = context
   const [contextError, setContextError] = useState<string | null>(null)
   const [signInHelp, setSignInHelp] = useState(false)
+  const [dismissedSignInEnd, setDismissedSignInEnd] = useState<string | null>(null)
   // A pending session has no source yet; its dirName names the account instance too.
   const signInDirName = sessionSource?.dirName ?? composerIdentity
   const signInTarget = useMemo(() => signInTargetFor(agentKind ?? DEFAULT_AGENT_KIND, signInDirName), [agentKind, signInDirName])
-  const agentInstalled = isAgentInstalled(useAgentAvailability(), agentKind ?? DEFAULT_AGENT_KIND)
+  const availability = useAgentAvailability()
+  const agentInstalled = isAgentInstalled(availability, agentKind ?? DEFAULT_AGENT_KIND)
+  const noAgent = sessionId === null && signInTarget.instanceId === null && noAgentSetUp(availability)
   const openQuoteSource = useSessionControls().actions.handleOpenQuoteSource
 
   const draftNow = useCallback((): ComposerDraft => ({ v: 1, text: textRef.current, context: contextRef.current, attachments: imagesRef.current }), [])
@@ -343,17 +375,17 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     const question = interaction.questions[0]
     if (!question || !answer.trim()) return
 
-    const result = await submitUserQuestionAnswers(
-      sessionId,
-      interaction.toolUseId,
-      { [question.question]: answer },
-    )
+    // A message typed here instead of on the card sets the questions aside;
+    // an agent that records that is told the user replied in chat.
+    const result = capabilitiesFor(agentKind ?? DEFAULT_AGENT_KIND).skipQuestions
+      ? await submitUserQuestionAnswers(sessionId, interaction.toolUseId, answer, "replied_in_chat")
+      : await submitUserQuestionAnswers(sessionId, interaction.toolUseId, { [question.question]: answer })
 
     // The question may no longer be answerable server-side (tool already
     // errored, session restarted, …). Never swallow the user's text — deliver
     // it as a regular message instead so the input can't appear frozen.
     return result.ok || await onSend(answer)
-  }, [pendingInteraction, sessionId, onSend])
+  }, [pendingInteraction, sessionId, onSend, agentKind])
 
   const submitPlanResponse = useCallback(async (
     approved: boolean,
@@ -471,7 +503,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
       setSignInHelp(!startAgentSignIn(signInTarget))
       return
     }
-    if ((!allowImages && images.length > 0) || uploading) return
+    if (noAgent || (!allowImages && images.length > 0) || uploading) return
     const refusal = validateContext(context)
     if (refusal) { setContextError(refusal); return }
     resetHistory()
@@ -507,7 +539,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     } catch { settle(false) }
     updateMultiline(false)
     if (textareaRef.current) textareaRef.current.style.height = "auto"
-  }, [images, context, allowImages, onSend, updateMultiline, pendingInteraction, submitUserQuestion, submitPlanResponse, sessionId, uploading, recovery, draftNow, applyDraft, composer, agentKind, signInTarget, resetHistory])
+  }, [images, context, allowImages, onSend, updateMultiline, pendingInteraction, submitUserQuestion, submitPlanResponse, sessionId, uploading, recovery, draftNow, applyDraft, composer, agentKind, signInTarget, noAgent, resetHistory])
   const handleSubmit = useCallback(() => submitText(text), [submitText, text])
 
   // Spoken text continues the draft; sending it sends the whole draft.
@@ -662,8 +694,13 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
           <Button type="button" variant="outline" size="xs" disabled={!isDraftEmpty(draftNow())} onClick={() => { const restored = recovery.restore(message.id); if (restored) applyDraft(restored) }}>{t("Restore unsent message")}</Button>
           <Button type="button" variant="ghost" size="xs" onClick={() => downloadUnsentBackup(message.draft)}>{t("Download unsent backup")}</Button>
         </div>)}
-        {!agentInstalled && <AgentInstallHelp kind={agentKind ?? DEFAULT_AGENT_KIND} className="mb-2" />}
+        {noAgent
+          ? <NoAgentReady className="mb-2" />
+          : !agentInstalled && <AgentInstallHelp kind={agentKind ?? DEFAULT_AGENT_KIND} className="mb-2" />}
         {signInHelp && <AgentSignInCard target={signInTarget} className="mb-2" onDismiss={() => setSignInHelp(false)} />}
+        {signInEndsAt && signInEndsAt !== dismissedSignInEnd && !signInHelp && (
+          <AgentSignInEndingNotice target={signInTarget} endsAt={signInEndsAt} className="mb-2" onDismiss={() => setDismissedSignInEnd(signInEndsAt)} />
+        )}
         <ContextChips items={context} attachments={images} onRemove={removeContext} onOpenQuoteSource={openQuoteSource} className="mb-2" />
         {contextError && (
           <div role="alert" className="motion-enter mb-2 flex items-center gap-2 text-xs text-warning">
@@ -769,16 +806,16 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
                 )}
                 {dictation && <DictationButton dictation={dictation} onStart={() => textareaRef.current?.focus()} />}
               </>}
-              <ActionButtons hasContent={recording || hasContent && !dictating} onSubmit={recording ? () => dictation?.finish(true) : handleSubmit}
+              <ActionButtons hasContent={recording || hasContent && !dictating && !noAgent} onSubmit={recording ? () => dictation?.finish(true) : handleSubmit}
                 submitLabel={recording ? "Transcribe and send" : isSteering ? "Steer active turn" : "Send message"} />
             </div>
           </div>
         </div>
-        {status === "error" && error && <ErrorBanner key={error} error={error} agentKind={agentKind ?? DEFAULT_AGENT_KIND} />}
+        {status === "error" && error && <ErrorBanner key={error} error={error} agentKind={agentKind ?? DEFAULT_AGENT_KIND} instanceId={signInTarget.instanceId} onContinueInTerminal={terminalAction(error)} />}
         {/* Failures with no HTTP response behind them arrive over SSE instead.
             Mutually exclusive with the banner above: the server only publishes
             when nothing is waiting on a response. */}
-        {turnError && <ErrorBanner key={turnError} error={turnError} agentKind={agentKind ?? DEFAULT_AGENT_KIND} />}
+        {turnError && <ErrorBanner key={turnError} error={turnError} agentKind={agentKind ?? DEFAULT_AGENT_KIND} instanceId={signInTarget.instanceId} onContinueInTerminal={terminalAction(turnError)} />}
       </div>
     </div>
   )

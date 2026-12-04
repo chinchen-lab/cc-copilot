@@ -9,7 +9,7 @@ import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import type { HomeModelControls, HomeStart } from "@/components/home/HomeComposer"
 import type { EditionMainView } from "@/edition/contract"
-import type { PendingSessionInfo } from "@/components/session-browser/types"
+import type { PendingSessionInfo, StartInStartFolder } from "@/components/session-browser/types"
 import type { useAppHandlers } from "@/hooks/useAppHandlers"
 import type { useSessionActions } from "@/hooks/useSessionActions"
 
@@ -48,6 +48,7 @@ interface ShellNavigation {
   /** The model and effort a session started from the home uses. */
   newSessionModel: HomeModelControls
   onStartNewFolder: (cwd: string) => void
+  onStartInStartFolder: StartInStartFolder
   onSelectProject: (dirName: string | null) => void
   liveSessionsRefreshRef: MutableRefObject<(() => void) | null>
   onPrefetchSession: (dirName: string, fileName: string) => void
@@ -56,16 +57,16 @@ interface ShellNavigation {
 interface PrimarySessionBrowserProps {
   navigation: ShellNavigation
   mobile?: boolean
-  header?: ReactNode
+  headerActions?: ReactNode
 }
 
 /** Canonical primary session navigation shared by desktop and mobile shells. */
 export function PrimarySessionBrowser({
   navigation,
   mobile = false,
-  header,
+  headerActions,
 }: PrimarySessionBrowserProps) {
-  const { sessionSource } = useSessionControls()
+  const { sessionSource, actions } = useSessionControls()
   const sessionCwd = useOpenSession((open) => (open ? open.cwd : null))
   const { config } = useAppContext()
   const activeSessionKey = sessionSource
@@ -77,8 +78,10 @@ export function PrimarySessionBrowser({
       activeSessionKey={activeSessionKey}
       activeProject={sessionSource && sessionCwd !== null ? { dirName: sessionSource.dirName, cwd: sessionCwd } : null}
       onSelectSession={navigation.actions.handleDashboardSelect}
+      onOpenQuoteSource={actions.handleOpenQuoteSource}
       onNewSession={navigation.onStartNewSession}
       onNewFolder={navigation.onStartNewFolder}
+      onNewInStartFolder={navigation.onStartInStartFolder}
       defaultAgentKind={config.defaultAgentKind}
       creatingSession={navigation.creatingSession}
       pendingSession={navigation.pendingSession}
@@ -87,7 +90,7 @@ export function PrimarySessionBrowser({
       liveSessionsRefreshRef={navigation.liveSessionsRefreshRef}
       onPrefetchSession={navigation.onPrefetchSession}
       isMobile={mobile}
-      header={header}
+      headerActions={headerActions}
     />
   )
 }
@@ -95,9 +98,11 @@ export function PrimarySessionBrowser({
 /** Canonical empty/home dashboard shared by desktop and mobile shells. */
 export function ProjectDashboard({ navigation }: { navigation: ShellNavigation }) {
   const { state } = useAppContext()
+  const { actions } = useSessionControls()
   return (
     <Dashboard
       onSelectSession={navigation.actions.handleDashboardSelect}
+      onOpenQuoteSource={actions.handleOpenQuoteSource}
       onNewSession={navigation.onStartNewSession}
       creatingSession={navigation.creatingSession}
       selectedProjectDirName={state.dashboardProject}

@@ -4,7 +4,7 @@ import { History, Loader2 } from "lucide-react"
 
 import type { PendingSessionInfo } from "@/components/session-browser/types"
 import { Button } from "@/components/ui/button"
-import { deviceScopedKey } from "@/lib/device"
+import { useDeviceScopedKey } from "@/contexts/DevicePaneContext"
 import { dirNameToPath, parseWorktreePath } from "@/lib/format"
 import { revealSessionById } from "@/lib/revealSession"
 import { useListedPermissions } from "@/hooks/useListedPermissions"
@@ -106,7 +106,7 @@ export function SessionCardList({
     () => placeRows(ordered.topLevelSessions, ordered.buckets, frozen),
     [ordered, frozen],
   )
-  const [openCrews, setOpenCrews] = useLocalStorage<string[]>(deviceScopedKey("live-sessions-open-crews"), [])
+  const [openCrews, setOpenCrews] = useLocalStorage<string[]>(useDeviceScopedKey("live-sessions-open-crews"), [])
   const { teammatesByLead, crewOf } = ordered
   const openCrewIds = useMemo(() => new Set(Array.isArray(openCrews) ? openCrews : []), [openCrews])
   const toggleCrew = useCallback((rootId: string) => {
@@ -152,7 +152,7 @@ export function SessionCardList({
 
   return (
     <div
-      className="flex flex-col gap-1.5"
+      className="flex flex-col gap-0.5"
       data-session-card-list
       onPointerEnter={() => setFrozen(freezeOrder(ordered.topLevelSessions, ordered.buckets))}
       onPointerLeave={() => setFrozen(null)}
@@ -314,7 +314,7 @@ function RecencyDivider({ label }: { label: string }) {
 function PendingSessionRow({ firstMessage }: { firstMessage?: string }) {
   const { t } = useTranslation()
   return (
-    <div className="motion-enter relative flex w-full items-center gap-1.5 rounded-lg border border-border/70 bg-accent px-3 py-2.5 text-left">
+    <div className="motion-enter relative flex w-full items-center gap-1.5 rounded-lg bg-accent px-2.5 py-2 text-left">
       <Loader2 className="size-3 shrink-0 animate-spin text-info" />
       <span className="flex-1 truncate text-sm leading-tight text-foreground">
         {firstMessage || t("New session")}

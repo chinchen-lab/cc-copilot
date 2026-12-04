@@ -15,6 +15,8 @@ const configOptions = [
     ? [{ id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }]
     : []),
 ]
+const sessionOptions = new Map()
+const optionsFor = (sessionId) => sessionOptions.get(sessionId) ?? structuredClone(configOptions)
 const app = agent({ name: "cogpit-test-agent" })
 app.onRequest("initialize", async () => { await new Promise((resolve) => setTimeout(resolve, 100)); initialized = true; return { protocolVersion: process.argv.includes("--wrong-protocol") ? PROTOCOL_VERSION + 1 : PROTOCOL_VERSION, agentCapabilities: { loadSession: !process.argv.includes("--no-load"), promptCapabilities: { image: process.argv.includes("--images") }, sessionCapabilities: process.argv.includes("--no-close") ? {} : { close: {} } }, agentInfo: { name: "Synthetic ACP", version: "1" } } })
 app.onRequest("session/new", () => {
@@ -23,26 +25,30 @@ app.onRequest("session/new", () => {
   writeFileSync(counterPath, String(nextSession), { mode: 0o600 })
   let extraModel
   try { extraModel = readFileSync(join(process.env.HOME, ".fixture-extra-model"), "utf8") } catch {}
-  const options = extraModel ? configOptions.map((option) => option.category === "model"
+  const defaults = structuredClone(configOptions)
+  const options = extraModel ? defaults.map((option) => option.category === "model"
     ? { ...option, currentValue: extraModel, options: [...option.options, { value: extraModel, name: extraModel }] }
-    : option) : configOptions
-  return { sessionId: nextSession === 1 ? "same-native-id" : `native-${nextSession}`, configOptions: options }
+    : option) : defaults
+  const sessionId = nextSession === 1 ? "same-native-id" : `native-${nextSession}`
+  sessionOptions.set(sessionId, options)
+  return { sessionId, configOptions: options }
 })
 app.onRequest("session/close", ({ params }) => {
   writeFileSync(join(process.env.HOME, ".fixture-closed-session"), params.sessionId)
   if (process.argv.includes("--stall-close")) return new Promise(() => {})
   return {}
 })
-app.onRequest("session/load", async ({ params, client }) => { await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED-HISTORY" } } }); return { configOptions } })
-app.onRequest("session/set_config_option", ({ params }) => { const option = configOptions.find((option) => option.id === params.configId); if (!option) throw new Error("Unknown config option"); option.currentValue = params.value; return { configOptions } })
+app.onRequest("session/load", async ({ params, client }) => { await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED-HISTORY" } } }); return { configOptions: optionsFor(params.sessionId) } })
+app.onRequest("session/set_config_option", ({ params }) => { const options = optionsFor(params.sessionId); const option = options.find((option) => option.id === params.configId); if (!option) throw new Error("Unknown config option"); option.currentValue = params.value; sessionOptions.set(params.sessionId, options); return { configOptions: options } })
 app.onNotification("session/cancel", ({ params }) => { cancellations.get(params.sessionId)?.({ stopReason: "cancelled" }); cancellations.delete(params.sessionId) })
 app.onRequest("session/prompt", async ({ params, client }) => {
   const text = params.prompt.filter((value) => value.type === "text").map((value) => value.text).join("")
   if (text === "wait") return new Promise((resolve) => cancellations.set(params.sessionId, resolve))
   if (text === "crash") process.exit(12)
+  if (text === "tool") await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "tool_call", toolCallId: "native-tool-7", title: "Fixture tool", status: "pending" } })
   if (text === "progress") await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "native-tool-42", status: "in_progress", title: "Fixture progress" } })
   let output = `Echo: ${text}. Home: ${process.env.HOME}`
-  if (text === "settings") output = JSON.stringify(configOptions)
+  if (text === "settings") output = JSON.stringify(optionsFor(params.sessionId))
   if (text === "permission") {
     const options = process.argv.includes("--deny-only")
       ? [{ optionId: "native-deny-42", name: "Deny", kind: "reject_once" }]

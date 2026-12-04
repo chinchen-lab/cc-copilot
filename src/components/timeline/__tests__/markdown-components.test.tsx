@@ -5,6 +5,7 @@ import { authUrl, jsonFetch } from "@/lib/auth"
 import {
   MarkdownLinkBaseDirContext,
   markdownComponents,
+  markdownPlugins,
   markdownUrlTransform,
   parseLocalFileHref,
   preprocessMediaPaths,
@@ -80,7 +81,21 @@ describe("markdown file links", () => {
     })
   })
 
+  it("parses Windows paths, including the /C:/ form markdown links arrive in", () => {
+    expect(parseLocalFileHref(String.raw`C:\repo\src\app.ts:42`)).toEqual({
+      path: String.raw`C:\repo\src\app.ts`,
+      line: 42,
+      column: undefined,
+    })
+    expect(parseLocalFileHref("/C:%5Crepo%5Csrc%5Capp.ts#L3")).toEqual({
+      path: String.raw`C:\repo\src\app.ts`,
+      line: 3,
+      column: undefined,
+    })
+  })
+
   it("does not treat web URLs, anchors, or unsafe schemes as local files", () => {
+    expect(parseLocalFileHref("https://example.com/src/app.ts:42")).toBeNull()
     expect(parseLocalFileHref("https://example.com/src/app.ts:42", "/repo")).toBeNull()
     expect(parseLocalFileHref("mailto:dev@example.com", "/repo")).toBeNull()
     expect(parseLocalFileHref("javascript:alert(1)", "/repo")).toBeNull()
@@ -229,7 +244,7 @@ describe("markdown file links", () => {
 
   it("opens an absolute markdown file link in the configured editor", () => {
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"[Open app.ts](/Users/me/My%20Project/src/app.ts:42:7)"}
       </ReactMarkdown>,
     )
@@ -274,7 +289,7 @@ describe("markdown file links", () => {
       capabilities: NO_CAPABILITIES,
     })
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"[Open app.ts](/Users/me/project/app.ts)"}
       </ReactMarkdown>,
     )
@@ -293,7 +308,7 @@ describe("markdown images", () => {
 
   it("routes local image paths through authUrl (device prefix + token)", () => {
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![shot](/tmp/screenshot.png)"}
       </ReactMarkdown>,
     )
@@ -308,6 +323,24 @@ describe("markdown images", () => {
     )
   })
 
+  it.each([
+    ["a Windows path", String.raw`![shot](C:\Users\me\shot.png)`, String.raw`C:\Users\me\shot.png`],
+    ["a Windows path with forward slashes", "![shot](C:/Users/me/shot.png)", "C:/Users/me/shot.png"],
+    ["a Windows path with spaces", String.raw`![shot](<C:\Users\John Doe\shot.png>)`, String.raw`C:\Users\John Doe\shot.png`],
+    ["a Windows file URL", "![shot](file:///C:/Users/me/shot.png)", "C:/Users/me/shot.png"],
+    ["a POSIX file URL", "![shot](file:///tmp/my%20shot.png)", "/tmp/my shot.png"],
+    ["a POSIX path with spaces", "![shot](</tmp/my shot.png>)", "/tmp/my shot.png"],
+  ])("routes %s through the local file proxy", (_label, markdown, path) => {
+    render(
+      <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
+        {markdown}
+      </ReactMarkdown>,
+    )
+
+    const img = screen.getByRole("img", { name: "shot" }) as HTMLImageElement
+    expect(img.getAttribute("src")).toBe(`/api/local-file?path=${encodeURIComponent(path)}`)
+  })
+
   it("does not request a local image proxy for members", () => {
     setMe({
       authenticated: true,
@@ -316,7 +349,7 @@ describe("markdown images", () => {
       capabilities: NO_CAPABILITIES,
     })
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![shot](/tmp/screenshot.png)"}
       </ReactMarkdown>,
     )
@@ -328,7 +361,7 @@ describe("markdown images", () => {
 
   it("does not route external/data image URLs through authUrl (no token leak)", () => {
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![remote](https://cdn.example.com/pic.png)"}
       </ReactMarkdown>,
     )
@@ -340,7 +373,7 @@ describe("markdown images", () => {
 
   it("replaces a failed image with readable fallback text", () => {
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![missing diagram](/tmp/missing.png)"}
       </ReactMarkdown>,
     )
@@ -353,7 +386,7 @@ describe("markdown images", () => {
 
   it("opens markdown images in the shared contained viewer", () => {
     render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![architecture](https://cdn.example.com/architecture.png)"}
       </ReactMarkdown>,
     )
@@ -373,7 +406,7 @@ describe("markdown videos", () => {
 
   it("renders a local video path as an inline player through the proxy", () => {
     const { container } = render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![checkout flow](/tmp/checkout.mp4)"}
       </ReactMarkdown>,
     )
@@ -389,7 +422,7 @@ describe("markdown videos", () => {
 
   it("does not route external video URLs through authUrl", () => {
     const { container } = render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![demo](https://cdn.example.com/demo.webm)"}
       </ReactMarkdown>,
     )
@@ -406,7 +439,7 @@ describe("markdown videos", () => {
       capabilities: NO_CAPABILITIES,
     })
     const { container } = render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![checkout flow](/tmp/checkout.mp4)"}
       </ReactMarkdown>,
     )
@@ -418,7 +451,7 @@ describe("markdown videos", () => {
 
   it("replaces a failed video with readable fallback text", () => {
     const { container } = render(
-      <ReactMarkdown components={markdownComponents}>
+      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
         {"![missing clip](/tmp/missing.mov)"}
       </ReactMarkdown>,
     )
@@ -434,6 +467,12 @@ describe("preprocessMediaPaths", () => {
   it("promotes bare image and video paths on their own line to markdown media", () => {
     expect(preprocessMediaPaths("Result:\n/tmp/shot.PNG\n  /tmp/run.mp4  \nnot /tmp/inline.mp4 here")).toBe(
       "Result:\n![/tmp/shot.PNG](/tmp/shot.PNG)\n  ![/tmp/run.mp4](/tmp/run.mp4)\nnot /tmp/inline.mp4 here",
+    )
+  })
+
+  it("promotes bare Windows media paths", () => {
+    expect(preprocessMediaPaths(String.raw`C:\Users\me\shot.png`)).toBe(
+      String.raw`![C:\Users\me\shot.png](C:\Users\me\shot.png)`,
     )
   })
 

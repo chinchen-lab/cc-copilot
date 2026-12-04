@@ -3,7 +3,7 @@ import { resolveBuiltInEditorPreference } from "@/lib/fileOpener"
 import { lazy, Suspense, useState, useCallback, useEffect } from "react"
 import { FontScaleSettings } from "@/components/FontScaleSettings"
 import { LanguageSettings } from "@/components/LanguageSettings"
-import { FolderOpen, CheckCircle, XCircle, Loader2, TerminalSquare, Code2, PanelsTopLeft } from "lucide-react"
+import { FolderOpen, CheckCircle, XCircle, Loader2, TerminalSquare, Code2, PanelsTopLeft, SquareTerminal } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -30,13 +30,16 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { useConfigValidation } from "@/hooks/useConfigValidation"
+import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useReportFeature } from "@/hooks/useReportFeature"
 import { authFetch } from "@/lib/auth"
-import { can } from "@/lib/capabilities"
-import { isRemoteDeviceActive } from "@/lib/device"
+import { useCan } from "@/hooks/useCapability"
+import { useIsRemoteDevice } from "@/contexts/DevicePaneContext"
 import { NetworkAccessSection } from "./NetworkAccessSection"
 import { ExecutableSection } from "./ExecutableSection"
 import { AccountSection } from "./AccountSection"
 import { ProviderInstancesSection } from "./ProviderInstancesSection"
+import { SearchSection } from "./SearchSection"
 import { SlackSection } from "./SlackSection"
 import { AgentsSection } from "./AgentsSection"
 import {
@@ -58,6 +61,11 @@ const EXECUTABLE_CHOICE_KINDS = allDescriptors()
 const ACCOUNT_SWITCHING_KINDS = allDescriptors()
   .filter((descriptor) => descriptor.capabilities.accountSwitching)
   .map((descriptor) => descriptor.kind)
+
+const CODE_MODE_DESCRIPTORS = allDescriptors().filter((descriptor) => descriptor.cli.codeMode !== null)
+/** Agents whose sessions can start in Code Mode, as one list of names. */
+const CODE_MODE_AGENTS = new Intl.ListFormat("en", { type: "disjunction" }).format(CODE_MODE_DESCRIPTORS.map((descriptor) => descriptor.displayName))
+const CODE_MODE_REQUIREMENTS = CODE_MODE_DESCRIPTORS.map((descriptor) => descriptor.cli.codeMode?.requirement).join(" ")
 
 function sameChoice(a: ExecutableChoice, b: ExecutableChoice): boolean {
   return a.source === b.source && (a.source !== "custom" || a.path === b.path)
@@ -102,14 +110,18 @@ interface ConfigDialogProps {
 export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDialogProps) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<"general" | "agents" | "acp" | "network">("general")
+  const can = useCan()
+  useReportFeature("settings.open", open)
   const [path, setPath] = useState(currentPath)
   const [saving, setSaving] = useState(false)
   const { status, error, debouncedValidate, reset, save } = useConfigValidation()
   // Editing a remote device's network access through the proxy could rotate its
   // password or disable its network access — either one locks this hub out.
-  const remoteDevice = isRemoteDeviceActive()
+  const remoteDevice = useIsRemoteDevice()
   // An account without configWrite gets a read-only view (the server refuses writes anyway).
   const canWriteConfig = can("configWrite")
+  // A server that controls who owns each session refuses terminal-started ones.
+  const enforcesSessionAccess = useCurrentUser().enforcesSessionAccess !== false
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const runtimePlugins = useRuntimePlugins(open && pluginsOpen && canWriteConfig)
 
@@ -134,6 +146,9 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
   const [desktopNotificationsEnabled, setDesktopNotificationsEnabled] = useState(true)
   const [initialDesktopNotificationsEnabled, setInitialDesktopNotificationsEnabled] = useState(true)
   const [notificationSettingsLoaded, setNotificationSettingsLoaded] = useState(false)
+
+  const [codeMode, setCodeMode] = useState(false)
+  const [initialCodeMode, setInitialCodeMode] = useState(false)
 
   const [agentExecutable, setAgentExecutable] = useState<ExecutableChoice>(DEFAULT_EXECUTABLE_CHOICE)
   const [executableReportVersion, setExecutableReportVersion] = useState(0)
@@ -181,6 +196,9 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
           setDesktopNotificationsEnabled(desktopNotifications)
           setInitialDesktopNotificationsEnabled(desktopNotifications)
           setNotificationSettingsLoaded(true)
+          const startsInCodeMode = data?.codeMode === true
+          setCodeMode(startsInCodeMode)
+          setInitialCodeMode(startsInCodeMode)
           const executable = parseExecutableChoice(data?.agentExecutable) ?? DEFAULT_EXECUTABLE_CHOICE
           setAgentExecutable(executable)
           setInitialAgentExecutable(executable)
@@ -220,6 +238,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
       useBuiltInEditor: useBuiltInEditor !== initialUseBuiltInEditor ? useBuiltInEditor : undefined,
       notificationsEnabled: notificationSettingsLoaded ? notificationsEnabled : undefined,
       desktopNotificationsEnabled: notificationSettingsLoaded ? desktopNotificationsEnabled : undefined,
+      codeMode,
       agentExecutable,
     })
     if (result.success && result.claudeDir) {
@@ -227,7 +246,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
       onSaved(result.claudeDir)
     }
     setSaving(false)
-  }, [path, networkAccess, networkPassword, terminalApp, editorApp, useBuiltInEditor, initialUseBuiltInEditor, notificationsEnabled, desktopNotificationsEnabled, notificationSettingsLoaded, agentExecutable, save, onSaved, remoteDevice, initialNetworkAccess])
+  }, [path, networkAccess, networkPassword, terminalApp, editorApp, useBuiltInEditor, initialUseBuiltInEditor, notificationsEnabled, desktopNotificationsEnabled, notificationSettingsLoaded, codeMode, agentExecutable, save, onSaved, remoteDevice, initialNetworkAccess])
 
   function computeCanSave(): boolean {
     // Block save while path is being validated or is invalid
@@ -242,7 +261,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
     const executableChanged = !sameChoice(agentExecutable, initialAgentExecutable)
     const notificationsChanged = notificationSettingsLoaded && (notificationsEnabled !== initialNotificationsEnabled
       || desktopNotificationsEnabled !== initialDesktopNotificationsEnabled)
-    if (!pathChanged && !networkChanged && !terminalChanged && !editorChanged && !executableChanged && !notificationsChanged) return false
+    if (!pathChanged && !networkChanged && !terminalChanged && !editorChanged && !executableChanged && !notificationsChanged && codeMode === initialCodeMode) return false
     if (agentExecutable.source === "custom" && !agentExecutable.path?.trim()) return false
 
     // Validate password requirements when network is enabled
@@ -355,6 +374,26 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
                   />
                 </Field>
 
+          {CODE_MODE_AGENTS && !enforcesSessionAccess && <Field orientation="horizontal">
+            <Checkbox
+              id="start-in-code-mode"
+              checked={codeMode}
+              onCheckedChange={(checked) => setCodeMode(checked === true)}
+              disabled={!canWriteConfig}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="start-in-code-mode">
+                <SquareTerminal data-icon="inline-start" className="size-4 text-muted-foreground" />
+                Start {CODE_MODE_AGENTS} sessions in Code Mode
+              </FieldLabel>
+              <FieldDescription>
+                Code Mode is experimental and only runs in the terminal, so new sessions open in the
+                terminal panel. You type and answer prompts there while the chat follows along.
+                {` ${CODE_MODE_REQUIREMENTS}`}
+              </FieldDescription>
+            </FieldContent>
+          </Field>}
+                <SearchSection disabled={!canWriteConfig} />
                 <SlackSection disabled={!canWriteConfig} />
               </FieldGroup>
             </TabsContent>
@@ -386,16 +425,18 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
                   </div>
                 </Field>
 
-                {EXECUTABLE_CHOICE_KINDS.map((kind) => (
-                  <ExecutableSection
-                    key={kind}
-                    kind={kind}
-                    value={agentExecutable}
-                    onChange={setAgentExecutable}
-                    disabled={!canWriteConfig}
-                    reportVersion={executableReportVersion}
-                  />
-                ))}
+
+
+          {EXECUTABLE_CHOICE_KINDS.map((kind) => (
+            <ExecutableSection
+              key={kind}
+              kind={kind}
+              value={agentExecutable}
+              onChange={setAgentExecutable}
+              disabled={!canWriteConfig}
+              reportVersion={executableReportVersion}
+            />
+          ))}
 
                 {ACCOUNT_SWITCHING_KINDS.map((kind) => (
                   <AccountSection key={kind} kind={kind} disabled={!canWriteConfig} />

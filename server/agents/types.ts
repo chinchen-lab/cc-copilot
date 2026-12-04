@@ -89,12 +89,21 @@ export interface ProjectSessionFileInfo extends SessionFileInfo {
   sessionId?: string
 }
 
+/** An archive or restore the agent CLI recorded for a session itself, beside its transcript. */
+export interface ArchiveMark {
+  archived: boolean
+  /** When it was recorded, epoch ms. */
+  atMs: number
+}
+
 /** A top-level session, with the dirName the UI addresses it by. */
 export interface TopLevelSessionInfo extends SessionFileInfo {
   dirName: string
   /** The recorded cwd, where the dirName was derived from it. */
   projectPath?: string
   sessionId?: string
+  /** Set where the agent CLI keeps an archive of its own and has marked this session in it. */
+  archiveMark?: ArchiveMark
 }
 
 /** A sub-agent transcript written beside its parent session. */
@@ -104,6 +113,19 @@ export interface SubagentFileInfo {
   fileName?: string
   size: number
   modifiedAt: number
+}
+
+/** A transcript with the session it belongs to, for an index that covers every file. */
+export interface TranscriptFileInfo {
+  filePath: string
+  mtimeMs: number
+  size: number
+  /** The session the file is filed under: a sub-agent's transcript names its parent. */
+  sessionId: string
+  isSubagent: boolean
+  parentSessionId: string | null
+  /** The sub-agent whose transcript this is; null for a session's own. */
+  agentId: string | null
 }
 
 /** The `{dirName, fileName}` pair the UI addresses a transcript by. */
@@ -136,10 +158,17 @@ export interface AgentStore {
    * Always a fresh walk, for a caller that must see a file written just now.
    */
   listSessionFiles(): Promise<SessionFileInfo[]>
+  /**
+   * Every transcript under the root, sub-agents' own files included, each with
+   * the session it is filed under. Always a fresh walk.
+   */
+  listTranscripts(): Promise<TranscriptFileInfo[]>
   /** The same transcripts from the session catalog, a fresh walk only while it is not running. */
   listedSessionFiles(): Promise<SessionFileInfo[]>
   /** The transcript the running session catalog knows for `sessionId`, without touching the disk. */
   knownSessionFile(sessionId: string): string | null
+  /** True when the running session catalog vouches that no transcript here carries `sessionId`, so a search can be skipped. */
+  catalogLacksSession(sessionId: string): Promise<boolean>
   /** Stop watching this store's files. */
   dispose(): void
   /** Untrusted `{dirName, fileName}` to a safe absolute path, or null. */
@@ -186,4 +215,15 @@ export interface AgentStore {
    * because a date-stamped name read twice can differ.
    */
   transcriptPath(dirName: string, sessionId: string): { filePath: string; fileName: string } | null
+  /**
+   * Record the user's archive or restore of the session at `filePath` in the
+   * agent CLI's own archive, for an agent whose CLI keeps one. Throws when the
+   * CLI refuses it.
+   */
+  setArchiveMark?(filePath: string, archived: boolean): Promise<void>
+  /**
+   * Files beside the transcript that the store reads to place it, such as the
+   * project it ran in, for an agent that keeps them apart from the transcript.
+   */
+  transcriptSidecars?(filePath: string): string[]
 }

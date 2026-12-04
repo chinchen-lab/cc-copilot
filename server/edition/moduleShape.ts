@@ -2,6 +2,8 @@ import type {
   EditionActivity,
   EditionAuth,
   EditionBrowsers,
+  EditionConnections,
+  EditionDeletions,
   EditionModule,
   EditionSessionAccess,
   EditionSessionSettings,
@@ -62,6 +64,10 @@ const TURNS = {
   hand: "function",
 } as const satisfies Record<keyof EditionTurns, Member>
 
+const DELETIONS = {
+  keep: "function",
+} as const satisfies Record<keyof EditionDeletions, Member>
+
 const SESSION_SETTINGS = {
   settleTurn: "function",
   holdLiveUpdate: "function",
@@ -87,7 +93,11 @@ const UNATTENDED = {
   revoke: "function",
 } as const satisfies Record<keyof EditionUnattended, Member>
 
-/** `edition` is how the loader picks a module, `auth` may be null and `unattended` may be absent. */
+const CONNECTIONS = {
+  forAgent: "function",
+} as const satisfies Record<keyof EditionConnections, Member>
+
+/** `edition` is how the loader picks a module, `auth` may be null, and `unattended`, `connections` and `startFolder` may be absent. */
 const MODULE = {
   boot: "function",
   flush: "function",
@@ -102,9 +112,10 @@ const MODULE = {
   activity: ACTIVITY,
   browsers: BROWSERS,
   turns: TURNS,
+  deletions: DELETIONS,
   sessionSettings: SESSION_SETTINGS,
   notificationRetention: NOTIFICATION_RETENTION,
-} as const satisfies Record<Exclude<keyof EditionModule, "edition" | "auth" | "unattended">, Member>
+} as const satisfies Record<Exclude<keyof EditionModule, "edition" | "auth" | "unattended" | "connections" | "startFolder">, Member>
 
 function isStringList(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string")
@@ -126,9 +137,13 @@ function missingMembers(value: unknown, shape: { readonly [name: string]: Member
 export function missingEditionMembers(candidate: object): string[] {
   const missing = missingMembers(candidate, MODULE, "")
   if (!("auth" in candidate)) return [...missing, "auth"]
-  const unattended = "unattended" in candidate && candidate.unattended !== undefined ? missingMembers(candidate.unattended, UNATTENDED, "unattended") : []
-  if (candidate.auth === null) return [...missing, ...unattended]
+  const optional = [
+    ...("unattended" in candidate && candidate.unattended !== undefined ? missingMembers(candidate.unattended, UNATTENDED, "unattended") : []),
+    ...("connections" in candidate && candidate.connections !== undefined ? missingMembers(candidate.connections, CONNECTIONS, "connections") : []),
+    ...("startFolder" in candidate && !["function", "undefined"].includes(typeof candidate.startFolder) ? ["startFolder"] : []),
+  ]
+  if (candidate.auth === null) return [...missing, ...optional]
   const ingress = typeof candidate.auth === "object" && candidate.auth !== null && "signedWebhookIngress" in candidate.auth
     && !["boolean", "undefined"].includes(typeof candidate.auth.signedWebhookIngress) ? ["auth.signedWebhookIngress"] : []
-  return [...missing, ...unattended, ...missingMembers(candidate.auth, AUTH, "auth"), ...ingress]
+  return [...missing, ...optional, ...missingMembers(candidate.auth, AUTH, "auth"), ...ingress]
 }

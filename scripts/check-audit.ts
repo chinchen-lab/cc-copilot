@@ -40,10 +40,11 @@ const targets: AuditTarget[] = [
       // this allowance when Marp ships matching patched KaTeX styles.
       // https://github.com/advisories/GHSA-238p-pmpm-9mq7
       ["katex:1241206", "low"],
-      // glob is fixed only in 14.0.2; cacache (under tuf-js) pins ^10.
-      ["glob:1244013", "moderate"],
-      // minimatch is fixed only in 11.0.1; electron-builder, typescript-eslint and filelist pin ^3, ^5, ^9 and ^10.
+      // glob is fixed only in 13.0.7 and 14.0.2; cacache (under tuf-js) pins ^10.
+      ["glob:1250742", "moderate"],
+      // minimatch is fixed only in 11.0.1 and 11.0.8; electron-builder, typescript-eslint and filelist pin ^3, ^5, ^9 and ^10.
       ["minimatch:1244623", "moderate"],
+      ["minimatch:1251034", "moderate"],
     ]),
   },
   {

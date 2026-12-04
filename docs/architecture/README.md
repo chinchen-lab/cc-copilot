@@ -48,6 +48,10 @@ Electron composition -> server public composition API
 | HTTP middleware types and JSON responses | `server/http.ts` | `server/helpers.ts` re-exports legacy imports. |
 | API route order | `server/api-routes.ts` | Vite, Electron, and standalone pass environment context to the same manifest. |
 | Server composition | `server/app-server.ts` | `createServerComposition` is called directly by `electron/server-worker.ts` and `server/standalone-runtime.ts`. |
+| WebSocket upgrades | `server/socketTransports.ts` | `attachSocketTransports` is the one upgrade handler; the composition and the Vite plugin install it and add only their fallback. |
+| Rust core sidecar | `crates/` (`cogpit-core`, `core-protocol`; map in [crates/README.md](../../crates/README.md)), `server/core/` | TS stays the front door and forwards ported routes with `forwardToCore` / `relayToCore`; core owns no auth. One supervisor per process, leased by every composition. Packaged apps pass their bundled binary as `coreBin`. See [rust-core.md](rust-core.md). |
+| Files and git routes | `crates/core-files` | `server/routes/core-files.ts` keeps each route id and forwards it, so auth and edition policy still apply in TS. |
+| Terminal sessions | `crates/core-pty` | `/__pty` ends at TS: `server/pty-socket.ts` relays it to core with per-frame authorization and resolves agent sign-ins before relaying. |
 | Process/session infrastructure | `server/processRegistry.ts`, `server/sessionPaths.ts`, `server/pathSafety.ts` | `server/helpers.ts` is a re-export seam and nothing else: it holds no logic, and exists so `vi.mock("../helpers")` can replace node builtins for the handlers under test alone. |
 | Atomic JSON persistence | `server/atomicJsonFile.ts` | Registry/config writers serialize mutations through their owning service; callers never perform parallel read-modify-write cycles. |
 | Undo/redo contracts and mutation | `shared/contracts/undo.ts`, `server/routes/undo/` | The route coordinates one optimistic, rollback-capable transaction; clients carry compact operations rather than archived transcripts. |
@@ -58,7 +62,7 @@ Electron composition -> server public composition API
 | Renderer orchestration | feature hooks plus `src/components/AppShell/` | `src/App.tsx` composes state and feature boundaries; feature logic should not move back into it. |
 | Compile-time UI plugins | `plugins/`, `src/plugin-api/`, `src/plugins/registry.ts` | The public API is the only renderer surface available to root plugins. Built-in panels adapt existing UI and services through `src/components/workspace-panels/`. |
 | Renderer live-event lifecycle | `src/hooks/useLiveEventStream.ts` | Team and workflow hooks supply parsing/domain state only; connection, stale-timer, and cleanup semantics stay shared. |
-| Quality and release policy | `.github/workflows/quality.yml`, `.github/workflows/release.yml` | Releases cannot package or publish until the reusable quality workflow passes. Third-party actions and build containers are immutable references. |
+| Quality and release policy | `.github/workflows/quality.yml`, `.github/workflows/release.yml` | Releases build while quality runs and cannot publish until the reusable quality workflow passes on the tagged commit, with and without the edition package. Third-party actions and build containers are immutable references. |
 
 Compatibility facades are intentionally one-way. New code imports the canonical owner unless a test seam requires the existing facade. A facade may re-export a symbol, but it must not wrap it or create a second implementation.
 

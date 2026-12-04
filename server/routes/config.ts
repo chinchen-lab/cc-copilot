@@ -369,6 +369,7 @@ export function registerConfigRoutes(use: UseFn) {
         useBuiltInEditor: config.useBuiltInEditor,
         notificationsEnabled: config.notificationsEnabled !== false,
         desktopNotificationsEnabled: config.desktopNotificationsEnabled !== false,
+        codeMode: config.codeMode === true,
         agentExecutable: config.agentExecutable ?? DEFAULT_EXECUTABLE_CHOICE,
         projectsRoot: getProjectsRoot(),
         freshInstall: installState().freshInstall,

@@ -55,6 +55,7 @@ const {
     hasActiveDescendantTurn: vi.fn(() => false),
     listApprovalThreadIds: vi.fn(() => []),
     call: vi.fn(),
+    waitForCompletion: vi.fn(() => new Promise(() => {})),
     shutdown: vi.fn(async () => {}),
   },
   mockCopilotRuntime: {
@@ -159,6 +160,7 @@ import { dirs } from "../../dirs"
 import { readSessionConfig, sessionConfigKey, updateSessionConfig } from "../../lib/sessionConfigStore"
 import { registerSessionSendRoutes } from "../../routes/session-send"
 import { codexRuntime } from "../../agents/codexRuntime"
+import { subscribe, type StreamBusEvent } from "../../lib/streamBus"
 
 function createMockReqRes(method: string, body?: string) {
   const dataHandlers: ((chunk: Buffer) => void)[] = []
@@ -262,7 +264,7 @@ beforeEach(async () => {
   })
   mockCodexAppServer.startTurn.mockResolvedValue({ turn: { id: "turn-new" } })
   mockCodexAppServer.steerTurn.mockResolvedValue({ turnId: "turn-active" })
-  mockCodexAppServer.call.mockResolvedValue({})
+  mockCodexAppServer.call.mockResolvedValue({ config: {} })
   mockCopilotRuntime.isSessionActive.mockReturnValue(false)
   mockCopilotRuntime.isTurnActive.mockReturnValue(false)
   mockCopilotRuntime.getPendingPermissions.mockReturnValue([])
@@ -707,5 +709,20 @@ describe("/api/send-message Codex app-server", () => {
       ],
       expect.objectContaining({ cwd: "/Users/me/proj" }),
     )
+  })
+
+  it("reports a queued message's failed legacy turn in the chat", async () => {
+    mockCodexAppServer.start.mockRejectedValue(new Error("Codex app-server unavailable"))
+    const child = makeMockChild()
+    mockSpawn.mockReturnValue(child)
+    const events: StreamBusEvent[] = []
+    const unsubscribe = subscribe("sess-1", (event) => { events.push(event) })
+    try {
+      const outcome = await codexRuntime.send("sess-1", { message: "legacy path", commandId: "command-0001", cwd: "/Users/me/proj" })
+      child.stderr.emit("data", Buffer.from("stream disconnected"))
+      child.emit("close", 1)
+      expect(await outcome.completion).toEqual({ isError: true, message: "stream disconnected" })
+      expect(events).toContainEqual({ type: "turn_error", message: "stream disconnected" })
+    } finally { unsubscribe() }
   })
 })

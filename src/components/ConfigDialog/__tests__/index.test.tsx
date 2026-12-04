@@ -27,6 +27,7 @@ const SAVED_CONFIG = {
   useBuiltInEditor: false as boolean | undefined,
   notificationsEnabled: undefined as boolean | undefined,
   desktopNotificationsEnabled: undefined as boolean | undefined,
+  codeMode: false,
 }
 
 const ACCOUNTS_REPORT = {
@@ -122,7 +123,7 @@ describe("ConfigDialog editor routing", () => {
     await user.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(SAVED_CONFIG.claudeDir))
-    const save = mocks.authFetch.mock.calls.find((call) => call[1]?.method === "POST")
+    const save = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/config" && call[1]?.method === "POST")
     expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({
       editorApp: "cursor",
       useBuiltInEditor: true,
@@ -150,7 +151,7 @@ describe("ConfigDialog editor routing", () => {
       await user.click(checkbox)
       await user.click(screen.getByRole("button", { name: "Save" }))
       await waitFor(() => expect(onSaved).toHaveBeenCalled())
-      const save = mocks.authFetch.mock.calls.find(([, init]) => init?.method === "POST")
+      const save = mocks.authFetch.mock.calls.find(([url, init]) => url === "/api/config" && init?.method === "POST")
       expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({ useBuiltInEditor: false })
     } finally {
       rememberServerMode(null)
@@ -173,7 +174,7 @@ describe("ConfigDialog notification preferences", () => {
     await user.click(desktop)
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const save = mocks.authFetch.mock.calls.find(([, init]) => init?.method === "POST")
+    const save = mocks.authFetch.mock.calls.find(([url, init]) => url === "/api/config" && init?.method === "POST")
     expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({ notificationsEnabled: true, desktopNotificationsEnabled: false })
   })
 
@@ -194,7 +195,7 @@ describe("ConfigDialog notification preferences", () => {
     expect(desktop).not.toBeChecked()
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const save = mocks.authFetch.mock.calls.find(([, init]) => init?.method === "POST")
+    const save = mocks.authFetch.mock.calls.find(([url, init]) => url === "/api/config" && init?.method === "POST")
     expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({ notificationsEnabled: false, desktopNotificationsEnabled: false })
   })
 
@@ -210,16 +211,48 @@ describe("ConfigDialog notification preferences", () => {
   it("does not overwrite notification preferences when loading the config fails", async () => {
     const user = userEvent.setup()
     mockConfig()
-    mocks.authFetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Unavailable" }) })
+    const implementation = mocks.authFetch.getMockImplementation()!
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => url === "/api/config" && init?.method !== "POST"
+      ? Promise.resolve({ ok: false, json: async () => ({ error: "Unavailable" }) }) : implementation(url, init))
     const { onSaved } = renderDialog()
     await user.type(screen.getByLabelText("Editor application"), "my-editor")
     expect(screen.getByRole("switch", { name: "Enable notifications" })).toHaveAttribute("aria-disabled", "true")
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const save = mocks.authFetch.mock.calls.find(([, init]) => init?.method === "POST")
+    const save = mocks.authFetch.mock.calls.find(([url, init]) => url === "/api/config" && init?.method === "POST")
     const body = JSON.parse(save?.[1]?.body as string)
     expect(body).not.toHaveProperty("notificationsEnabled")
     expect(body).not.toHaveProperty("desktopNotificationsEnabled")
+  })
+})
+
+describe("ConfigDialog Code Mode", () => {
+  beforeEach(() => {
+    mocks.authFetch.mockReset()
+  })
+
+  it("saves starting new sessions in Code Mode, and shows it saved", async () => {
+    const user = userEvent.setup()
+    mockConfig()
+    const { onSaved } = renderDialog()
+
+    const checkbox = await screen.findByRole("checkbox", { name: /Start Claude Code sessions in Code Mode/ })
+    await waitFor(() => expect(editorInput()).toHaveValue("cursor"))
+    expect(checkbox).not.toBeChecked()
+    await user.click(checkbox)
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(SAVED_CONFIG.claudeDir))
+    const save = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/config" && call[1]?.method === "POST")
+    expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({ codeMode: true })
+  })
+
+  it("restores the saved choice when reopened", async () => {
+    mockConfig({ codeMode: true })
+    renderDialog()
+
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Start Claude Code sessions in Code Mode/ })).toBeChecked())
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
   })
 })
 
@@ -290,7 +323,7 @@ describe("ConfigDialog executable picker", () => {
     await user.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const save = mocks.authFetch.mock.calls.find((call) => call[1]?.method === "POST")
+    const save = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/config" && call[1]?.method === "POST")
     expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({
       agentExecutable: { source: "bundled" },
     })
@@ -359,7 +392,7 @@ describe("ConfigDialog language preference", () => {
     expect(screen.getByRole("button", { name: "儲存" })).toBeInTheDocument()
     expect(input).toHaveValue("my-editor --wait")
     expect(onSaved).not.toHaveBeenCalled()
-    expect(mocks.authFetch.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(false)
+    expect(mocks.authFetch.mock.calls.some(([url, init]) => url === "/api/config" && (init as RequestInit | undefined)?.method === "POST")).toBe(false)
     fireEvent.change(screen.getByRole("combobox", { name: "語言" }), { target: { value: "en" } })
     expect(input).toHaveValue("my-editor --wait")
   })
@@ -380,7 +413,7 @@ describe("ConfigDialog categories", () => {
     expect(screen.getByRole("tab", { name: "一般" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("combobox", { name: "語言" })).toHaveValue("zh-TW")
     expect(input).toHaveValue("my-editor --wait")
-    expect(mocks.authFetch.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(false)
+    expect(mocks.authFetch.mock.calls.some(([url, init]) => url === "/api/config" && (init as RequestInit | undefined)?.method === "POST")).toBe(false)
   })
 
   it("shows one category at a time and preserves edits across all three tabs when saving", async () => {
@@ -406,7 +439,7 @@ describe("ConfigDialog categories", () => {
     expect(editorInput()).toHaveValue("my-editor")
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const saved = mocks.authFetch.mock.calls.find((call) => call[1]?.method === "POST")
+    const saved = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/config" && call[1]?.method === "POST")
     expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({
       editorApp: "my-editor", agentExecutable: { source: "bundled" }, networkAccess: true, networkPassword: "secret",
     })

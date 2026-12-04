@@ -1,5 +1,5 @@
 import { orchestrationStore } from "../orchestration/storage"
-import { createAcpStore } from "./acpStore"
+import { createAcpStore, createAntigravityStore } from "./acpStore"
 import { join } from "node:path"
 import { descriptorFor } from "../../shared/session/agent-descriptors"
 import { instanceDirName, instanceSessionId, splitInstanceDirName, splitInstanceSessionId } from "../../shared/session/instances"
@@ -9,7 +9,7 @@ import { createCodexStore } from "./codexStore"
 import { createCopilotStore } from "./copilotStore"
 import type { AgentStore, SessionIdentity, SessionMeta } from "./types"
 
-const factories = { acp: createAcpStore, claude: (home: string) => createClaudeStore(join(home, "projects")), codex: createCodexStore, copilot: createCopilotStore }
+const factories = { acp: createAcpStore, antigravity: createAntigravityStore, claude: (home: string) => createClaudeStore(join(home, "projects")), codex: createCodexStore, copilot: createCopilotStore }
 const cache = new Map<string, AgentStore>()
 export function createInstanceStore(instance: ProviderInstance): AgentStore {
   const store = factories[instance.agent](instance.homeDir)
@@ -19,8 +19,10 @@ export function createInstanceStore(instance: ProviderInstance): AgentStore {
   return {
     ...store, instanceId: instance.id, descriptor: { ...descriptorFor(instance.agent), sessionFile: { ...store.descriptor.sessionFile, sessionId: (file) => { const id = store.descriptor.sessionFile.sessionId(file); return id ? qualify(id) : null } } },
     async listSessionFiles() { return (await store.listSessionFiles()).map((file) => ({ ...file, dirName: file.dirName ? dir(file.dirName) : null })) },
+    async listTranscripts() { return (await store.listTranscripts()).map((file) => ({ ...file, sessionId: qualify(file.sessionId), parentSessionId: file.parentSessionId ? qualify(file.parentSessionId) : null })) },
     async listedSessionFiles() { return (await store.listedSessionFiles()).map((file) => ({ ...file, dirName: file.dirName ? dir(file.dirName) : null })) },
     knownSessionFile: (id) => { const parts = splitInstanceSessionId(id); return parts.instanceId === instance.id ? store.knownSessionFile(parts.nativeId) : null },
+    catalogLacksSession: (id) => { const parts = splitInstanceSessionId(id); return parts.instanceId === instance.id ? store.catalogLacksSession(parts.nativeId) : Promise.resolve(true) },
     resolveSessionFile: (name, file) => store.resolveSessionFile(splitInstanceDirName(name).nativeDirName, file),
     findSessionFile: (id) => { const parts = splitInstanceSessionId(id); return parts.instanceId === instance.id ? store.findSessionFile(parts.nativeId) : Promise.resolve(null) },
     async transcriptRoot(path) { const root = await store.transcriptRoot(path); return root ? { ...root, rootSessionId: qualify(root.rootSessionId) } : null },

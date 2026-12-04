@@ -6,7 +6,7 @@ import { FULL_ACCESS_MODE, type PermissionMode } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import type { AgentKind } from "@/lib/agents"
 import { getPermissionModeOptions } from "./permissionOptions"
-import { PickerChip, PickerList, PickerOption, PickerPanel, PickerSectionLabel, pickerSideFor } from "./PickerShell"
+import { CHIP_LABEL, PickerChip, PickerList, PickerOption, PickerPanel, PickerSectionLabel, pickerSideFor } from "./PickerShell"
 
 interface PermissionPickerProps {
   agentKind: AgentKind
@@ -32,9 +32,9 @@ export function PermissionPicker({
 
   return (
     <Popover modal={false} open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<PickerChip aria-label={t("Permissions: {0}", { "0": t(current.label) })} className={cn(fullAccess && "text-warning hover:text-warning")} />}>
+      <PopoverTrigger render={<PickerChip aria-label={t("Permissions: {0}", { "0": t(current.label) })} title={t("Permissions: {0}", { "0": t(current.label) })} className={cn(fullAccess && "text-warning hover:text-warning")} />}>
         {fullAccess ? <ShieldAlert data-icon="inline-start" /> : <Shield data-icon="inline-start" />}
-        <span className="truncate">{t(current.label)}</span>
+        <span className={CHIP_LABEL}>{t(current.label)}</span>
       </PopoverTrigger>
       <PickerPanel side={pickerSideFor(isNewSession)} aria-label={t("Permissions")} className="w-80">
         <div className="p-1.5">

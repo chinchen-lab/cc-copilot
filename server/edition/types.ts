@@ -205,6 +205,40 @@ export interface EditionActivity {
   reportShareLogin(req: IncomingMessage, login: ShareLogin): void
 }
 
+// ── Deletions ────────────────────────────────────────────────────────
+
+/** A transcript a delete is about to remove, as the route resolved and checked it. */
+export interface DeletedTranscript {
+  /** The top-level session the transcript belongs to. */
+  sessionId: string
+  agent: AgentKind
+  dirName: string
+  fileName: string
+  filePath: string
+  /** False for a sub-agent's or a workflow's transcript filed under the session. */
+  isRootTranscript: boolean
+  /** Files beside the transcript that place it, such as the project it ran in; any may be missing. */
+  sidecars: string[]
+}
+
+/** A copy an edition kept of a transcript before it was deleted. */
+export interface KeptTranscript {
+  /** What the `session.delete` event adds about the copy. */
+  event: ActivityData
+  /** The delete failed after all: drop the copy. Never rejects. */
+  discard(): Promise<void>
+}
+
+/** What happens to a transcript a user deletes. */
+export interface EditionDeletions {
+  /**
+   * Runs once the session is stopped, before the agent's runtime removes the
+   * transcript. An edition may keep a copy here, and throws to refuse the
+   * delete when it cannot. Null when it keeps nothing.
+   */
+  keep(req: IncomingMessage, transcript: DeletedTranscript): Promise<KeptTranscript | null>
+}
+
 // ── Turns ────────────────────────────────────────────────────────────
 
 /** A send as its route took it: when the request's body arrived, which route sent it, and the session access was checked on. */
@@ -352,6 +386,36 @@ export interface EditionBrowsers {
   accountOf(name: string): string | null
 }
 
+// ── Agent connections ────────────────────────────────────────────────
+
+/** An MCP server of the edition's own that an agent reaches over HTTP on this host. */
+export interface AgentConnectionServer {
+  /** `[a-z0-9-]+`, unique among the servers. */
+  name: string
+  url: string
+}
+
+/** What an agent gets as it starts or resumes, beside what the host set up for it. */
+export interface AgentConnections {
+  servers: readonly AgentConnectionServer[]
+  /** What the servers authenticate the agent by, as a bearer. A secret: it never goes on a command line. */
+  bearer: string
+  /** Whether it keeps the accounts connected inside its own subscription. */
+  hostAccounts: boolean
+  /** Whether it keeps the MCP servers set up on the host or in the project. */
+  hostServers: boolean
+  /** Equal as long as an agent given these has nothing to be given anew. */
+  revision: string
+  /** Names the session of an agent that started before it had an id. Call it before the agent's first turn. */
+  bind(sessionId: string): void
+}
+
+/** An edition that gives agents MCP servers of its own, and decides which of the host's they keep. */
+export interface EditionConnections {
+  /** Null leaves the agent what the host set up. `sessionId` is null for a session without an id yet. */
+  forAgent(agent: AgentKind, sessionId: string | null): AgentConnections | null
+}
+
 // ── Unattended execution ─────────────────────────────────────────────
 
 /** What a caller asks to let run without them: these actions, on exactly this target. */
@@ -432,6 +496,7 @@ export interface EditionModule {
   readonly activity: EditionActivity
   readonly browsers: EditionBrowsers
   readonly turns: EditionTurns
+  readonly deletions: EditionDeletions
   readonly sessionSettings: EditionSessionSettings
   readonly notificationRetention: NotificationRetention
   /**
@@ -440,4 +505,12 @@ export interface EditionModule {
    * the edition cannot authorize unattended work.
    */
   readonly unattended?: EditionUnattended
+  /** Absent leaves every agent what the host set up. */
+  readonly connections?: EditionConnections
+  /**
+   * The folder the caller's work starts in until they choose another, as an
+   * absolute path inside what they may browse; null leaves the choice to them,
+   * as does an edition without it. Makes the folder when it is the caller's own.
+   */
+  readonly startFolder?: (req: IncomingMessage) => Promise<string | null>
 }

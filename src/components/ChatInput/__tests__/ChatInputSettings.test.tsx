@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event"
 import { ChatInputSettings } from "../ChatInputSettings"
 import { resetDynamicModelOptions, setDynamicModelOptions } from "@/lib/utils"
+import { _resetAgentAvailabilityForTests } from "@/lib/agents/availability"
 import { _resetProviderInstancesForTest } from "@/hooks/useProviderInstances"
 
 afterEach(() => {
@@ -10,6 +11,7 @@ afterEach(() => {
   vi.clearAllMocks()
   resetDynamicModelOptions()
   _resetProviderInstancesForTest()
+  _resetAgentAvailabilityForTests()
 })
 
 function openModelPicker(name: RegExp | string) {
@@ -284,7 +286,44 @@ describe("ChatInputSettings", () => {
     expect(within(panel).queryByRole("radio", { name: /Opus \(default\)/ })).not.toBeInTheDocument()
   })
 
-  it("locks the provider column for active sessions", () => {
+  describe("chips row", () => {
+    function renderChips(isNewSession: boolean) {
+      render(
+        <ChatInputSettings
+          agentKind="codex"
+          selectedModel="gpt-6-astra"
+          onModelChange={vi.fn()}
+          selectedEffort="high"
+          onEffortChange={vi.fn()}
+          permissionMode="default"
+          onPermissionModeChange={vi.fn()}
+          worktreeEnabled={false}
+          onWorktreeEnabledChange={vi.fn()}
+          isNewSession={isNewSession}
+        />,
+      )
+      return screen.getByRole("group", { name: "Session settings" }).firstElementChild
+    }
+
+    it("is quiet for a running session, with the same accessible names", () => {
+      const row = renderChips(false)
+
+      expect(row).toHaveAttribute("data-quiet")
+      const permissions = screen.getByRole("button", { name: "Permissions: Workspace" })
+      expect(row).toContainElement(permissions)
+      expect(permissions).toHaveAttribute("title", "Permissions: Workspace")
+    })
+
+    it("is not quiet for a new session, with the same accessible names", () => {
+      const row = renderChips(true)
+
+      expect(row).not.toHaveAttribute("data-quiet")
+      expect(screen.getByRole("button", { name: "Permissions: Workspace" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Worktree" })).toBeInTheDocument()
+    })
+  })
+
+  it("has no provider to choose for a running session", () => {
     render(
       <ChatInputSettings
         agentKind="claude"
@@ -297,10 +336,9 @@ describe("ChatInputSettings", () => {
     )
 
     const panel = openModelPicker(/^Claude · Default · High$/)
-    expect(within(panel).getByRole("radio", { name: "Claude" })).toBeChecked()
-    expect(within(panel).getByRole("radio", { name: "Codex" })).toHaveAttribute("aria-disabled", "true")
-    expect(within(panel).getByRole("radio", { name: "Copilot" })).toHaveAttribute("aria-disabled", "true")
-    expect(within(panel).getByText(/Fixed for this session/)).toBeInTheDocument()
+    expect(within(panel).getByRole("radiogroup", { name: "Model" })).toBeInTheDocument()
+    expect(within(panel).queryByRole("radiogroup", { name: "Provider" })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole("button", { name: "Set up another" })).not.toBeInTheDocument()
   })
 
   it("offers Ultracode for capable active Claude sessions and applies the toggle", async () => {

@@ -6,6 +6,7 @@ import { descriptorFor, isSessionUuid } from "../../shared/session/agent-descrip
 import { isWithinDir } from "../pathSafety"
 import { transcriptRootWithin, resolveCanonicalFileWithinRoot, statContainedFile } from "./containment"
 import { readCopilotSessionIdentity, readCopilotSessionMeta } from "./copilotMetadata"
+import { ownTranscripts } from "./transcriptInventory"
 import { addressFromTranscript, projectSessionFilesFromCatalog } from "./transcriptProjects"
 import {
   catalogListings,
@@ -58,6 +59,7 @@ export function createCopilotStore(homeDir = process.env.COPILOT_HOME || join(ho
     }
   }
 
+  const workspaceSidecars = (filePath: string) => [join(dirname(filePath), "workspace.yaml")]
   const catalogSource: StoreCatalogSource = {
     root: () => SESSIONS_DIR,
     listDir,
@@ -66,13 +68,14 @@ export function createCopilotStore(homeDir = process.env.COPILOT_HOME || join(ho
     readSessionMeta: readCopilotSessionMeta,
     // The identity may come from a later resume record or the workspace sidecar, so it is never final.
     identityIsFinal: () => false,
-    identitySidecars: (filePath) => [join(dirname(filePath), "workspace.yaml")],
+    identitySidecars: workspaceSidecars,
   }
   const catalog = createStoreCatalog(catalogSource)
 
   const copilotStore: AgentStore = {
     kind: "copilot",
     descriptor,
+    transcriptSidecars: workspaceSidecars,
 
     sessionsRoot: () => SESSIONS_DIR,
 
@@ -81,6 +84,8 @@ export function createCopilotStore(homeDir = process.env.COPILOT_HOME || join(ho
     },
 
     listSessionFiles: async () => (await walkStore(catalogSource, SESSIONS_DIR)).files,
+    // Sub-agents are events inside the parent transcript, never files of their own.
+    listTranscripts: async () => ownTranscripts(descriptor, (await walkStore(catalogSource, SESSIONS_DIR)).files),
 
     async resolveSessionFile(_dirName: string, fileName: string): Promise<string | null> {
       // Only the exact `<uuid>/events.jsonl` shape addresses a Copilot session;

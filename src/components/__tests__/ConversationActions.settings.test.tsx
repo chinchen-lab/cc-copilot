@@ -56,6 +56,7 @@ async function submitted(user: ReturnType<typeof userEvent.setup>, button = "Sta
 describe("provider handoff model settings", () => {
   it("sends the chosen model and effort with the next request", async () => {
     const user = await openActions()
+    await select(user, "Handoff provider", "Claude Code · Default profile")
     await select(user, "Model", "Opus 5.5")
     await select(user, "Reasoning effort", "Extra High")
     await user.type(screen.getByRole("textbox", { name: "Next request" }), "Review the changes")

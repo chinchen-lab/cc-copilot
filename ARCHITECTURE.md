@@ -1,8 +1,9 @@
 # Cogpit architecture — the agent layer
 
-Cogpit drives three agent CLIs: Claude Code, Codex and GitHub Copilot CLI. This
-document describes how the product stays one product instead of three, and how a
-fourth CLI is added.
+Cogpit drives four agent CLIs: Claude Code, Codex, GitHub Copilot CLI and
+Google Antigravity CLI, plus any agent that speaks the Agent Client Protocol
+(ACP). This document describes how the product stays one product instead of
+several, and how another CLI is added.
 
 The broader dependency rules — runtime layers, package boundaries, release
 gates — live in [`docs/architecture/README.md`](docs/architecture/README.md).
@@ -24,7 +25,7 @@ providers). The agent layer uses **agent**:
 
 | Term | What it is | Where it lives |
 | --- | --- | --- |
-| `AgentKind` | `"claude" \| "codex" \| "copilot"` | `shared/session/types.ts` |
+| `AgentKind` | `"claude" \| "codex" \| "copilot" \| "acp" \| "antigravity"` | `shared/session/types.ts` |
 | `AgentDescriptor` | Frozen data: dirName codecs, file naming, resume argv, launch flags, CLI install facts, config layout, context window, capabilities | `shared/session/agent-descriptors.ts` |
 | `AgentFormat` | Pure transcript grammar: detect, parse, append, status, metadata, turn boundaries | `shared/session/agents.ts` + one module per agent |
 | `AgentStore` | On-disk session storage (`node:fs`) | `server/agents/*Store.ts` |
@@ -73,8 +74,8 @@ Two properties keep this a DAG:
   transcript parsers along with it.
 
 Detection order is explicit rather than accidental: `AGENT_KINDS` is
-`["codex", "copilot", "claude"]`. Codex and Copilot carry positive
-discriminators; Claude is the terminal arm and its `detectsText` returns `true`
+`["acp", "codex", "copilot", "antigravity", "claude"]`. The others carry
+positive discriminators; Claude is the terminal arm and its `detectsText` returns `true`
 unconditionally. The *order* is the contract, so no implementation has to know
 about its siblings.
 
@@ -127,6 +128,8 @@ A lookup that finds no binary is not remembered, so a CLI installed while Cogpit
 
 `AgentCli.install` (official page, per-platform command) and `AgentCli.signIn` (argv for the CLI's own login) are the facts; `shared/session/agentFailures.ts` turns any agent's failure text and HTTP status into `not_installed`, `not_signed_in`, `http_status` or `other`, with the plain wording the UI shows. Each format maps its own failure records onto that: Claude's synthetic `isApiErrorMessage` reply, Codex's failed `task_complete`, Copilot's `session.error`. The derived status then ends the turn with `failure`, so `cogpit-session` reports outcome `error` and the conversation shows a sign-in card. Its Sign in button (and `/login` in the composer) names only the agent and the session's provider-account instance; the terminal panel, which registers itself as the runner (`src/lib/agents/signIn.ts`), sends that as a PTY `spawn` with `signIn: { agent, instanceId }`, and the server builds the launch in `server/agents/signIn.ts`: the binary Cogpit spawns (the bundled copy included) or the instance's own executable, `signIn.args`, the instance's home and config folders from the worker's environment builder, and `resolveAgentCommand` so a Windows npm shim runs through `cmd.exe`. Without a terminal the card shows the same launch as a command to copy: `signInCommand` from `/api/provider-updates` for the default account, the instance's `setupCommand` from `/api/provider-instances` for an administrator. `/api/agent-check` takes its sign-in command from the same builder (`agentSignInTerminalCommand`), so setup, Settings → Agents and the "Check agent setup" dialog show what the terminal runs, and their Sign in button starts that terminal sign-in where a terminal panel exists. The renderer's view of `/api/provider-updates` (`src/lib/agents/availability.ts`) is keyed by device scope, so another machine's answer is never shown. `server/agents/failureLog.ts` writes one line per failed start or turn with the classified reason.
 
+`AgentCli.codeMode` describes a mode a CLI allows only in its own interactive terminal (Claude Code's Code Mode): the environment that requests it and the argv for a chosen session id, a worktree, Cogpit's settings and a first prompt. With the `codeMode` setting on, `useNewSession` starts such a session through the terminal panel's runner (`src/lib/agents/codeMode.ts`) instead of `/api/create-and-send`: a PTY `spawn` with `codeMode: { agent, sessionId, resume, prompt, … }`, which `server/agents/codeMode.ts` turns into the launch (`cogpitAgentEnv` additions, shared with sign-in through `server/agents/terminalLaunch.ts`) and stamps the terminal's `metadata.sessionId`; no other spawn may carry one. It refuses a server whose edition signs accounts in, and a CLI whose home differs from the one Cogpit reads. Only the default account's sessions run this way: the terminal inherits the server's environment, credentials included, so a provider-account instance keeps its normal SDK sessions. The client waits on `/api/find-session` until the CLI has written the transcript, then opens it like any other, pausing while another machine is on screen and giving up when no terminal appears. The setting is kept per machine; a server whose `/api/config` has no `codeMode` field predates Code Mode and is offered none. A session started that way, or one whose resume the CLI refused as Code Mode, gets a composer that points at its terminal.
+
 ## Enforcement
 
 `bun run check:agents` (wired into `.github/workflows/quality.yml`) splits the
@@ -149,6 +152,23 @@ call sites. Comments count too — prose naming a CLI is how the knowledge leaks
 back in.
 
 Re-seed after a cleanup with `bun scripts/check-agents.ts --write`.
+
+## ACP agents
+
+`server/agents/acpRuntime.ts` drives any agent that speaks the Agent Client
+Protocol. `createAcpRuntime(profile)` owns the process, sessions, approvals,
+questions and the transcript; an `AcpProfile` supplies what differs: how to
+launch the agent, which config options a turn sets, which permission requests
+Cogpit answers itself, how tool calls map onto the timeline's tool cards, and
+which errors mean "sign in". Cogpit writes the transcript itself in Claude's
+grammar, under a header record naming the agent (`acpFormat` in
+`shared/session/agents.ts`), so parsing, status and summaries reuse Claude's.
+
+The generic `acp` kind runs whatever executable a provider instance names.
+`antigravity` (`server/agents/antigravityRuntime.ts`) runs `agy acp`: its
+session ids are the agent's own conversation ids, so `agy --conversation`
+resumes them, and its transcripts live in `ANTIGRAVITY_TRANSCRIPTS_DIR` under
+`~/.gemini`. A new ACP-speaking CLI is a descriptor plus a profile.
 
 ## How to add a fourth agent CLI
 
@@ -215,7 +235,8 @@ they block the new CLI.
 - Page and sidebar shells use `bg-canvas` / `bg-sidebar`. Layout wrappers stay transparent.
 - Cards, editors, tool results and controls use semantic backgrounds (`bg-card`, `bg-background`, `bg-muted`). Nested surfaces compound naturally. Components never check the selected theme.
 - Floating menus, sticky overlays and dialogs use `bg-popover`, an opaque color derived from the canvas and surface opacity so underlying text cannot bleed through.
-- `src/lib/themes.ts` owns theme choices, persistence and root classes. Both the startup module and `useTheme` call it. `build/themeBootstrap.ts` emits that module as a small blocking script for web and Electron, applying the saved theme before the app renders.
+- `src/lib/themes.ts` owns theme choices and root classes; `shared/contracts/appearance.ts` the ids. Each machine keeps its own theme in `appearance.local.json` in its data root (`GET`/`PUT /api/appearance`, also in `/api/hello` so a hub knows it before opening the machine). `src/lib/deviceThemes.ts` remembers what each machine wears in this browser, and `build/themeBootstrap.ts` emits a small blocking script for web and Electron that applies the active machine's theme before the app renders.
+- `.theme-scope` gives an element's subtree its own theme, whatever `<html>` wears: DeviceRoot puts each machine's pane in its machine's theme, so two machines side by side during a swipe each look like themselves. `<html>` (and so everything portaled to `<body>`) wears the active machine's theme. The `dark:` variant and `.color-scheme-inverse` answer to the nearest scope.
 - `src/plugins/runtimeContext.ts` derives the public color-token names from the stylesheet. The sandbox shell applies tokens, mode, locale and motion preferences before plugin code runs and updates them on host events. Plugins use `@cogpit/plugin-ui` without their own theme effects.
 - The shared `HighlightedEditor` serves project files and configuration files. Shiki follows the root mode. `readTerminalTheme` adapts the same tokens to xterm; its canvas and viewport remain transparent, and theme changes preserve the terminal instance and output.
 
@@ -231,6 +252,14 @@ whose defaults are personal), and the renderer only through `src/edition/` (type
 that default to nothing, loaded lazily when a server reports another edition).
 `bun run check:architecture` keeps every other file from naming the package. Edition packages
 document themselves.
+
+Through the optional `connections` hook an edition gives an agent MCP servers of its own as it
+starts or resumes (`connectionsForAgent`), and may keep the host's MCP servers and account
+connectors from it. Agents whose descriptor has the `connections` capability take them:
+`server/agents/launchConnections.ts` for SDK sessions, `codexSessionConfig.ts` for app-server
+threads, which are reloaded once their connections change. `server/agents/hostPrompts.ts`
+raises a prompt on a session from the server itself; it travels and is answered like an agent's
+elicitation, and may name who alone can answer it.
 
 ## Durable conversations and provider instances
 

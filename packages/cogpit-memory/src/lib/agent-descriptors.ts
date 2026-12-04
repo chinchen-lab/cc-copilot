@@ -31,6 +31,8 @@ export interface AgentCapabilities {
   readonly worktrees: boolean
   /** MCP server configuration can be passed at spawn time. */
   readonly mcp: boolean
+  /** Takes MCP servers of Cogpit's own, chosen per session. */
+  readonly connections: boolean
   /** `/slash` command discovery and expansion. */
   readonly slashCommands: boolean
   /** The Workflow tool writes run state Cogpit can read back. */
@@ -113,12 +115,15 @@ export interface AgentCapabilities {
    * tail, or the runtime's own turn state for a CLI whose transcript lags it.
    */
   readonly turnLiveness: "transcript" | "runtime"
-  /** Partial assistant output is published on the stream bus while a turn runs. */
-  readonly tokenStreaming: boolean
   /** Branching is a fork RPC on the CLI rather than a copied and cut transcript. */
   readonly nativeFork: boolean
   /** A title can be given to a session when it is created. */
   readonly namedSessions: boolean
+  /**
+   * A question the agent asked can be skipped, or set aside by a chat message,
+   * and the agent is told which.
+   */
+  readonly skipQuestions: boolean
 }
 
 // ── Descriptor ──────────────────────────────────────────────────────────────
@@ -229,6 +234,24 @@ export interface AgentSignIn {
   readStatus(report: AgentSignInReport): boolean | "unknown"
 }
 
+/**
+ * A mode the CLI turns on only in its own interactive terminal, refusing it to
+ * every programmatic launch Cogpit makes. Cogpit can still start a session in
+ * it, by running the CLI in the terminal panel instead of driving it.
+ */
+export interface AgentTerminalMode {
+  /** Environment that asks the CLI for the mode. */
+  readonly env: Readonly<Record<string, string>>
+  /** argv that starts a new session under an id Cogpit chose. */
+  newSession(sessionId: string): string[]
+  /** argv every launch carries: the settings Cogpit gives its own sessions. */
+  readonly settingsArgs: readonly string[]
+  /** argv that submits a first prompt, kept apart from the flags before it. */
+  prompt(text: string): string[]
+  /** What the mode needs that a person may not have, said where it is turned on. */
+  readonly requirement: string
+}
+
 /** How a CLI shows up in the machine's process listing. */
 export interface AgentProcessMatch {
   /**
@@ -282,10 +305,18 @@ export interface AgentCli {
    */
   readonly requiresConfiguration?: boolean
   readonly homeIsDiscoverable: boolean
+  /**
+   * Variables a provider-account instance sets for this CLI, in its sessions
+   * and its sign-in alike, so the sign-in stays in the instance's own home
+   * instead of a store every profile on the machine shares.
+   */
+  readonly instanceEnv?: Readonly<Record<string, string>>
   readonly process: AgentProcessMatch
   /** Null for an agent Cogpit is told how to launch rather than one a person installs. */
   readonly install: AgentInstallGuide | null
   readonly signIn: AgentSignIn | null
+  /** Code Mode, which runs only in the CLI's own terminal; null for a CLI without one. */
+  readonly codeMode: AgentTerminalMode | null
 }
 
 // ── Config-file layout ──────────────────────────────────────────────────────
@@ -639,15 +670,18 @@ const claude: AgentDescriptor = {
   },
   launchArgs: {
     permissions: (permissions) => {
-      // A missing mode is NOT a bypass: it falls back to the safe default.
+      // As flags, a missing mode starts the CLI asking first. A session the SDK
+      // runtime starts without one runs in bypass instead (server/sdk-session.ts).
       if (!permissions?.mode) return ["--permission-mode", "default"]
-      if (permissions.mode === "bypassPermissions") return ["--dangerously-skip-permissions"]
+      // Full access still keeps the tools the user denied outright.
+      const denied = (permissions.disallowedTools ?? []).flatMap((tool) => ["--disallowedTools", tool])
+      if (permissions.mode === "bypassPermissions") return ["--dangerously-skip-permissions", ...denied]
       return [
         ...(CLAUDE_PERMISSION_MODES.has(permissions.mode)
           ? ["--permission-mode", permissions.mode]
           : []),
         ...(permissions.allowedTools ?? []).flatMap((tool) => ["--allowedTools", tool]),
-        ...(permissions.disallowedTools ?? []).flatMap((tool) => ["--disallowedTools", tool]),
+        ...denied,
       ]
     },
     model: (model) => flag("--model", model),
@@ -700,6 +734,14 @@ const claude: AgentDescriptor = {
         }
       },
     },
+    codeMode: {
+      env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" },
+      newSession: (sessionId) => ["--session-id", sessionId],
+      // The same layer server/sdk-session.ts gives the sessions it starts.
+      settingsArgs: ["--settings", JSON.stringify({ autoCompactEnabled: true })],
+      prompt: (text) => ["--", text],
+      requirement: "It needs Opus 5.5, Sonnet 5.5 or a later model.",
+    },
   },
   config: {
     rootDirName: ".claude",
@@ -738,6 +780,7 @@ const claude: AgentDescriptor = {
   capabilities: {
     worktrees: true,
     mcp: true,
+    connections: true,
     slashCommands: true,
     workflows: true,
     agentTeams: true,
@@ -766,9 +809,9 @@ const claude: AgentDescriptor = {
     toolPermissionRules: true,
     settingsApply: "live",
     turnLiveness: "transcript",
-    tokenStreaming: true,
     nativeFork: false,
     namedSessions: true,
+    skipQuestions: true,
   },
 }
 
@@ -890,6 +933,7 @@ const codex: AgentDescriptor = {
         return /not logged in/i.test(`${stdout}\n${stderr}`) ? false : "unknown"
       },
     },
+    codeMode: null,
   },
   config: {
     rootDirName: ".codex",
@@ -913,6 +957,7 @@ const codex: AgentDescriptor = {
   capabilities: {
     worktrees: true,
     mcp: false,
+    connections: true,
     slashCommands: true,
     workflows: false,
     agentTeams: false,
@@ -941,10 +986,10 @@ const codex: AgentDescriptor = {
     toolPermissionRules: true,
     settingsApply: "next-turn",
     turnLiveness: "runtime",
-    tokenStreaming: true,
     nativeFork: false,
     // Codex derives its own thread name.
     namedSessions: false,
+    skipQuestions: false,
   },
 }
 
@@ -1033,6 +1078,7 @@ const copilot: AgentDescriptor = {
       statusArgs: null,
       readStatus: () => "unknown",
     },
+    codeMode: null,
   },
   config: {
     rootDirName: ".copilot",
@@ -1058,6 +1104,7 @@ const copilot: AgentDescriptor = {
   capabilities: {
     worktrees: false,
     mcp: false,
+    connections: false,
     slashCommands: true,
     workflows: false,
     agentTeams: false,
@@ -1089,9 +1136,9 @@ const copilot: AgentDescriptor = {
     toolPermissionRules: true,
     settingsApply: "next-turn",
     turnLiveness: "runtime",
-    tokenStreaming: false,
     nativeFork: true,
     namedSessions: true,
+    skipQuestions: false,
   },
 }
 
@@ -1104,7 +1151,83 @@ const acp: AgentDescriptor = {
   launchArgs: { permissions: () => [], model: () => [], effort: () => [], fastTier: () => [] },
   cli: { ...copilot.cli, packageName: "", homebrew: null, wingetId: null, selfUpdate: null, requiresConfiguration: true, homeDirName: ".cogpit-acp", homeEnvVar: "COGPIT_ACP_HOME", homeIsDiscoverable: true, installMarker: "projects", install: null, signIn: null },
   config: { ...copilot.config, rootDirName: ".cogpit-acp", instructions: [], settings: [], skillsDir: null },
-  capabilities: { ...copilot.capabilities, slashCommands: false, undo: false, redo: false, nativeRewind: false, nativeFork: false, midTurnSteering: false, activeNotifications: false, externalProcesses: false, autoPermissionMode: "never", toolPermissionRules: false, sessionScopedPermissionMode: true, namedSessions: false, tokenStreaming: true, imageInput: false },
+  capabilities: { ...copilot.capabilities, slashCommands: false, undo: false, redo: false, nativeRewind: false, nativeFork: false, midTurnSteering: false, activeNotifications: false, externalProcesses: false, autoPermissionMode: "never", toolPermissionRules: false, sessionScopedPermissionMode: true, namedSessions: false, imageInput: false },
+}
+
+/**
+ * Where, inside the Antigravity CLI's home, Cogpit keeps its own transcript of
+ * each session. The CLI's conversations are protobuf databases, so Cogpit
+ * records what it drives instead of reading them back.
+ */
+export const ANTIGRAVITY_TRANSCRIPTS_DIR = "antigravity-cli/cogpit-sessions"
+
+/**
+ * Google's Antigravity CLI. Cogpit drives `agy acp` over the Agent Client
+ * Protocol and names each transcript by the agent's conversation id, so
+ * `agy --conversation` reopens it in a terminal.
+ */
+const antigravity: AgentDescriptor = {
+  ...acp, kind: "antigravity", displayName: "Antigravity", binName: "agy",
+  dirName: base64DirNameCodec("agy__"),
+  resume: {
+    command: (sessionId, cwd) => {
+      // An account instance's sign-in lives in its own home, which a plain terminal does not use.
+      if (splitInstanceSessionId(sessionId).instanceId !== "default") return "Resume this session in Cogpit"
+      return cwd ? `cd ${shellQuote(cwd)} && agy --conversation ${sessionId}` : `agy --conversation ${sessionId}`
+    },
+    args: (sessionId) => ["--conversation", sessionId],
+  },
+  launchArgs: {
+    permissions: (permissions) => {
+      switch (permissions?.mode) {
+        case "bypassPermissions": return ["--dangerously-skip-permissions"]
+        case "acceptEdits": return ["--mode", "accept-edits"]
+        case "plan": return ["--mode", "plan"]
+        default: return []
+      }
+    },
+    model: (model) => flag("--model", model),
+    effort: (effort) => flag("--effort", effort),
+    fastTier: () => [],
+  },
+  cli: {
+    ...acp.cli,
+    homebrew: { name: "antigravity-cli", cask: true },
+    wingetId: "Google.AntigravityCLI",
+    selfUpdate: { args: ["update"], matches: (path) => path.endsWith("/.local/bin/agy") || path.endsWith("/.local/bin/agy.exe") },
+    requiresConfiguration: false,
+    homeDirName: ".gemini",
+    // The CLI only moves with HOME; this places an account instance's transcripts.
+    homeEnvVar: "COGPIT_ANTIGRAVITY_HOME",
+    installMarker: "antigravity-cli/conversations",
+    // A Google sign-in goes to the OS keyring, one entry for every profile,
+    // unless the CLI believes it runs over SSH; then it uses a file in its home.
+    instanceEnv: { SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0" },
+    process: { by: "executable", sessionIdFromCommand: (command) => commandCapture(command, new RegExp(`(?:--conversation|--resume|-r)(?:=|\\s+)(${ARGV_SESSION_ID})`)) },
+    install: {
+      page: "https://antigravity.google/docs/cli/install",
+      command: (platform) => platform === "win32"
+        ? "irm https://antigravity.google/cli/install.ps1 | iex"
+        : "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    },
+    // `agy acp --login` prints a Google sign-in link and reads the code back.
+    // There is no offline status command: only a session start proves a sign-in.
+    signIn: { args: ["acp", "--login"], envVars: [], statusArgs: null, readStatus: () => "unknown" },
+  },
+  config: {
+    ...acp.config,
+    rootDirName: ".gemini",
+    instructions: [
+      { in: "root", path: "GEMINI.md", scopes: ["global"] },
+      { in: "root", path: "AGENTS.md", scopes: ["global"] },
+      { in: "scope", path: "GEMINI.md", scopes: ["project"] },
+      { in: "scope", path: "AGENTS.md", scopes: ["project"] },
+    ],
+    skillsDir: "config/skills",
+  },
+  contextWindow: { defaultLimit: 1_000_000, limits: [], compactBuffer: 0, extendedContext: null },
+  // Thinking levels come from the live catalog, for the model the agent reported them for.
+  capabilities: { ...acp.capabilities, sessionScopedPermissionMode: undefined, imageInput: true, reasoningEffort: true },
 }
 
 // ── Registry ────────────────────────────────────────────────────────────────
@@ -1114,10 +1237,18 @@ const DESCRIPTORS: Readonly<Record<AgentKind, AgentDescriptor>> = Object.freeze(
   codex,
   copilot,
   acp,
+  antigravity,
 })
 
 export function descriptorFor(kind: AgentKind): AgentDescriptor {
   return DESCRIPTORS[kind]
+}
+
+/** The command that continues a Code Mode session in a terminal; null for an agent without Code Mode. */
+export function codeModeResumeCommand(kind: AgentKind, sessionId: string): string | null {
+  const { cli, resume } = descriptorFor(kind)
+  if (!cli.codeMode) return null
+  return [...Object.entries(cli.codeMode.env).map(([key, value]) => `${key}=${value}`), resume.command(sessionId)].join(" ")
 }
 
 export function allDescriptors(): readonly AgentDescriptor[] {

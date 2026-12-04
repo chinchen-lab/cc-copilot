@@ -2,7 +2,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path"
 import { createHash } from "node:crypto"
 import { realpath } from "node:fs/promises"
 import type { IncomingMessage } from "node:http"
-import { CONTRACT_LIMITS, connectionResourceDependencies, isDraftMethod, evaluateCompatibility, supportsPluginHost, parseIntegrationRequest, parseJson, parseMethodResult, SETTINGS_STORAGE_KEY, validateSettings, type PluginMedia, type PluginIntegrationRequest, type ClientRuntimeDescriptor, type ConnectionDefinition, type JsonValue, type PluginRequest } from "@cogpit/plugin-contracts"
+import { CONTRACT_LIMITS, connectionResourceDependencies, isDraftMethod, evaluateCompatibility, supportsPluginHost, parseIntegrationRequest, parseJson, parseMethodResult, SETTINGS_STORAGE_KEY, validateSettings, HTML_MIME, type PluginMedia, type PluginPublishContribution, type PluginIntegrationRequest, type ClientRuntimeDescriptor, type ConnectionDefinition, type JsonValue, type PluginRequest } from "@cogpit/plugin-contracts"
 import type { PluginScope, PluginStoreSnapshot } from "../../shared/contracts/plugins"
 import type { PluginConnectionSnapshot, PluginConnectionTarget, PluginResourceSelection } from "../../shared/contracts/pluginConnections"
 import { getInstanceId } from "../routes/hello"
@@ -11,7 +11,7 @@ import { PluginLeaseManager, type PluginLease } from "./leases"
 import { PluginProjects } from "./projects"
 import { pluginRuntimeDescriptor } from "./runtime"
 import { openPluginStore, type PluginStore } from "./store"
-import { inspectPackage } from "./package"
+import { inspectPackage, type InspectedPackage } from "./package"
 import { PluginConnectionStore, type PluginDataNamespace, type SavedPluginConnection } from "./connectionStore"
 import { PluginStateStore } from "./stateStore"
 import { PluginDataError, type DataGuard } from "./privateStore"
@@ -46,6 +46,16 @@ const allowed = () => {}
 const LEGACY_IMPORT_WARNING = "Legacy ClickUp settings could not be imported. Connect ClickUp or import the saved settings from Connections."
 const unavailable = (): never => { throw new PluginDataError("CAPABILITY_UNAVAILABLE", "Plugin capability is unavailable") }
 const canceled = (): never => { throw new PluginDataError("CANCELED", "Plugin operation was canceled") }
+const MAX_INSPECTED_PACKAGES = 8
+/** Where a plugin published a page, and the name it answers to on that host. */
+export interface PublishedPage { title: string; url: string; slug: string }
+const PUBLISHED_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._~-]{0,127}$/
+function isPublicPageUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return value.length <= 2048 && url.protocol === "https:" && !url.username && !url.password
+  } catch { return false }
+}
 function result<T>(value: ConnectionResult<T>): T {
   if (value.ok) return value.data
   throw new PluginDataError(value.error, value.error === "RESOURCE_REQUIRED" ? "Select the required connection resources" : "Connection operation failed")
@@ -73,6 +83,8 @@ export class PluginManager {
   private readonly installationChanges = new Set<string>()
   private dataDeletionQueue: Promise<void> = Promise.resolve()
   private readonly legacyRateKeys = new Map<string, string>()
+  /** Packages are content-addressed, so a digest inspected once never needs re-reading for the next call. */
+  private readonly inspectedPackages = new Map<string, InspectedPackage>()
   private readonly root: string
   private unregisterSkills?: () => void
   private unregisterWorktreeSetup?: () => void
@@ -184,7 +196,7 @@ export class PluginManager {
     let bytes = 0
     for (const plugin of candidates) {
       if (plugin.scope.type !== "all" && (!project || !plugin.scope.projectIds.includes(project.id))) continue
-      const inspected = inspectPackage(await this.store.payload(plugin.selectedDigest), plugin.manifest.publisher)
+      const inspected = await this.inspected(plugin.selectedDigest, plugin.manifest.publisher)
       for (const skill of plugin.manifest.contributes.skills ?? []) {
         const source = inspected.files.get(skill.source)!.bytes.toString("utf8")
         const section = `Plugin skill ${plugin.id}:${skill.id} — ${skill.title}\n${skill.description}\n${source}`
@@ -274,11 +286,20 @@ export class PluginManager {
     }
     try {
       await guard()
-      const payload = await this.store.payload(plugin.selectedDigest)
+      const inspected = await this.inspected(plugin.selectedDigest, plugin.manifest.publisher)
       check()
-      const inspected = inspectPackage(payload, plugin.manifest.publisher)
       return { binding, plugin, revision, scope, inspected, projectId: target.projectId, workspacePath: lease?.workspacePath ?? null, signal, guard, check, leaseId: lease?.id, dispose: () => { disposed = true; unsubscribe() } }
     } catch (error) { unsubscribe(); if (error instanceof PluginDataError || error instanceof PluginAuthorizationError) throw error; return unavailable() }
+  }
+
+  private async inspected(digest: string, publisher: string): Promise<InspectedPackage> {
+    const key = `${publisher}\0${digest}`
+    const cached = this.inspectedPackages.get(key)
+    if (cached) return cached
+    const inspected = inspectPackage(await this.store.payload(digest), publisher)
+    if (this.inspectedPackages.size >= MAX_INSPECTED_PACKAGES) this.inspectedPackages.delete(this.inspectedPackages.keys().next().value!)
+    this.inspectedPackages.set(key, inspected)
+    return inspected
   }
 
   private connection(context: Awaited<ReturnType<PluginManager["context"]>>, id: string) {
@@ -425,7 +446,7 @@ export class PluginManager {
       if (input.projectPath !== undefined) {
         if (!isAbsolute(input.projectPath)) throw new PluginDataError("RESOURCE_REQUIRED", "Choose an absolute workspace path")
         try { projectPath = await realpath(input.projectPath) } catch { throw new PluginDataError("RESOURCE_REQUIRED", "The selected project is unavailable") }
-        const project = projectForPath(projectPath, await this.projects.list(true))
+        const project = projectForPath(projectPath, await this.projects.list()) ?? projectForPath(projectPath, await this.projects.list(true))
         if (!project) throw new PluginDataError("PERMISSION_REQUIRED", "The selected project is not available to plugins")
         projectId = project.id
       }
@@ -441,9 +462,9 @@ export class PluginManager {
       }
       const guard = async () => {
         check()
+        // Re-inspect only this workspace; a forced inventory of every project took seconds per guard.
         try {
-          await this.projects.resolve(projectId)
-          if (projectPath && projectForPath(await realpath(projectPath), await this.projects.list(true))?.id !== projectId) throw new Error("Project identity changed")
+          if (projectPath) await this.projects.resolveWorkspace(projectId, await realpath(projectPath))
         } catch { throw new PluginDataError("RESOURCE_REQUIRED", "The selected project is unavailable") }
         check()
       }
@@ -719,6 +740,47 @@ export class PluginManager {
         try { text = select(answer, dictation.text) } catch { text = null }
         if (typeof text !== "string" || text.length > CONTRACT_LIMITS.composerBytes) throw new PluginDataError("INVALID_RESPONSE", "The service did not return a transcript")
         return { text }
+      } finally { this.mediaActive-- }
+    } finally { context.dispose() }
+  }
+
+  /**
+   * Sends a view's finished page to the plugin's publish operation and returns where it now lives. With `slug`, the page
+   * replaces the one published under that name.
+   */
+  async publish(req: IncomingMessage, leaseId: string, html: string, slug: string | undefined, options: { signal?: AbortSignal } = {}): Promise<PublishedPage> {
+    const page = { mimeType: HTML_MIME, bytes: Uint8Array.from(Buffer.from(html)).buffer }
+    return this.withPublisher(req, leaseId, options, async (publish, execute) => {
+      const answer = await execute(executor => executor.upload({ operation: publish.operation, args: slug === undefined ? {} : { slug } }, page))
+      let url: JsonValue, name: JsonValue
+      try { url = select(answer, publish.url); name = select(answer, publish.slug) } catch { url = null; name = null }
+      if (typeof url !== "string" || !isPublicPageUrl(url) || typeof name !== "string" || !PUBLISHED_SLUG.test(name)) throw new PluginDataError("INVALID_RESPONSE", "The host did not return the page's address")
+      return { title: publish.title, url, slug: name }
+    })
+  }
+
+  /** Takes down the page the plugin published under `slug`. */
+  async unpublish(req: IncomingMessage, leaseId: string, slug: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+    await this.withPublisher(req, leaseId, options, (publish, execute) => execute(executor => executor.request({ operation: publish.unpublish, args: { slug } })))
+  }
+
+  private async withPublisher<T>(req: IncomingMessage, leaseId: string, options: { signal?: AbortSignal },
+    run: (publish: PluginPublishContribution, execute: (call: (executor: Awaited<ReturnType<PluginManager["executor"]>>) => Promise<ConnectionResult<JsonValue>>) => Promise<JsonValue>) => Promise<T>): Promise<T> {
+    const lease = this.resolveLease(req, leaseId)
+    const context = await this.context(req, { pluginId: lease.pluginId, projectId: lease.projectKey }, { authorize: () => { this.resolveLease(req, leaseId) }, signal: options.signal }, lease)
+    try {
+      const publish = context.plugin.manifest.contributes.publish
+      if (!publish) throw new PluginDataError("PERMISSION_REQUIRED", "This plugin does not publish views")
+      const connection = this.connection(context, publish.connection)
+      if (!connection.connection.secret) throw new PluginDataError("CONNECTION_REQUIRED", "Configure this connection in host settings")
+      if (this.mediaActive >= 4) throw new PluginDataError("RATE_LIMITED", "Too many uploads")
+      this.mediaActive++
+      try {
+        return await run(publish, async call => {
+          const answer = await this.provider(context, async () => result(await call(await this.executor(context, connection))))
+          await context.guard()
+          return answer
+        })
       } finally { this.mediaActive-- }
     } finally { context.dispose() }
   }

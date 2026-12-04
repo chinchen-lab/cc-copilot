@@ -4,8 +4,8 @@
 
 Any code change MUST account for its impact on existing tests. Before considering a change complete:
 
-1. Run **both** suites and ensure all tests pass — the repo has two, and neither
-   command runs the other's tests:
+1. Run **every** suite and ensure all tests pass — the repo has three, and none
+   of the commands runs another's tests:
    - `bun run test` — Vitest, covering `src/`, `server/`, `electron/` and,
      when its submodule is checked out, the edition package in
      `editions/team/`. Test files follow the pattern `src/**/__tests__/*.test.ts`,
@@ -20,19 +20,23 @@ Any code change MUST account for its impact on existing tests. Before considerin
      `bun:test` suite, under `packages/cogpit-memory/src/**/__tests__/`. It has
      a separate CI step. `bun run test` at the root does **not** include it, so
      a change to `packages/cogpit-memory/` is unverified until you run this too.
+   - The Rust workspace (`crates/`): `cargo fmt --all --check`,
+     `cargo clippy --all-targets -- -D warnings` and `cargo test`. `bun run
+     test` builds the `cogpit-core` binary first (`bun run build:core`),
+     because every composition the suite boots spawns it; that needs the Rust
+     toolchain from https://rustup.rs (`rust-toolchain.toml` pins it).
 2. If you changed behavior in a hook or module, check for a corresponding test file in `__tests__/` and update affected tests to match the new behavior
 3. If you added new behavior, add test coverage for it
 4. Never leave tests broken — fixing tests is part of the change, not a separate task
 
-`packages/cogpit-memory`'s three sqlite-backed files — `search-index.test.ts`,
-`commands/search.test.ts` and `commands/index-cmd.test.ts` — report every test
-passing and then segfault in `bun:sqlite` at teardown on Bun 1.4.0-canary.1.
-That crash predates any current work and takes down a whole-package `bun test`
-run, so run those three files individually to read their results.
+If a whole-package `bun test` in `packages/cogpit-memory` crashes in `bun:sqlite`
+at teardown (seen on Bun 1.4.0-canary.1, not on 1.4.3), run its sqlite-backed
+test files individually to read their results.
 
 ## Agent Layer
 
-Cogpit drives three agent CLIs. New agent-specific knowledge belongs in
+Cogpit drives four agent CLIs (Claude Code, Codex, Copilot, Antigravity) and
+any ACP agent. New agent-specific knowledge belongs in
 `server/agents/`, `src/lib/agents/` and the `shared/session/` agent modules.
 
 Everything else asks the layer instead: `descriptorFor(kind)` /
@@ -84,11 +88,78 @@ and `shared/contracts/identity.ts`: no other file may compare an edition with
 `"team"` or name a `/api/team/` path. Core asks the `EditionModule` hooks or
 the renderer's UI slots instead.
 
+## Usage Data
+
+`server/telemetry/` records anonymous usage events on the server and sends them
+to `telemetry.cogpit.dev`, the Worker in `packages/telemetry-ingest/`, which
+adds a coarse location and forwards to PostHog. Every event and its properties
+are typed in `server/telemetry/events.ts`; values must stay short tokens,
+numbers or booleans, and model names go through `publicModelName`. Adding,
+changing or removing an event, a property or a counted feature means updating
+`docs/telemetry.md` in the same change: it is the public promise of what is
+sent.
+
 ## Adding New API Routes
 
 Define the route module under `server/routes/` and register it once in
 `server/api-routes.ts`. Vite, Electron, and standalone composition consume that
 canonical ordered registry.
+
+## Rust Core
+
+`cogpit-core` (`crates/`, mapped in `crates/README.md`) is a loopback sidecar
+the TS server supervises (`server/core/`); it runs the terminals and the file
+and git routes. TS stays the front door: a route ported to Rust keeps its id
+in `server/api-routes.ts`, its handler becomes `forwardToCore`, and its TS
+implementation is deleted in the same change. Feature crates mount in
+`crates/cogpit-core/src/routes/mod.rs`. Packaged apps pass their bundled
+binary to the server as `coreBin`, never through `COGPIT_CORE_BIN`, which
+every agent and terminal would inherit. See `docs/architecture/rust-core.md`.
+
+## Desktop App
+
+`electron/` is the desktop app on macOS, Linux and Windows. The main process
+(`electron/main.ts`) runs the server in a utility process
+(`electron/server-worker.ts`, Node) and loads the renderer from it; the
+renderer reaches the main process only through `electron/preload.ts`
+(`window.electronUpdater`, `window.electronPerformance`). electron-builder
+(`electron-builder.yml`) puts `cogpit-core` in `resources/bin/` from
+`core-dist/<platform>-<arch>/`, and `build/requireCore.mjs` refuses a package
+without it. Updates: electron-updater on Windows and Linux, Cogpit's own
+bundle swap on macOS (`electron/macBundleUpdate.ts`), both reading the
+release's `latest*.yml`. `bun run electron:dev` runs it from source;
+`bun run electron:update` builds this checkout and installs it over
+`/Applications/Cogpit.app` (macOS). `docs/development.md` has the details.
+
+## Releases
+
+A `v*` tag runs `.github/workflows/release.yml`, which starts everything at
+once: `cogpit-core` for five targets (`core.yml`), the desktop app per
+platform (`build`) and the npm packages (`npm-pack`), which pick up their
+cores when ready (`.github/actions/await-artifacts`), plus Quality with the
+edition package. For the public Quality it waits on the master push's run for
+the tagged commit, and runs its own only when there is none. `publish` checks
+the update manifests, then ships the GitHub release and npm once both quality
+runs pass; a failed public run gets its failed jobs rerun once first. Then
+`aur.yml` publishes the release to the AUR; dispatch it with a tag to publish
+or repair one by hand.
+`workflow_dispatch` on a branch dry-runs everything up to
+the checks in `publish` with the public edition and publishes nothing. The tag
+must equal `package.json`'s version.
+
+A `chore: release` commit that only bumps `package.json`'s version reuses its
+parent's green Quality run instead of running its own. Push it on its own once
+master is green: the release then has the account's runners to itself and
+publishes in about five minutes.
+
+Quality (`.github/workflows/quality.yml`) shards the Vitest suite across Linux
+runners, merging their coverage in one job, and runs the `node` project (the
+suites that touch the OS) on Windows. CI builds `generated/` once per job
+(`.github/actions/setup-js` caches it and sets `COGPIT_GENERATED_BUILT`) and restores
+`cogpit-core` from a cache keyed on the Rust sources
+(`.github/actions/core-binary`); master pushes that change the core run
+`core.yml` so the next release finds its binaries cached. The account runs at
+most 20 jobs at once, so a new job or shard has to pay for itself.
 
 ## App Icon
 
@@ -129,6 +200,16 @@ so anything landed there is lost on the next sync. The push needs the
 running its tests, package-contract build and `npm publish`. The release commit
 does not need to keep `packages/cogpit-cli/package.json` synchronized with the
 app version. The tag is the source of truth for the published launcher.
+
+Its `dependencies` are the packages the bundled server imports, each with the
+same spec as the root `package.json`. `bun run --cwd packages/cogpit-cli
+test:contracts` fails on a missing one or a different spec, so bumping one at
+the root means bumping it here too.
+
+The package carries a prebuilt `cogpit-core` per platform in
+`dist/core/<platform>-<arch>/` and starts the server on the one for the
+computer it runs on. `build-npm.mjs` copies them from `COGPIT_CORE_DIST` (the
+release's `core` job artifacts) or, without it, this checkout's own build.
 
 ## External Session API
 
@@ -206,9 +287,10 @@ The timeline renders markdown image syntax inline, and the same syntax plays
 videos: `![alt](/absolute/path.png)` or `![alt](/absolute/path.webm)`.
 Images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `bmp`, `ico`, `avif`) open
 in the zoomable viewer; videos (`mp4`, `m4v`, `webm`, `mov`) play with controls
-and seeking. Local paths go through `/api/local-file`, which serves byte ranges
-for video. `shared/mediaTypes.ts` is the one list of extensions and MIME
-types both sides use. Remote `https://` media is blocked by the app's CSP.
+and seeking. Local paths go through `/api/local-file`, which the Rust core
+serves with byte ranges for video. `shared/mediaTypes.json` is the one list of
+extensions and MIME types: the renderer reads it through
+`shared/mediaTypes.ts` and the core compiles it in. Remote `https://` media is blocked by the app's CSP.
 When you have a screenshot or recording to show, put the `![alt](src)` line in
 the message you write. A tool result that displays it to you does not display it
 to the user. Show milestones and evidence, not every step.

@@ -11,6 +11,21 @@ describe("an edition's unattended hook", () => {
   })
 })
 
+describe("an edition's connections hook", () => {
+  it("is optional, but checked member by member when present", () => {
+    expect(missingEditionMembers({ ...PERSONAL_EDITION, connections: {} })).toEqual(["connections.forAgent"])
+    expect(missingEditionMembers({ ...PERSONAL_EDITION, connections: { forAgent: () => null } })).toEqual([])
+  })
+})
+
+describe("an edition's start folder", () => {
+  it("is optional, but must be a function when present", () => {
+    expect(missingEditionMembers({ ...PERSONAL_EDITION, startFolder: undefined })).toEqual([])
+    expect(missingEditionMembers({ ...PERSONAL_EDITION, startFolder: async () => null })).toEqual([])
+    expect(missingEditionMembers({ ...PERSONAL_EDITION, startFolder: "/home" })).toEqual(["startFolder"])
+  })
+})
+
 describe("an edition's signed webhook ingress flag", () => {
   const auth = { middleware() {}, login: async () => {}, admitsSocket: () => true, administers: () => true, sessions: Object.fromEntries(["persist", "restore", "touch", "remove", "removeForUser", "clear", "flush"].map((name) => [name, () => {}])) }
   it("is optional, but must be a boolean when present", () => {

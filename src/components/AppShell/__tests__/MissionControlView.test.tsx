@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({ dashboardProject: null as string | null }))
 vi.mock("@/contexts/AppContext", () => ({ useAppContext: () => ({ state, config: { defaultAgentKind: "claude" } }) }))
+vi.mock("@/contexts/SessionContext", () => ({ useSessionControls: () => ({ actions: { handleOpenQuoteSource: vi.fn() } }) }))
 vi.mock("@/components/Dashboard", () => ({
   Dashboard: ({ selectedProjectDirName, onSelectSession }: { selectedProjectDirName: string | null; onSelectSession: (dir: string, file: string) => void }) => (
     <div data-testid="project-history">
@@ -32,6 +33,7 @@ function navigation(): ComponentProps<typeof MissionControlView>["navigation"] {
     onStartNewSessionWith: vi.fn(),
     newSessionModel: { selectedModel: "", onModelChange: vi.fn(), selectedEffort: "", onEffortChange: vi.fn() },
     onStartNewFolder: vi.fn(),
+    onStartInStartFolder: vi.fn(),
     onSelectProject: vi.fn((dirName: string | null) => { state.dashboardProject = dirName }),
     liveSessionsRefreshRef: { current: null },
     onPrefetchSession: vi.fn(),

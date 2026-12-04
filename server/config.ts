@@ -94,6 +94,8 @@ export interface AppConfig {
   notificationsEnabled?: boolean
   /** Allow desktop alerts independently of push; omitted means enabled. */
   desktopNotificationsEnabled?: boolean
+  /** Start new sessions in the terminal panel, in Code Mode, for an agent that has it. */
+  codeMode?: boolean
   /** Which binary the configured-home agent is spawned from; absent means auto. */
   agentExecutable?: ExecutableChoice
   /** Absolute folder the folder browser starts in; see getProjectsRoot. File-only, like `edition`. */
@@ -361,6 +363,7 @@ export async function loadConfig(): Promise<AppConfig | null> {
         useBuiltInEditor: typeof parsed.useBuiltInEditor === "boolean" ? parsed.useBuiltInEditor : undefined,
         notificationsEnabled: parsed.notificationsEnabled !== false,
         desktopNotificationsEnabled: parsed.desktopNotificationsEnabled !== false,
+        codeMode: parsed.codeMode === true || undefined,
         agentExecutable: parseExecutableChoice(parsed.agentExecutable),
         projectsRoot: absolutePathOrUndefined(parsed.projectsRoot, "projectsRoot in the config file"),
       }

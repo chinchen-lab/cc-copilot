@@ -58,7 +58,7 @@ vi.mock("../AssistantText", () => ({
 }))
 
 vi.mock("../AgentPanel", () => ({
-  AgentPanel: ({ label }: { label: string }) => <div>{label}</div>,
+  AgentPanel: ({ noun }: { noun: string }) => <div>{noun}</div>,
 }))
 
 vi.mock("../CollapsibleToolCalls", () => ({
@@ -396,6 +396,17 @@ describe("TurnSection prompts", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
   })
 
+  it("gives the time and Restore a line of their own only where something on it is always drawn", () => {
+    const prompted = { ...turn, userMessage: "Do the thing" }
+    const actionRow = () => screen.getByRole("button", { name: "Restore" }).parentElement!.parentElement!
+    const { rerender } = render(<TurnSection turn={prompted} index={0} turnKey="turn" isLast={true} />, { wrapper })
+    expect(actionRow()).toHaveClass("h-2")
+    expect(actionRow()).not.toHaveClass("min-h-6")
+
+    rerender(<TurnSection turn={prompted} index={0} turnKey="turn" isLast={true} branchCount={2} />)
+    expect(actionRow()).toHaveClass("min-h-6")
+  })
+
   it("shows no prompt for one that only carries injected context, keeping the turn's actions", () => {
     const { container } = render(
       <TurnSection turn={{ ...turn, userMessage: "<system-reminder>The date changed.</system-reminder>" }} index={0} turnKey="turn" isLast={true} />,
@@ -425,6 +436,31 @@ describe("TurnSection prompts", () => {
     const queued = bubblesOf(container).find((bubble) => bubble.dataset.readerPrompt === "1")
     expect(queued).toHaveClass("ml-auto", "color-scheme-inverse")
     expect(queued).toHaveTextContent("Also check mobile")
+  })
+
+  it("shows a notice from the CLI in place, its headline above the detail", () => {
+    const noticeTurn: Turn = {
+      ...turn,
+      id: "turn-notice",
+      contentBlocks: [
+        { kind: "text", text: ["Working on it"] },
+        {
+          kind: "notice",
+          level: "warning",
+          content: "Claude can't use thinking from another organization\nClaude's earlier thinking was written while you were signed in to another organization.",
+          timestamp: "2026-08-19T12:00:01.000Z",
+        },
+        { kind: "text", text: ["Final response"] },
+      ],
+      toolCalls: [],
+    }
+
+    render(<TurnSection turn={noticeTurn} index={0} turnKey="turn" isLast={true} />, { wrapper })
+
+    const notice = screen.getByRole("note")
+    expect(notice).toHaveAttribute("data-level", "warning")
+    expect(notice.querySelectorAll("p")[0]).toHaveTextContent(/^Claude can't use thinking from another organization$/)
+    expect(notice.querySelectorAll("p")[1]).toHaveTextContent(/^Claude's earlier thinking was written/)
   })
 
   it("shows a crew chat post that arrived mid-turn as what happened, not as the reader's bubble", () => {
@@ -545,6 +581,6 @@ describe("TurnSection sessions it started", () => {
     expect(container.querySelector("[data-session-row]")).toBeNull()
     // Rendered by the tool-call group (mocked here to list its calls by name).
     expect(screen.getByText("Task")).toBeInTheDocument()
-    expect(screen.getByText("Sub-agent activity")).toBeInTheDocument()
+    expect(screen.getByText("Sub-agent")).toBeInTheDocument()
   })
 })

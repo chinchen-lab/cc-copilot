@@ -3,6 +3,7 @@ import { randomUUID } from "@/lib/uuid"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { ProviderInstance } from "../../shared/contracts/orchestration"
 import { AGENT_KINDS, DEFAULT_AGENT_KIND, descriptorFor, type AgentKind } from "@/lib/agents"
+import { setUpAgents, useAgentAvailability } from "@/lib/agents/availability"
 import { useModelOptions } from "@/hooks/useModelOptions"
 import { getEffortOptions } from "@/lib/utils"
 import { authFetch } from "@/lib/auth"
@@ -19,7 +20,10 @@ export function ConversationActions({ sessionId, onOpen, open, onOpenChange }: {
   const owner = useMemo(() => conversationStateFor(sessionId), [sessionId])
   const state = useSyncExternalStore(owner.subscribe, owner.snapshot)
   const [instances, setInstances] = useState<ProviderInstance[]>([])
-  const [target, setTarget] = useState(AGENT_KINDS.at(-1)! as string)
+  const ready = setUpAgents(useAgentAvailability())
+  const offered: readonly AgentKind[] = ready.length > 0 ? ready : AGENT_KINDS
+  const [chosen, setTarget] = useState<string | null>(null)
+  const target = chosen ?? offered.find((kind) => kind !== state.conversation?.binding.agent) ?? offered[0]!
   const [model, setModel] = useState("")
   const [effort, setEffort] = useState("")
   const targetInstance = instances.find((instance) => instance.id === target)
@@ -92,7 +96,7 @@ export function ConversationActions({ sessionId, onOpen, open, onOpenChange }: {
       <Field><FieldLabel>{t("Target provider or account")}</FieldLabel><Select value={target} onValueChange={(value) => {
         if (!value) return
         setTarget(value); setModel(""); setEffort("")
-      }}><SelectTrigger aria-label={t("Handoff provider")}><SelectValue>{targetInstance?.label || descriptorFor(targetAgent).displayName}</SelectValue></SelectTrigger><SelectContent><SelectGroup>{AGENT_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{descriptorFor(kind).displayName} {t(" · Default profile")}</SelectItem>)}{instances.map((instance) => <SelectItem key={instance.id} value={instance.id}>{instance.label}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+      }}><SelectTrigger aria-label={t("Handoff provider")}><SelectValue>{targetInstance?.label || descriptorFor(targetAgent).displayName}</SelectValue></SelectTrigger><SelectContent><SelectGroup>{offered.map((kind) => <SelectItem key={kind} value={kind}>{descriptorFor(kind).displayName} {t("· Default profile")}</SelectItem>)}{instances.map((instance) => <SelectItem key={instance.id} value={instance.id}>{instance.label}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
       <Field>
         <FieldLabel>{t("Model")}</FieldLabel>
         <Select value={selectedModel} onValueChange={(value) => { if (value !== null) { setModel(value); setEffort("") } }}>

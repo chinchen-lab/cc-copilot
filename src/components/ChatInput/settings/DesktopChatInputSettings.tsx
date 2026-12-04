@@ -1,24 +1,35 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import type { ReactNode } from "react"
 import { GitBranch } from "lucide-react"
+import { EditionComposerControls } from "./EditionComposerControls"
 import { McpPicker } from "./McpPicker"
 import { ModelPicker } from "./ModelPicker"
 import { PermissionPicker } from "./PermissionPicker"
+import { QUIET_CHIPS } from "./PickerShell"
 import type { CommonSettingsControlProps } from "./types"
 import { Button } from "@/components/ui/button"
+import { ContextMeter, sessionContextUsage } from "@/components/header-shared"
+import { useOpenSession, useSessionControlsOptional } from "@/contexts/SessionContext"
 import { capabilitiesFor } from "@/lib/agents"
+import { useSimpleView } from "@/lib/simpleView"
+import { cn } from "@/lib/utils"
 
 interface DesktopChatInputSettingsProps extends CommonSettingsControlProps {
   /** Additional desktop-only controls appended after the built-in chips. */
   trailingExtra?: ReactNode
 }
 
-/** The composer's bottom row: session controls on the left, the model picker beside Send. */
+/**
+ * The composer's bottom row: session controls on the left; the context left
+ * and the model picker beside Send. Before a session starts the controls carry their labels, since
+ * choosing them is the task; once it runs they recede to icons.
+ */
 export function DesktopChatInputSettings({
   agentKind,
   instanceId = "default",
   onAgentKindChange,
   onProviderSelect,
+  accountAgentKind,
   selectedModel,
   resolvedDefaultName,
   modelOptions,
@@ -51,21 +62,29 @@ export function DesktopChatInputSettings({
 }: DesktopChatInputSettingsProps) {
   const { t } = useTranslation()
   const { worktrees: showWorktree } = capabilitiesFor(agentKind)
+  const [simple] = useSimpleView()
+  const dirName = useSessionControlsOptional()?.sessionSource?.dirName
+  const contextUsage = useOpenSession((session) => session ? sessionContextUsage(session, dirName) : null)
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1" role="group" aria-label={t("Session settings")}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+      <div
+        data-quiet={isNewSession ? undefined : ""}
+        className={cn(QUIET_CHIPS, "flex min-w-0 flex-1 flex-wrap items-center gap-1 data-quiet:gap-0 data-quiet:text-muted-foreground")}
+      >
         {onPermissionModeChange && permissionMode && (
-          <PermissionPicker
-            agentKind={agentKind}
-            mode={permissionMode}
-            onChange={(mode) => changeAndApply(() => onPermissionModeChange(mode))}
-            autoAvailable={autoModeAvailable}
-            isNewSession={isNewSession}
-          />
+          <div data-quiet={simple ? "" : undefined} className={QUIET_CHIPS}>
+            <PermissionPicker
+              agentKind={agentKind}
+              mode={permissionMode}
+              onChange={(mode) => changeAndApply(() => onPermissionModeChange(mode))}
+              autoAvailable={autoModeAvailable}
+              isNewSession={isNewSession}
+            />
+          </div>
         )}
 
-        {showWorktree && isNewSession && onWorktreeEnabledChange && (
+        {!simple && showWorktree && isNewSession && onWorktreeEnabledChange && (
           <Button
             type="button"
             variant={worktreeEnabled ? "secondary" : "ghost"}
@@ -78,7 +97,7 @@ export function DesktopChatInputSettings({
           </Button>
         )}
 
-        {onToggleMcpServer && onRefreshMcpServers && onMcpAuth &&
+        {!simple && onToggleMcpServer && onRefreshMcpServers && onMcpAuth &&
          (mcpLoading || (mcpServers && mcpServers.length > 0)) && (
           <McpPicker
             servers={mcpServers ?? []}
@@ -93,14 +112,18 @@ export function DesktopChatInputSettings({
             isNewSession={isNewSession}
           />
         )}
-        {trailingExtra}
+        <EditionComposerControls agentKind={agentKind} isNewSession={isNewSession} />
+        {!simple && trailingExtra}
       </div>
+
+      {!simple && <ContextMeter usage={contextUsage} />}
 
       <ModelPicker
         agentKind={agentKind}
         instanceId={instanceId}
         onAgentKindChange={onAgentKindChange}
         onProviderSelect={onProviderSelect}
+        accountAgentKind={accountAgentKind}
         selectedModel={selectedModel}
         resolvedDefaultName={resolvedDefaultName}
         modelOptions={modelOptions}

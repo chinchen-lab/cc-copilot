@@ -25,6 +25,7 @@ import {
   isSDKQueryLive,
   listUserQuestionSessionIds,
   observeSDKResult,
+  offersAlwaysAllow,
   resolveAllPermissions,
   resolvePermission,
   resolveUserQuestion,
@@ -34,6 +35,7 @@ import {
   stopSDKSession,
   type SDKSessionState,
 } from "../sdk-session"
+import { hasOutdatedConnections } from "./launchConnections"
 import { findJsonlPath } from "../sessionPaths"
 import { resolveSessionCwd } from "./sessionCwd"
 import { withTimeout } from "./timeout"
@@ -107,6 +109,20 @@ function sdkResumeOptions(req: SendRequest) {
   }
 }
 
+/** A process replaced between turns goes on with what it ran on, where the send names nothing else. */
+function keepingSettings(state: SDKSessionState, named: ReturnType<typeof sdkResumeOptions>): ReturnType<typeof sdkResumeOptions> {
+  return {
+    permissionMode: named.permissionMode ?? state.permissionMode,
+    allowedTools: named.allowedTools ?? state.allowedTools,
+    disallowedTools: named.disallowedTools ?? state.disallowedTools,
+    model: named.model || state.model,
+    effort: named.effort || state.effort,
+    fastMode: named.fastMode ?? state.fastMode,
+    ultracode: named.ultracode ?? state.ultracode,
+    mcpConfig: named.mcpConfig === undefined ? state.mcpConfig : named.mcpConfig,
+  }
+}
+
 /** Open a long-lived SDK query and report when the CLI initializes it. */
 function startInteractive(req: StartSessionRequest): Promise<StartedSession> {
   req.signal?.throwIfAborted()
@@ -153,7 +169,7 @@ function startInteractive(req: StartSessionRequest): Promise<StartedSession> {
       } catch {
         // The client polls for it; an unreadable file is not a failed spawn.
       }
-      resolve({ sessionId, dirName, cwd: state.cwd, fileName, filePath, initialContent })
+      resolve({ sessionId, dirName, cwd: state.cwd, fileName, filePath, permissionMode: state.permissionMode, initialContent })
     }
     const fail = (message: string) => {
       if (settled) return
@@ -281,7 +297,8 @@ export const claudeRuntime: AgentRuntime = {
     const live = sdkSessions.get(sessionId)
     if (live?.pluginSkillLoading) return { delivery: "busy" }
     if (req.onlyWhileRunning && (!isSDKQueryLive(live) || !live.running)) return { delivery: "busy" }
-    if (isSDKQueryLive(live)) {
+    const outdated = isSDKQueryLive(live) && hasOutdatedConnections(live) ? live : null
+    if (isSDKQueryLive(live) && !outdated) {
       // The query is alive: put the message on its input stream and let the
       // frontend watch the transcript. It joins the turn in progress, or opens
       // the next one when the query sits idle between turns. A turn result can
@@ -317,17 +334,27 @@ export const claudeRuntime: AgentRuntime = {
     }
 
     requireInstalledCli()
+    const cwd = await resolveSessionCwd(req.cwd ?? outdated?.cwd, req.filePath)
+    const current = sdkSessions.get(sessionId)
+    // Stopped meanwhile: a message that was to replace its process does not bring it back.
+    if (outdated && !current) throw new AgentRuntimeError(409, "CONFLICT", "The session was stopped before the message reached it")
+    // Another send may have opened a process meanwhile, or the one to replace gone to work: look again.
+    if (current !== live || (outdated && !hasOutdatedConnections(outdated))) return claudeRuntime.send(sessionId, req)
     const state = resumeSDKSession({
       sessionId,
-      cwd: await resolveSessionCwd(req.cwd, req.filePath),
+      cwd,
       message: req.message ?? "",
       images: req.images,
-      ...sdkResumeOptions(req),
+      ...(outdated ? keepingSettings(outdated, sdkResumeOptions(req)) : sdkResumeOptions(req)),
     })
     watchSubagentsFor(state, req.filePath ?? null)
 
-    // A resume reports its outcome on this request and nowhere else, so the
-    // caller holds the HTTP response open until the turn finishes.
+    // A queued message's request is answered already, so the chat hears of a
+    // failure while its sender follows the turn.
+    if (req.commandId) return { delivery: "started", completion: observeSDKResult(state, 1).completion.then(turnResultFrom) }
+
+    // Any other resume reports its outcome on this request and nowhere else, so
+    // the caller holds the HTTP response open until the turn finishes.
     const completion = new Promise<TurnResult>((resolve) => {
       state.onResult = (result) => {
         state.onResult = null
@@ -383,9 +410,9 @@ export const claudeRuntime: AgentRuntime = {
     return ids.flatMap((id) => getSDKPermissions(id).map((request) => ({
       ...request,
       sessionId: id,
-      availableDecisions: (request.suppressAlwaysAllowRule
-        ? ["allow", "deny"]
-        : ["allow", "allow_always", "deny"]) as ApprovalDecision[],
+      availableDecisions: (offersAlwaysAllow(request)
+        ? ["allow", "allow_always", "deny"]
+        : ["allow", "deny"]) as ApprovalDecision[],
     })))
   },
 
@@ -401,11 +428,11 @@ export const claudeRuntime: AgentRuntime = {
 
   listPendingQuestions(sessionId): PendingQuestion[] {
     const ids = sessionId === undefined ? listUserQuestionSessionIds() : [sessionId]
-    return ids.flatMap((id) => getSDKUserQuestions(id))
+    return ids.flatMap((id) => getSDKUserQuestions(id).map((question) => ({ ...question, skippable: descriptor.capabilities.skipQuestions })))
   },
 
-  async answerQuestion(sessionId, questionId, answers: UserQuestionAnswers) {
-    return resolveUserQuestion(sessionId, questionId, answers).found ? { message: null } : null
+  async answerQuestion(sessionId, questionId, answers: UserQuestionAnswers, unanswered) {
+    return resolveUserQuestion(sessionId, questionId, answers, unanswered).found ? { message: null } : null
   },
 
   listModels: fetchClaudeModels,

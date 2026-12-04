@@ -17,6 +17,7 @@ import { TeamMembersBar } from "@/components/TeamMembersBar"
 import { ChatInput, type ChatInputHandle } from "@/components/ChatInput"
 import { GoalProvider, GoalSection, GoalTrigger } from "@/components/goal"
 import { DelegatedRequests } from "@/components/DelegatedRequests"
+import { SessionElicitations } from "@/components/pending-input/SessionElicitations"
 import { cn } from "@/lib/utils"
 import { ProcessPanel } from "@/components/ProcessPanel"
 import { OpenSessionBackgroundServers } from "@/components/stats/BackgroundServers"
@@ -74,13 +75,15 @@ import { useQuoteNavigation } from "@/hooks/useQuoteNavigation"
 import { turnsChangeFiles, workflowCallCount } from "@/lib/turnFacts"
 import { authFetch } from "@/lib/auth"
 import { getSessionConfigKey } from "@/lib/sessionConfig"
-import { can } from "@/lib/capabilities"
+import { useCan } from "@/hooks/useCapability"
 import {
   agentKindForDirName,
   capabilitiesFor,
+  projectDirNameFor,
   rootSessionIdOf,
   sessionIdFromFileName,
 } from "@/lib/agents"
+import { registerContinueWith, unansweredRequest } from "@/lib/agents/continueWith"
 import { LoginScreen } from "@/components/LoginScreen"
 import { useNetworkAuth } from "@/hooks/useNetworkAuth"
 import { DefaultGateScreen } from "@/edition/DefaultGateScreen"
@@ -117,6 +120,7 @@ function reloadApp(): void {
 }
 
 export default function App() {
+  const can = useCan()
   const previewSessionId = previewSessionIdFromPath(window.location.pathname)
   const config = useAppConfig()
   const networkAuth = useNetworkAuth()
@@ -361,7 +365,7 @@ export default function App() {
     dispatch({ type: "UPDATE_SESSION", session, loadId })
   }, [dispatch])
   const {
-    isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, agentProgress, promptSuggestion, rateLimit,
+    isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, agentProgress, promptSuggestion, rateLimit, signInEndsAt,
   } = useLiveSession(
     state.sessionSource,
     handleLiveUpdate,
@@ -486,8 +490,10 @@ export default function App() {
     pendingSessionInfo,
     pendingAgentKindChange,
     pendingProviderSelect,
+    pendingAccountAgent,
     handleStartNewSession,
     handleStartNewFolder,
+    handleStartInStartFolder,
   } = useProjectSessionLaunch({
     permissionsConfig: perms.config,
     dispatch,
@@ -533,7 +539,7 @@ export default function App() {
   const [queuedFirstMessage, setQueuedFirstMessage] = useState<{ message: string; images?: Array<{ data: string; mediaType: string }>; settle: (sent: boolean) => void } | null>(null)
   const setPermissionModeFor = perms.setModeFor
   const handleStartNewSessionWith = useCallback(async (dirName: string, cwd: string | undefined, message: string, images?: Array<{ data: string; mediaType: string }>, permissionMode?: PermissionMode) => {
-    await handleStartNewSession(dirName, cwd)
+    if (!await handleStartNewSession(dirName, cwd, true)) return false
     // Access chosen on the home is the new session's: stored only once the
     // session open behind the home is closed, so it never changes that one.
     if (permissionMode) setPermissionModeFor(agentKindForDirName(dirName), permissionMode)
@@ -552,7 +558,8 @@ export default function App() {
   const newSessionModel = {
     selectedModel,
     onModelChange: setSelectedModel,
-    selectedEffort: effectiveEffort,
+    // As chosen, not as the open session's agent would run it: the home's own agent decides that.
+    selectedEffort,
     onEffortChange: setSelectedEffort,
     permissionModeFor: perms.modeFor,
   }
@@ -666,6 +673,7 @@ export default function App() {
     isMobile,
     handleJumpToTurn: actions.handleJumpToTurn,
     markPermissionsApplied: perms.markApplied,
+    setPermissionMode: permsSetMode,
     hasPermsPendingChanges: perms.hasPendingChanges,
     permissionsConfig: pickedPermissions,
     settingsChange: sessionConfig.picked,
@@ -810,6 +818,21 @@ export default function App() {
     setProviderHandoffSessionId((owner) => open ? currentSessionId : owner === currentSessionId ? null : owner)
   }, [currentSessionId])
 
+  // Another agent takes the request over as its own session; one the first
+  // agent already worked on takes the conversation with it instead.
+  const hasOlderTurns = chunkedSession.hasMore
+  const drivable = readOnlyReason === null
+  useEffect(() => {
+    if (!sessionCwd || !drivable) return
+    return registerContinueWith((kind) => {
+      const request = hasOlderTurns ? null : unansweredRequest(getSession())
+      const dirName = projectDirNameFor(kind, sessionCwd)
+      if (request) void handleStartNewSessionWith(dirName, sessionCwd, request.text, request.images)
+      else if (canHandoff) handleProviderHandoff()
+      else void handleStartNewSession(dirName, sessionCwd)
+    })
+  }, [sessionCwd, drivable, hasOlderTurns, getSession, canHandoff, handleProviderHandoff, handleStartNewSession, handleStartNewSessionWith])
+
   // Collect all error messages for toast display — first non-null wins
   const activeError = actions.loadError || createError || null
   let clearActiveError: (() => void) | undefined
@@ -845,15 +868,19 @@ export default function App() {
     getSession,
     sessionSource: state.sessionSource,
     loadSession: handlers.handleLoadSessionScrollAware,
-    jumpToTurn: useCallback((turnKey: string) => {
+    onNavigate: useCallback(() => {
+      if (state.mainView === "mission") dispatch({ type: "CLOSE_MISSION" })
       if (isMobile) dispatch({ type: "SET_MOBILE_TAB", tab: "chat" })
-      return chatScroll.current?.controller.scrollToTurn(turnKey, { align: "start" }) ?? Promise.resolve(false)
-    }, [isMobile, dispatch]),
+    }, [state.mainView, isMobile, dispatch]),
+    jumpToTurn: useCallback((turnKey: string) => (
+      chatScroll.current?.controller.scrollToTurn(turnKey, { align: "start" }) ?? Promise.resolve(false)
+    ), []),
     subscribeTimeline: useCallback(
       (listener: () => void) => chatScroll.current?.controller.subscribe(listener) ?? (() => {}),
       [],
     ),
     hasMore: chunkedSession.hasMore,
+    historyReady: chunkedSession.ready,
     loadMore: chunkedSession.loadMore,
   })
 
@@ -867,6 +894,7 @@ export default function App() {
     turnError,
     promptSuggestion,
     rateLimit,
+    signInEndsAt,
     undoRedo,
     pendingInteraction,
     permissionRequests: permReqs.requests,
@@ -892,7 +920,7 @@ export default function App() {
     },
   }), [
     state.sessionSource,
-    isLive, sseState, isCompacting, turnError, promptSuggestion, rateLimit,
+    isLive, sseState, isCompacting, turnError, promptSuggestion, rateLimit, signInEndsAt,
     undoRedo, pendingInteraction, isSubAgentView, sessionPermissions,
     permReqs.requests, permReqs.responding, permReqs.respond, permReqs.respondAll,
     slashSuggestions.suggestions, slashSuggestions.loading,
@@ -1147,8 +1175,9 @@ export default function App() {
       mobile={isMobile}
       agentKind={currentAgentKind}
       instanceId={splitInstanceDirName(currentDirName).instanceId}
-      onAgentKindChange={isNewSession ? pendingAgentKindChange : undefined}
+      onAgentKindChange={isNewSession ? (kind) => { void pendingAgentKindChange(kind) } : undefined}
       onProviderSelect={isNewSession ? pendingProviderSelect : undefined}
+      accountAgentKind={isNewSession ? pendingAccountAgent : null}
       selectedModel={selectedModel}
       onModelChange={setSelectedModel}
       selectedEffort={effectiveEffort}
@@ -1183,6 +1212,7 @@ export default function App() {
   const composer = (
     <div className={cn("shrink-0", isMobile && "bg-background")}>
       <DelegatedRequests sessionId={isReadOnlySession ? null : sessionId} />
+      <SessionElicitations sessionId={sessionId} canAnswer />
       <GoalSection />
       <ChatInput
         ref={chatInputRef}
@@ -1220,6 +1250,7 @@ export default function App() {
 
   const previewChatInputNode = (
     <div className={cn("shrink-0", isMobile && "bg-background")}>
+      <SessionElicitations sessionId={sessionId} canAnswer />
       <ChatInput
         ref={chatInputRef}
         allowImages={imageInputAvailable}
@@ -1286,6 +1317,7 @@ export default function App() {
             onStartNewSessionWith: handleStartNewSessionWith,
             newSessionModel,
             onStartNewFolder: handleStartNewFolder,
+            onStartInStartFolder: handleStartInStartFolder,
             onSelectProject: handleSelectProject,
             liveSessionsRefreshRef,
             onPrefetchSession: prefetchSession,
@@ -1353,6 +1385,7 @@ export default function App() {
             onStartNewSessionWith: handleStartNewSessionWith,
             newSessionModel,
             onStartNewFolder: handleStartNewFolder,
+            onStartInStartFolder: handleStartInStartFolder,
             onSelectProject: handleSelectProject,
             onOpenPaletteProject: handleOpenPaletteProject,
             liveSessionsRefreshRef,
@@ -1390,6 +1423,7 @@ export default function App() {
             launchTerminalRequest,
             pendingProject,
             onOpenTerminal: handleOpenTerminal,
+            onToggleIntegratedTerminal: handleToggleIntegratedTerminal,
             onTogglePreview: handleTogglePreview,
             onToggleProjectFiles: handleToggleProjectFiles,
             onCloseRightWorkspace: closeRightWorkspace,

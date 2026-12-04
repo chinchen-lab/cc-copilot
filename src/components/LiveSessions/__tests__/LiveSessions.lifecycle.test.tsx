@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, MouseEvent, MutableRefObject, ReactElement, ReactNode } from "react"
 import { cloneElement, isValidElement } from "react"
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ActiveSessionInfo } from "../types"
 import {
@@ -712,6 +713,7 @@ describe("LiveSessions archiving", () => {
     })
     expect(screen.queryByRole("button", { name: "Restore old-work" })).not.toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }))
     await act(async () => {
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "old work" } })
     })
@@ -724,7 +726,66 @@ describe("LiveSessions archiving", () => {
     expect(screen.queryByRole("button", { name: "Archive keep" })).not.toBeInTheDocument()
   })
 
-  it("persists the toolbar toggle and lists archived sessions while it is on", async () => {
+  it("keeps the search field away until asked for, and puts it away on Escape", async () => {
+    mocks.authFetch.mockImplementation((input) => {
+      if (input === "/api/running-processes") return Promise.resolve(jsonResponse([]))
+      return new Promise<Response>(() => {})
+    })
+    renderWithSessions("keep")
+    const toggle = screen.getByRole("button", { name: "Search sessions" })
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    const search = screen.getByRole("searchbox")
+    expect(search).toHaveFocus()
+
+    fireEvent.change(search, { target: { value: "keep" } })
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" })
+
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Archive keep" })).toBeInTheDocument()
+  })
+
+  it("puts the search away from its toggle, with or without a query, and hands focus back to the toggle", async () => {
+    const user = userEvent.setup()
+    mocks.authFetch.mockImplementation((input) => {
+      if (input === "/api/running-processes") return Promise.resolve(jsonResponse([]))
+      return new Promise<Response>(() => {})
+    })
+    renderWithSessions("keep")
+    const toggle = screen.getByRole("button", { name: "Search sessions" })
+
+    await user.click(toggle)
+    expect(screen.getByRole("searchbox")).toHaveFocus()
+    await user.click(toggle)
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(toggle).toHaveFocus()
+
+    await user.click(toggle)
+    await user.type(screen.getByRole("searchbox"), "nothing-matches")
+    expect(screen.queryByRole("button", { name: "Archive keep" })).not.toBeInTheDocument()
+    await user.click(toggle)
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(toggle).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Archive keep" })).toBeInTheDocument()
+  })
+
+  it("puts the search field away again when it loses focus empty", () => {
+    mocks.authFetch.mockImplementation(() => new Promise<Response>(() => {}))
+    renderWithSessions("keep")
+
+    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }))
+    fireEvent.blur(screen.getByRole("searchbox"))
+
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
+  })
+
+  it("persists the archived toggle in the list options and lists archived sessions while it is on", async () => {
     const archivedRow = { ...session("old-work"), archived: true }
     mocks.authFetch.mockImplementation((input) => {
       if (input === "/api/active-sessions?archived=include") {
@@ -744,8 +805,9 @@ describe("LiveSessions archiving", () => {
     expect(mocks.authFetch).not.toHaveBeenCalledWith("/api/active-sessions", expect.anything())
     expect(screen.getByRole("button", { name: "Restore old-work" })).toBeInTheDocument()
 
-    const toggle = screen.getByRole("button", { name: "Hide archived sessions" })
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Session list options" }))
+    const toggle = screen.getByRole("menuitemcheckbox", { name: /Show archived/ })
+    expect(toggle).toHaveAttribute("aria-checked", "true")
     fireEvent.click(toggle)
     expect(mocks.setShowArchived).toHaveBeenCalledWith(false)
   })
@@ -768,17 +830,21 @@ describe("LiveSessions focused on a project", () => {
       { ...session("lib-1"), dirName: "-home-me-lib", cwd: "/home/me/lib" },
     )
 
+    const onNewSession = vi.fn()
     await act(async () => {
       renderLive(
-        <LiveSessions activeSessionKey={null} onSelectSession={vi.fn()} onNewSession={vi.fn()} onNewFolder={vi.fn()} defaultAgentKind="claude" />,
+        <LiveSessions activeSessionKey={null} onSelectSession={vi.fn()} onNewSession={onNewSession} onNewFolder={vi.fn()} defaultAgentKind="claude" />,
       )
     })
 
     expect(screen.getByTestId("card-lib-1")).toBeInTheDocument()
     expect(screen.queryByTestId("card-app-1")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Delete app-1" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Focused on me/lib. Change project" })).toHaveTextContent("1 session")
-    expect(screen.getByRole("button", { name: "New session in me/lib" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Focused on me/lib. Change project" })).toHaveAttribute("title", "1 session")
+    const newSession = screen.getByRole("button", { name: "New session" })
+    expect(newSession.getAttribute("title")).toMatch(/^New session in me\/lib/)
+    fireEvent.click(newSession)
+    expect(onNewSession).toHaveBeenCalledExactlyOnceWith("-home-me-lib", "/home/me/lib")
   })
 
   it("loads the project's older sessions on request and merges them in", async () => {
@@ -855,23 +921,60 @@ describe("LiveSessions new session", () => {
   }
   const pickerOpen = () => screen.getByTestId("new-session-picker").closest("[data-popover-open]")?.getAttribute("data-popover-open")
 
-  it("offers a New button across every project that opens the project picker", async () => {
+  async function startAcrossProjects(rows: ActiveSessionInfo[], activeSessionKey: string | null = null) {
     window.history.replaceState(null, "", "/")
-    inventory([{ ...session("app-1"), cwd: "/home/me/app" }])
-
+    inventory(rows)
+    const props = { onNewSession: vi.fn(), onNewFolder: vi.fn() }
     await act(async () => {
-      renderLive(
-        <LiveSessions activeSessionKey={null} onSelectSession={vi.fn()} onNewSession={vi.fn()} onNewFolder={vi.fn()} defaultAgentKind="claude" />,
-      )
+      renderLive(<LiveSessions activeSessionKey={activeSessionKey} onSelectSession={vi.fn()} {...props} defaultAgentKind="claude" />)
     })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "New session" }))
+    })
+    return props
+  }
+  const app = { ...session("app-1"), dirName: "-home-me-app", cwd: "/home/me/app", lastModified: "2026-09-11T10:00:00Z" }
+  const lib = { ...session("lib-1"), dirName: "-home-me-lib", cwd: "/home/me/lib", lastModified: "2026-01-01T10:00:00Z" }
 
-    const button = screen.getByRole("button", { name: "New session" })
-    expect(button).toHaveTextContent("New")
-    expect(screen.queryByRole("button", { name: /^New session in/ })).not.toBeInTheDocument()
+  it("starts in the project worked in last while no session is open", async () => {
+    const { onNewSession } = await startAcrossProjects([app, lib])
+
+    expect(onNewSession).toHaveBeenCalledExactlyOnceWith("-home-me-app", "/home/me/app")
     expect(pickerOpen()).toBe("false")
   })
 
-  it("starts from an empty list through the same picker and offers nothing older", async () => {
+  it("starts in the open session's project", async () => {
+    const { onNewSession } = await startAcrossProjects([app, lib], `${lib.dirName}/${lib.fileName}`)
+
+    expect(onNewSession).toHaveBeenCalledExactlyOnceWith("-home-me-lib", "/home/me/lib")
+  })
+
+  it("starts in the checkout of a worktree's session", async () => {
+    const worktree = { ...session("wt-1"), dirName: "-home-me-app--claude-worktrees-fix", cwd: "/home/me/app/.claude/worktrees/fix" }
+    const { onNewSession } = await startAcrossProjects([worktree])
+
+    expect(onNewSession).toHaveBeenCalledExactlyOnceWith("-home-me-app", "/home/me/app")
+  })
+
+  it("starts where the server says before there is any session", async () => {
+    window.history.replaceState(null, "", "/")
+    mocks.authFetch.mockImplementation((input: string) => {
+      if (input.startsWith("/api/active-sessions") || input === "/api/running-processes") return Promise.resolve(jsonResponse([]))
+      return new Promise<Response>(() => {})
+    })
+    const onNewInStartFolder = vi.fn(async () => "started" as const)
+    await act(async () => {
+      renderLive(<LiveSessions activeSessionKey={null} onSelectSession={vi.fn()} onNewSession={vi.fn()} onNewFolder={vi.fn()} onNewInStartFolder={onNewInStartFolder} defaultAgentKind="claude" />)
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "New session" })[0])
+    })
+
+    expect(onNewInStartFolder).toHaveBeenCalledOnce()
+  })
+
+  it("starts from an empty list through the project picker and offers nothing older", async () => {
     window.history.replaceState(null, "", "/")
     inventory([])
 
@@ -883,7 +986,8 @@ describe("LiveSessions new session", () => {
 
     expect(screen.getByText("No sessions yet")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Load older sessions" })).not.toBeInTheDocument()
-    const emptyStateButton = screen.getAllByRole("button", { name: "New session" }).find((button) => button.textContent === "New session")!
+    const emptyState = screen.getByText("No sessions yet").closest<HTMLElement>("[data-slot=empty]")!
+    const emptyStateButton = within(emptyState).getByRole("button", { name: "New session" })
     expect(pickerOpen()).toBe("false")
 
     fireEvent.click(emptyStateButton)
@@ -1055,5 +1159,32 @@ describe("LiveSessions list filter", () => {
 
     const archive = mocks.authFetch.mock.calls.find(([url]) => url === "/api/archive-sessions")
     expect(JSON.parse(String(archive?.[1]?.body))).toEqual({ sessionIds: ["mine"], archived: true })
+  })
+})
+
+describe("LiveSessions conversation matches", () => {
+  it("finds content separately from the immediate local filter and supports keyboard selection", async () => {
+    vi.useFakeTimers()
+    try {
+      writeCachedList(activeSessionsCacheKey(null), [session("local")])
+      mocks.authFetch.mockImplementation((url: string) => url.startsWith("/api/session-search?")
+        ? Promise.resolve(jsonResponse({ query: "release", semantic: { state: "off" }, indexing: { pendingFiles: 0, pendingEmbeddings: 0 }, results: [{ sessionId: "earlier", dirName: "project-b", fileName: "earlier.jsonl", title: "Earlier decision", cwd: "/work/b", agentKind: "", archived: false, hits: [{ chunkId: 1, kind: "assistant", snippet: "The release decision", timestamp: null, match: "keyword", score: 1, automated: false, agentId: null, openTurnId: "t2", openTurn: 2 }] }] }))
+        : new Promise<Response>(() => {}))
+      const onOpenQuoteSource = vi.fn(async () => true)
+      renderLive(<LiveSessions activeSessionKey={null} onSelectSession={vi.fn()} onOpenQuoteSource={onOpenQuoteSource} />)
+      fireEvent.click(screen.getByRole("button", { name: "Search sessions" }))
+      const input = screen.getByRole("searchbox")
+      fireEvent.change(input, { target: { value: "release" } })
+      expect(screen.queryByTestId("card-local")).not.toBeInTheDocument()
+      expect(screen.queryByText("In conversations")).not.toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+      expect(screen.getByText("Earlier decision")).toBeInTheDocument()
+      expect(screen.queryByText("No matching sessions")).not.toBeInTheDocument()
+      input.focus()
+      fireEvent.keyDown(input, { key: "ArrowDown" })
+      expect(screen.getByRole("button", { name: /The release decision/ })).toHaveFocus()
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" })
+      expect(onOpenQuoteSource).toHaveBeenCalledWith(expect.objectContaining({ turnId: "t2" }), "", 2)
+    } finally { vi.useRealTimers() }
   })
 })

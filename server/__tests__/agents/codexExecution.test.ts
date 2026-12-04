@@ -1,18 +1,25 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { join, resolve } from "node:path"
-import { CodexAppServerError, CodexAppServerRpcError, type CodexThread } from "../../agents/codexAppServer"
-import { codexBrowserConfig } from "../../agents/codexBrowser"
+import { CodexAppServerError, type CodexThread } from "../../agents/codexAppServer"
+import { codexSessionConfig } from "../../agents/codexSessionConfig"
 import * as slashCommands from "../../agents/slashCommands"
+import type { AgentConnections } from "../../edition"
 
-vi.mock("../../agents/codexBrowser", () => ({ codexBrowserConfig: vi.fn(async () => ({})) }))
+vi.mock("../../agents/codexSessionConfig", () => ({ codexSessionConfig: vi.fn(async () => ({})) }))
+const edition = vi.hoisted(() => ({ connectionsForAgent: vi.fn((..._args: unknown[]): AgentConnections | null => null) }))
+vi.mock("../../edition", () => edition)
 
 beforeEach(() => {
-  vi.mocked(codexBrowserConfig).mockReset().mockResolvedValue({})
+  vi.mocked(codexSessionConfig).mockReset().mockResolvedValue({})
+  edition.connectionsForAgent.mockReset().mockReturnValue(null)
 })
+
+function connections(revision: string) {
+  return { servers: [], bearer: "launch", hostAccounts: true, hostServers: true, revision, bind: vi.fn<AgentConnections["bind"]>() }
+}
 import {
   buildCodexAccessSettings,
-  codexSendError,
   buildCodexUserInput,
   continueCodexExecution,
   getCodexThreadIdentity,
@@ -93,13 +100,8 @@ describe("Codex execution mappings", () => {
     expect(runtime.steerTurn).toHaveBeenCalledWith("thread-1", expect.anything(), "running")
     expect(runtime.startTurn).not.toHaveBeenCalled()
   })
-  it("marks a definitive model rejection before turn acceptance and keeps an uncertain delivery ambiguous", () => {
-    expect(codexSendError(new CodexAppServerRpcError("turn/start", { code: -32602, message: "There is an issue with the selected model" }))).toMatchObject({ status: 400, code: "MODEL_REJECTED" })
-    expect(codexSendError(new CodexAppServerError("RPC timed out: selected model might be unavailable"))).toMatchObject({ status: 500, code: "INTERNAL_ERROR" })
-    expect(codexSendError(new CodexAppServerRpcError("turn/steer", { code: -32602, message: "There is an issue with the selected model" }))).toMatchObject({ status: 500, code: "INTERNAL_ERROR" })
-  })
   it("passes the context limit on start and resume without losing browser configuration", async () => {
-    vi.mocked(codexBrowserConfig).mockResolvedValue({ developer_instructions: "Browser instructions" })
+    vi.mocked(codexSessionConfig).mockResolvedValue({ developer_instructions: "Browser instructions" })
     const runtime = client()
     await startCodexExecution(runtime, { cwd: "/work", message: "Build", contextWindowTokens: 1000000 })
     expect(runtime.startThread).toHaveBeenCalledWith(expect.objectContaining({
@@ -241,7 +243,18 @@ describe("Codex execution mappings", () => {
       serviceTier: null,
     }))
     expect(runtime.steerTurn).not.toHaveBeenCalled()
-    expect(result).toEqual({ action: "started", threadId: "thread-1", turnId: "turn-new" })
+    expect(result).toEqual({ action: "started", threadId: "thread-1", turnId: "turn-new", turnModel: { fastMode: false } })
+  })
+
+  it("reports what a started turn runs on: what the send named, else what the thread reported", async () => {
+    const resumed = { thread: thread(), model: "gpt-6.1-sol", reasoningEffort: "low", serviceTier: "priority" }
+    const named = await continueCodexExecution(client({ resumeThread: vi.fn().mockResolvedValue(resumed) }), "thread-1", { cwd: "/work", message: "Go", effort: "xhigh", fastMode: false })
+    const reported = await continueCodexExecution(client({ resumeThread: vi.fn().mockResolvedValue({ ...resumed, serviceTier: null }) }), "thread-1", { cwd: "/work", message: "Go" })
+    const started = await startCodexExecution(client({ startThread: vi.fn().mockResolvedValue(resumed) }), { cwd: "/work", message: "Go" })
+
+    expect(named).toMatchObject({ turnModel: { model: "gpt-6.1-sol", effort: "xhigh", fastMode: false } })
+    expect(reported).toMatchObject({ turnModel: { model: "gpt-6.1-sol", effort: "low", fastMode: false } })
+    expect(started.turnModel).toEqual({ model: "gpt-6.1-sol", effort: "low", fastMode: true })
   })
 
   it("steers a known active turn without resuming", async () => {
@@ -277,7 +290,7 @@ describe("Codex execution mappings", () => {
 
   it("configures browser routing and instructions before the first turn in full access mode", async () => {
     const config = { "shell_environment_policy.set.PATH": "/managed/bin:/usr/bin", developer_instructions: "Browser panel guidance" }
-    vi.mocked(codexBrowserConfig).mockResolvedValue(config)
+    vi.mocked(codexSessionConfig).mockResolvedValue(config)
     const runtime = client()
     await startCodexExecution(runtime, { cwd: "/work", message: "Open site", permissions: { mode: "bypassPermissions" } })
     expect(runtime.startThread).toHaveBeenCalledWith(expect.objectContaining({ config, approvalPolicy: "never", sandbox: "danger-full-access" }))
@@ -286,11 +299,54 @@ describe("Codex execution mappings", () => {
 
   it("supplies browser configuration and the session id for disk resume", async () => {
     const config = { "shell_environment_policy.set.COGPIT_SESSION_ID": "thread-1" }
-    vi.mocked(codexBrowserConfig).mockResolvedValue(config)
+    vi.mocked(codexSessionConfig).mockResolvedValue(config)
     const runtime = client()
     await continueCodexExecution(runtime, "thread-1", { cwd: "/work", message: "Continue" })
-    expect(codexBrowserConfig).toHaveBeenCalledWith(runtime, "/work", "thread-1")
+    expect(codexSessionConfig).toHaveBeenCalledWith(runtime, "/work", "thread-1", null)
     expect(runtime.resumeThread).toHaveBeenCalledWith("thread-1", expect.objectContaining({ config }))
+  })
+
+  it("names the thread a new session's connections belong to before its first turn", async () => {
+    const given = connections("one")
+    edition.connectionsForAgent.mockReturnValue(given)
+    const runtime = client({ startThread: vi.fn().mockResolvedValue({ thread: thread({ id: "thread-new" }) }) })
+    await startCodexExecution(runtime, { cwd: "/work", message: "Go" })
+    expect(edition.connectionsForAgent).toHaveBeenCalledWith("codex", null)
+    expect(codexSessionConfig).toHaveBeenCalledWith(runtime, "/work", undefined, given)
+    expect(given.bind).toHaveBeenCalledWith("thread-new")
+    expect(given.bind.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(runtime.startTurn).mock.invocationCallOrder[0])
+  })
+
+  it("reloads a loaded thread once its connections change, and only then", async () => {
+    const loaded = thread({ id: "thread-reload" })
+    const runtime = client({ startThread: vi.fn().mockResolvedValue({ thread: loaded }), resumeThread: vi.fn().mockResolvedValue({ thread: loaded }) })
+    await startCodexExecution(runtime, { cwd: "/work", message: "Go" })
+    await continueCodexExecution(runtime, "thread-reload", { cwd: "/work", message: "Again" })
+    expect(runtime.call).not.toHaveBeenCalled()
+
+    edition.connectionsForAgent.mockReturnValue(connections("one"))
+    await continueCodexExecution(runtime, "thread-reload", { cwd: "/work", message: "With connections" })
+    expect(runtime.call).toHaveBeenCalledExactlyOnceWith("thread/unsubscribe", { threadId: "thread-reload" })
+
+    await continueCodexExecution(runtime, "thread-reload", { cwd: "/work", message: "Same ones" })
+    expect(runtime.call).toHaveBeenCalledOnce()
+
+    edition.connectionsForAgent.mockReturnValue(null)
+    await continueCodexExecution(runtime, "thread-reload", { cwd: "/work", message: "None" })
+    expect(runtime.call).toHaveBeenCalledTimes(2)
+
+    edition.connectionsForAgent.mockReturnValue(connections(""))
+    await continueCodexExecution(runtime, "thread-reload", { cwd: "/work", message: "A revision that reads as none" })
+    expect(runtime.call).toHaveBeenCalledTimes(3)
+  })
+
+  it("reloads a thread another one may have loaded, once there is something to hold it to", async () => {
+    const runtime = client({ resumeThread: vi.fn().mockResolvedValue({ thread: thread({ id: "thread-child" }) }) })
+    edition.connectionsForAgent.mockReturnValue(connections("one"))
+    await continueCodexExecution(runtime, "thread-child", { cwd: "/work", message: "Continue" })
+    expect(runtime.call).toHaveBeenCalledExactlyOnceWith("thread/unsubscribe", { threadId: "thread-child" })
+    await continueCodexExecution(runtime, "thread-child", { cwd: "/work", message: "Again" })
+    expect(runtime.call).toHaveBeenCalledOnce()
   })
 
   it("steers an active turn discovered while resuming", async () => {

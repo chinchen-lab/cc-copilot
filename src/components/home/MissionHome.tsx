@@ -14,16 +14,21 @@ import { sessionGroupKey, sessionTitle } from "@/components/LiveSessions/session
 import type { ActiveSessionInfo } from "@/components/LiveSessions/types"
 import { usePendingHumanInput } from "@/contexts/PendingHumanInputContext"
 import { useSessionInventory } from "@/contexts/SessionInventoryContext"
+import { useAppContextOptional } from "@/contexts/AppContext"
+import { useEditionIdentity, useEditionUi } from "@/edition/hooks"
 import { useAgentCheck } from "@/hooks/useAgentCheck"
 import { useListedPermissions } from "@/hooks/useListedPermissions"
 import { useProjectNames } from "@/hooks/useProjectNames"
 import { useSessionNames } from "@/hooks/useSessionNames"
-import { agentKindForDirName, projectDirNameFor } from "@/lib/agents"
-import { formatRelativeTime, parseWorktreePath, projectName } from "@/lib/format"
+import { useStartFolder } from "@/hooks/useStartFolder"
+import { formatRelativeTime, projectName } from "@/lib/format"
 import { shortcutLabel } from "@/lib/keybindings"
+import { checkoutOf } from "@/lib/projectWorktrees"
 import { revealSessionById } from "@/lib/revealSession"
+import { useSimpleView } from "@/lib/simpleView"
 import { cn } from "@/lib/utils"
-import { agentSummary, dismissGetStarted, EXAMPLE_TASKS, getStartedDismissed, showsGetStarted } from "./firstRun"
+import type { AccountPublic } from "../../../shared/contracts/identity"
+import { agentSummary, dismissGetStarted, EXAMPLE_TASKS, getStartedDismissed, OFFICE_TASKS, showsGetStarted } from "./firstRun"
 import { GetStarted } from "./GetStarted"
 import { HomeComposer, type HomeGuideControls, type HomeProject, type HomeStart } from "./HomeComposer"
 import { HomeRequestPrompt } from "./HomeRequestPrompt"
@@ -57,9 +62,7 @@ export interface MissionHomeProps {
  * the way the session rows fold worktrees into their project.
  */
 function suggestedProject(latest: ActiveSessionInfo, projectNames: Record<string, string>): HomeProject {
-  const worktree = latest.cwd ? parseWorktreePath(latest.cwd) : null
-  const cwd = worktree?.parentPath ?? latest.cwd
-  const dirName = worktree ? projectDirNameFor(agentKindForDirName(latest.dirName), worktree.parentPath) : latest.dirName
+  const { dirName, cwd } = latest.cwd ? checkoutOf(latest.dirName, latest.cwd) : { dirName: latest.dirName, cwd: undefined }
   return { dirName, cwd, name: projectNames[dirName] ?? (cwd ? projectName(cwd) : latest.projectShortName) }
 }
 
@@ -117,7 +120,8 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
       ...entry.crew.map(({ member }) => nameOf(member.sessionId)),
     ])
     : homeSessions(rows)
-  const recent = recentHomeProjects(rows, (session) => suggestedProject(session, projectNames))
+  // Where the user works, never a project only shared with them.
+  const recent = recentHomeProjects(rows.filter((entry) => entry.session.access?.mine !== false), (session) => suggestedProject(session, projectNames))
   const open = (sessionId: string) => {
     const session = byId.get(sessionId)
     if (session) onOpenSession(session.dirName, session.fileName)
@@ -125,9 +129,18 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
   }
   // Agents of the sessions listed here; the machine's other agent processes are not the user's work in Cogpit.
   const running = inventory.processes.filter((process) => process.sessionId && byId.has(process.sessionId)).length
+  const { user, can } = useEditionIdentity()
+  const { HomeWelcome } = useEditionUi()
+  const dispatch = useAppContextOptional()?.dispatch
+  const [simple] = useSimpleView()
+  const startFolder = useStartFolder(Boolean(start) && !inventory.loading && recent.length === 0)
   const [guideDismissed, setGuideDismissed] = useState(getStartedDismissed)
-  const guideShown = Boolean(start)
+  // Setting an agent up is for whoever runs the server.
+  const guideShown = Boolean(start) && (user === null || can("configWrite"))
     && showsGetStarted({ freshInstall, sessionCount: inventory.sessions.length, dismissed: guideDismissed })
+  const newToCogpit = guideShown || (user !== null && !inventory.loading && rows.length === 0)
+  let examples: readonly string[] | undefined
+  if (newToCogpit) examples = user ? OFFICE_TASKS : EXAMPLE_TASKS
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -141,50 +154,47 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
   }, [])
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl shrink-0 flex-col gap-8 px-6 pt-16 lg:px-10">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-6 px-6 pt-[clamp(3rem,9vh,6rem)] lg:px-10">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex min-w-0 flex-col gap-2">
-            <BrandLogo />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h1 className="text-sm font-medium text-foreground">{t("Mission Control")}</h1>
-              <p className="text-sm text-muted-foreground">{t("Start a task here, and answer anything your agents are waiting on.")}</p>
-            </div>
-          </div>
+          <div className="flex flex-col gap-2"><BrandLogo /><h1 className="text-2xl font-semibold tracking-tight">{greeting(user)}</h1></div>
           {running > 0 && <p className="text-xs text-muted-foreground">{running} {running === 1 ? t("agent") : t("agents")} {t("running")}</p>}
         </div>
         {start && (
           <HomeComposer
             recent={recent}
+            startFolder={startFolder}
             start={start}
             guide={guideShown ? (controls) => (
               <FirstRunGuide controls={controls} onDismiss={() => { dismissGetStarted(); setGuideDismissed(true) }} />
             ) : undefined}
-            examples={guideShown ? EXAMPLE_TASKS : undefined}
+            examples={examples}
           />
         )}
-        <p className="-mt-4 hidden text-right text-[11px] text-muted-foreground/70 sm:block">
-          {t("Press")} <kbd className="font-sans">{shortcutLabel("keyboardShortcuts")}</kbd> {t("for shortcuts")} · <kbd className="font-sans">{shortcutLabel("commandPalette")}</kbd> {t("for commands")}
-        </p>
+        {!simple && (
+          <p className="-mt-2 hidden text-right text-[11px] text-muted-foreground/70 sm:block">
+            Press <kbd className="font-sans">{shortcutLabel("keyboardShortcuts")}</kbd> for shortcuts · <kbd className="font-sans">{shortcutLabel("commandPalette")}</kbd> for commands
+          </p>
+        )}
       </div>
-      <div className="shrink-0">
-        <div
-          className={cn(
-            "mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 pb-10 pt-10 lg:px-10",
-            queue.length > 0 && "lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start",
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 pb-10 pt-8 lg:h-full lg:px-10">
+          {HomeWelcome && dispatch && (
+            <div className="shrink-0 empty:hidden">
+              <HomeWelcome onOpenMainView={(id) => dispatch({ type: "OPEN_EXTENSION_VIEW", id })} />
+            </div>
           )}
-        >
-          {queue.length > 0 ? (
-            <NeedsYouQueue queue={queue} input={input} byId={byId} nameOf={nameOf} onOpen={open} canAnswer={canAnswer} />
-          ) : (
-            <p className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-success/40" aria-hidden="true" />
-              {t("Nothing is waiting on you.")}
-            </p>
-          )}
-          <div className="flex min-w-0 flex-col gap-6">
-            {onSelectProject && <YourProjects onSelectProject={onSelectProject} />}
-            <YourSessions
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-8 lg:min-h-72 lg:flex-1",
+              queue.length > 0 && "lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]",
+            )}
+          >
+            {queue.length > 0 && (
+              <NeedsYouQueue queue={queue} input={input} byId={byId} nameOf={nameOf} onOpen={open} canAnswer={canAnswer} />
+            )}
+            {onSelectProject && !simple && <YourProjects onSelectProject={onSelectProject} />}
+            {(rows.length > 0 || searching || !newToCogpit) && <YourSessions
               sessions={yours}
               total={rows.length}
               query={query}
@@ -194,13 +204,18 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
               projectLabel={projectLabel}
               onOpen={open}
               onRename={rename}
-              onBrowseProjects={onBrowseProjects}
-            />
+              onBrowseProjects={simple ? undefined : onBrowseProjects}
+            />}
           </div>
         </div>
       </div>
     </div>
   )
+}
+
+function greeting(user: AccountPublic | null): string {
+  const name = user?.displayName.trim().split(/\s+/)[0]
+  return name ? `Hi ${name}, what can I help you with?` : "What would you like to work on?"
 }
 
 /** The getting-started card, with the agent check it ticks from. */

@@ -30,6 +30,8 @@ interface QuestionPromptProps {
   gone: boolean
   /** Omitted for a reader who cannot answer: the question and its options show, disabled. */
   onAnswer?: (toolUseId: string, answers: UserQuestionAnswerMap) => void
+  /** Tells the agent the questions were skipped; offered when the request is `skippable`. */
+  onSkip?: (toolUseId: string) => void
   onOpenSession: () => void
 }
 
@@ -48,6 +50,7 @@ export function QuestionPrompt({
   responding,
   gone,
   onAnswer,
+  onSkip,
   onOpenSession,
 }: QuestionPromptProps) {
   const { t } = useTranslation()
@@ -58,18 +61,29 @@ export function QuestionPrompt({
 
   if (questions.length === 0) return null
 
+  const skip = request.skippable && onSkip
+    ? (
+      <Button variant="ghost" size="sm" disabled={responding} onClick={() => onSkip(request.toolUseId)}>
+        {t("Skip")}
+      </Button>
+    )
+    : null
+
   if (needsFullView(questions)) {
     return (
       <Shell>
         <p className="text-sm leading-relaxed text-foreground">{questions[0].question}</p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onOpenSession}
-          className="mt-3"
-        >
-          {t("Open full question")}<ChevronRight data-icon="inline-end" />
-        </Button>
+        <div className="mt-3 flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenSession}
+          >
+            {t("Open full question")}
+            <ChevronRight data-icon="inline-end" />
+          </Button>
+          {skip}
+        </div>
       </Shell>
     )
   }
@@ -139,6 +153,7 @@ export function QuestionPrompt({
             {index + 1 < questions.length ? t("Next") : t("Send")}
           </Button>
         )}
+        {skip}
         <Button
           variant="ghost"
           size="sm"

@@ -4,12 +4,14 @@ import { resolvePluginPanelPreference } from "@/plugins/panelAliases"
 import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { ReactNode } from "react"
-import { Code2, FolderSearch, Puzzle, SlidersHorizontal, TerminalSquare } from "lucide-react"
+import { Code2, FolderSearch, House, LayoutGrid, PanelLeftClose, TerminalSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DisabledHint } from "@/components/ui/disabled-hint"
+import { AppDock } from "@/components/AppDock"
 import { ChatArea } from "@/components/ChatArea"
+import { StickyPromptSlot } from "@/components/StickyPromptBanner"
 import { FloatingChrome } from "@/components/FloatingChrome"
-import { SidebarHeader } from "@/components/SidebarHeader"
+import { HeaderIconButton } from "@/components/header-shared"
 import { TodoProgressPanel } from "@/components/TodoProgressPanel"
 import { DesktopWorkspacePanels } from "@/components/workspace-panels/DesktopWorkspacePanels"
 import { StatusPanelProvider } from "@/components/board/StatusPanelContext"
@@ -18,12 +20,13 @@ import { availableWorkspacePanels } from "@/components/workspace-panels/Workspac
 import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import type { EditionMainView } from "@/edition/contract"
-import { useMainView } from "@/edition/hooks"
-import { can } from "@/lib/capabilities"
-import { isRemoteDeviceActive } from "@/lib/device"
+import { useMainView, useMainViews } from "@/edition/hooks"
+import { useCan } from "@/hooks/useCapability"
+import { useIsRemoteDevice } from "@/contexts/DevicePaneContext"
 import { isBuiltInEditorEnabled, openProject, revealInFolder } from "@/lib/fileOpener"
 import { dirNameToPath } from "@/lib/format"
 import { shortcutLabel } from "@/lib/keybindings"
+import { useSimpleView } from "@/lib/simpleView"
 import { cn } from "@/lib/utils"
 import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
 import type { ProjectPromptContext, WorkspacePanelContext } from "@/plugin-api"
@@ -52,6 +55,13 @@ const ConfigBrowser = lazy(() => import("@/components/ConfigBrowser").then((modu
 const PreviewPanel = lazy(() => import("@/components/PreviewPanel").then((module) => ({ default: module.PreviewPanel })))
 const PluginsDialog = lazy(() => import("@/plugins/PluginsDialog").then((module) => ({ default: module.PluginsDialog })))
 
+/** What a session is made of, rather than what it was asked for: left out of the simple view. */
+const DETAIL_PANELS: ReadonlySet<string> = new Set([
+  BUILT_IN_WORKSPACE_PANEL_IDS.worktrees,
+  BUILT_IN_WORKSPACE_PANEL_IDS.sessionInfo,
+  BUILT_IN_WORKSPACE_PANEL_IDS.automations,
+])
+
 type DesktopViewProps = Pick<
   DesktopAppShellProps,
   "navigation" | "sessionView" | "project"
@@ -66,7 +76,7 @@ function DesktopSessionContent({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="relative flex h-full min-h-0 flex-1 flex-col">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
         {floatingChrome}
         {sessionView.teamMembersBar && (
           <div className="pt-10">{sessionView.teamMembersBar}</div>
@@ -102,9 +112,11 @@ function DesktopMainView({
   floatingChrome,
 }: DesktopViewProps & { view: DesktopMainView; extensionView: EditionMainView | null; floatingChrome: ReactNode }) {
   const { t } = useTranslation()
+  const can = useCan()
   const { state, config } = useAppContext()
   const { sessionSource } = useSessionControls()
   const sessionCwd = useOpenSession((open) => open?.cwd)
+  const remoteDevice = useIsRemoteDevice()
   const pendingPath = state.pendingCwd
     ?? (state.pendingDirName ? dirNameToPath(state.pendingDirName) : null)
 
@@ -155,8 +167,8 @@ function DesktopMainView({
     const hasPendingTurns = sessionView.pendingTurns.length > 0
     // These reach into the host filesystem, so they stay visible but explain
     // themselves when the active device is somewhere else.
-    const hostActionReason = isRemoteDeviceActive()
-      ? "Only on the machine running this session"
+    const hostActionReason = remoteDevice
+      ? t("Only on the machine running this session")
       : undefined
     // The built-in workspace reads the remote device's files over the proxy, so
     // it is the one host action that still works from another machine.
@@ -244,6 +256,10 @@ export function DesktopWorkspace({
   project,
   chrome,
 }: DesktopAppShellProps) {
+  const { t } = useTranslation()
+  const can = useCan()
+  const [simple] = useSimpleView()
+  const railViews = useMainViews().filter((view) => view.inRail)
   const { state, config } = useAppContext()
   const { sessionSource } = useSessionControls()
   const sessionId = useOpenSession((open) => open?.sessionId ?? null)
@@ -251,6 +267,7 @@ export function DesktopWorkspace({
   const [pluginsOpen, setPluginsOpen] = useState(() => new URLSearchParams(window.location.search).get("pluginSafeMode") === "1")
   const [pluginSettingsId, setPluginSettingsId] = useState<string>()
   const [expandedPanelId, setExpandedPanelId] = useState<string | null>(null)
+  const [promptSlot, setPromptSlot] = useState<HTMLElement | null>(null)
   const openPluginSettings = useCallback((pluginId: string) => { setPluginSettingsId(pluginId); setPluginsOpen(true) }, [])
   const runtimePlugins = useRuntimePlugins(can("configWrite"))
   const workspacePanels = useRuntimeWorkspacePanels({ ...runtimePlugins, projectPath: project.currentCwd ?? null, openSettings: openPluginSettings })
@@ -274,7 +291,7 @@ export function DesktopWorkspace({
 
   function addComposerContext(item: ComposerContextItem, attachments?: ComposerAttachment[]): string | null {
     const input = sessionView.chatInputRef.current
-    if (!input) return "Open a session or start a new one to add context"
+    if (!input) return t("Open a session or start a new one to add context")
     const refusal = input.addContext(item, attachments)
     input.focus()
     return refusal
@@ -287,13 +304,13 @@ export function DesktopWorkspace({
     extensionViewAvailable: extensionView !== null,
   })
 
-  const sidebarHeader = (
-    <SidebarHeader
-      onToggleSidebar={navigation.panels.handleToggleSidebar}
-      onGoHome={navigation.actions.handleGoHome}
-      onOpenCommandPalette={chrome.onOpenCommandPalette}
-      sidebarShortcut={shortcutLabel("toggleSidebar")}
-      commandPaletteShortcut={shortcutLabel("commandPalette")}
+  const hideSidebar = (
+    <HeaderIconButton
+      icon={PanelLeftClose}
+      label={t("Hide sidebar ({0})", { "0": shortcutLabel("toggleSidebar") })}
+      onClick={navigation.panels.handleToggleSidebar}
+      size="default"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
     />
   )
 
@@ -313,11 +330,12 @@ export function DesktopWorkspace({
     composePrompt,
     addFileContext: (value) => {
       const item = projectContextItem(value)
-      return item ? addComposerContext(item) : "The reference has no text to add"
+      return item ? addComposerContext(item) : t("The reference has no text to add")
     },
     crew: openCrew,
   }
   const visiblePanels = availableWorkspacePanels(workspacePanels, panelContext)
+    .filter((panel) => !simple || !DETAIL_PANELS.has(panel.id))
   const activePanel = state.mainView === "sessions" && !isHome
     ? resolvePluginPanelPreference(navigation.panels.activeWorkspacePanel, visiblePanels)
     : null
@@ -340,7 +358,7 @@ export function DesktopWorkspace({
 
   function revealViewPanel(): void {
     if (project.showPreview) project.onCloseRightWorkspace()
-    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.views)
+    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.library)
   }
 
   function revealStatusPanel(): void {
@@ -358,7 +376,6 @@ export function DesktopWorkspace({
       showSidebar={navigation.panels.showSidebar}
       sidebarRendered={sidebarRendered}
       sidebarShortcut={shortcutLabel("toggleSidebar")}
-      killing={chrome.killing}
       creatingSession={navigation.creatingSession}
       onNewSession={navigation.onStartNewSession}
       onDuplicateSession={navigation.handlers.handleDuplicateSession}
@@ -367,22 +384,19 @@ export function DesktopWorkspace({
       onShowWorkflows={sessionView.onShowWorkflows}
       workflowCount={sessionView.workflowCount}
       onToggleSidebar={navigation.panels.handleToggleSidebar}
-      onKillAll={chrome.onKillAll}
-      onOpenSettings={config.openConfigDialog}
-      onOpenKeyboardShortcuts={() => chrome.onKeyboardShortcutsOpenChange(true)}
-      onLogout={chrome.onLogout}
-      onOpenMainView={navigation.panels.openMainView}
+      promptSlotRef={setPromptSlot}
+      showSession={view === "session"}
     />
   )
 
   return (
     <RuntimePluginContributions runtime={runtimePlugins} workspacePath={project.currentCwd ?? null}>
-    <ViewPanelProvider shown={activePanel?.id === BUILT_IN_WORKSPACE_PANEL_IDS.views} onReveal={revealViewPanel}>
+    <ViewPanelProvider shown={activePanel?.id === BUILT_IN_WORKSPACE_PANEL_IDS.library} onReveal={revealViewPanel}>
     <StatusPanelProvider openSessionId={sessionId} onReveal={revealStatusPanel}>
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {sidebarRendered && (
         <div className={cn("view-transition-sidebar panel-enter w-80 shrink-0 border-r bg-sidebar text-sidebar-foreground", panelExpanded && "hidden")}>
-          <PrimarySessionBrowser navigation={navigation} header={sidebarHeader} />
+          <PrimarySessionBrowser navigation={navigation} headerActions={hideSidebar} />
         </div>
       )}
 
@@ -412,31 +426,54 @@ export function DesktopWorkspace({
         onClosePanel={navigation.panels.closeWorkspacePanel}
         onTogglePanel={toggleWorkspacePanel}
         actions={[
-          ...(can("configWrite") ? [{
-            id: "plugins",
-            title: "Plugins",
-            icon: Puzzle,
-            active: pluginsOpen,
-            onSelect: () => setPluginsOpen(true),
-          }, {
-            id: "config",
-            title: "Agent files",
-            icon: SlidersHorizontal,
-            active: state.mainView === "config",
-            onSelect: navigation.panels.handleToggleConfig,
-          }] : []),
+          {
+            id: "mission-control",
+            title: "Mission Control",
+            label: "Home",
+            icon: simple ? House : LayoutGrid,
+            active: isHome,
+            onSelect: navigation.panels.handleToggleMission,
+          },
+          ...railViews.map((view) => {
+            const active = view.id === extensionView?.id
+            return {
+              id: `main-view-${view.id}`,
+              title: view.label,
+              icon: view.icon,
+              active,
+              onSelect: active ? navigation.panels.closeMainView : () => navigation.panels.openMainView(view.id),
+            }
+          }),
         ]}
+        labelled={simple}
+        railFooter={(
+          <AppDock
+            killing={chrome.killing}
+            onKillAll={chrome.onKillAll}
+            onOpenSettings={config.openConfigDialog}
+            onOpenCommandPalette={chrome.onOpenCommandPalette}
+            onOpenKeyboardShortcuts={() => chrome.onKeyboardShortcutsOpenChange(true)}
+            onOpenPlugins={() => setPluginsOpen(true)}
+            onOpenAgentFiles={navigation.panels.handleToggleConfig}
+            onToggleTerminal={can("terminal") ? project.onToggleIntegratedTerminal : undefined}
+            terminalShortcut={shortcutLabel("integratedTerminal")}
+            onLogout={chrome.onLogout}
+            onOpenMainView={navigation.panels.openMainView}
+          />
+        )}
       >
         <main className="app-view-transition relative flex size-full min-w-0 flex-col overflow-hidden">
           {view !== "session" && floatingChrome}
-          <DesktopMainView
-            navigation={navigation}
-            sessionView={sessionView}
-            project={project}
-            view={view}
-            extensionView={extensionView}
-            floatingChrome={floatingChrome}
-          />
+          <StickyPromptSlot.Provider value={promptSlot}>
+            <DesktopMainView
+              navigation={navigation}
+              sessionView={sessionView}
+              project={project}
+              view={view}
+              extensionView={extensionView}
+              floatingChrome={floatingChrome}
+            />
+          </StickyPromptSlot.Provider>
         </main>
       </DesktopWorkspacePanels>
       </div>

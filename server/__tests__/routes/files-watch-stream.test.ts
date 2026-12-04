@@ -11,11 +11,11 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const { mockStat, mockOpen, mockWatch, mockIsCopilotTurnActive, mockAgentsRunning } = vi.hoisted(() => ({
+const { mockStat, mockOpen, mockWatch, mockTurnActive, mockAgentsRunning } = vi.hoisted(() => ({
   mockStat: vi.fn(),
   mockOpen: vi.fn(),
   mockWatch: vi.fn(),
-  mockIsCopilotTurnActive: vi.fn(),
+  mockTurnActive: vi.fn(),
   mockAgentsRunning: vi.fn(async (_dirName: string, _sessionId: string) => false),
 }))
 
@@ -56,14 +56,14 @@ vi.mock("../../agents/agentsRunning", () => ({ sessionAgentsRunning: mockAgentsR
 
 vi.mock("../../agents/runtimes", () => ({
   runtimeForDirName: () => ({
-    activity: (sessionId: string) => ({ live: false, running: mockIsCopilotTurnActive(sessionId) }),
+    activity: (sessionId: string) => ({ live: false, running: mockTurnActive(sessionId) }),
   }),
 }))
 
 import { __resetEditionForTest, installEdition, PERSONAL_EDITION, type EditionSessionAccess } from "../../edition"
 import { registerFileWatchRoutes } from "../../routes/files-watch"
 import { resolveSessionFilePath } from "../../sessionPaths"
-import { publish, clear, publishRateLimit, _resetForTests } from "../../lib/streamBus"
+import { publish, clear, publishRateLimit, publishSessionConfig, publishSignInEnd, _resetForTests } from "../../lib/streamBus"
 import { setDataRoot } from "../../config"
 import { decodeRef } from "../../agents/resultRefs"
 import { readElided } from "../../../shared/session/resultProjection"
@@ -149,7 +149,7 @@ beforeEach(() => {
     close: vi.fn().mockResolvedValue(undefined),
   })
   mockWatch.mockReturnValue({ on: vi.fn(), close: vi.fn() })
-  mockIsCopilotTurnActive.mockReturnValue(false)
+  mockTurnActive.mockReturnValue(false)
   mockAgentsRunning.mockResolvedValue(false)
 })
 
@@ -221,6 +221,21 @@ describe("/api/watch stream-bus forwarding", () => {
     closeConnection()
   })
 
+  it("asks viewers to read the config again with the named session-config frame", async () => {
+    const { frames, closeConnection } = await connect(`/proj-a/${SESSION}.jsonl`)
+    publishSessionConfig(SESSION)
+    expect(frames).toContainEqual(`event: session-config\ndata: ${JSON.stringify({ sessionId: SESSION })}\n\n`)
+    expect(parseFrames(frames).some((e) => e.type === "session_config")).toBe(false)
+    closeConnection()
+  })
+
+  it("forwards when the sign-in ends", async () => {
+    const { frames, closeConnection } = await connect(`/proj-a/${SESSION}.jsonl`)
+    publishSignInEnd(SESSION, "2026-12-11T00:25:04.187Z")
+    expect(parseFrames(frames)).toContainEqual({ type: "sign_in_end", endsAt: "2026-12-11T00:25:04.187Z" })
+    closeConnection()
+  })
+
   it("says nothing about rate limits for a session that was never blocked", async () => {
     const { frames, closeConnection } = await connect(`/proj-a/${SESSION}.jsonl`)
     expect(parseFrames(frames).some((e) => e.type === "rate_limit")).toBe(false)
@@ -270,13 +285,14 @@ describe("/api/watch stream-bus forwarding", () => {
     closeConnection()
   })
 
-  it("keeps an active Copilot turn live across quiet transcript periods", async () => {
+  it.each([
+    ["Claude", `/proj-a/${SESSION}.jsonl`],
+    ["Copilot", `/copilot__proj/${encodeURIComponent(`${SESSION}/events.jsonl`)}`],
+  ])("keeps an active %s turn live across quiet transcript periods", async (_agent, path) => {
     vi.useFakeTimers()
-    mockIsCopilotTurnActive.mockReturnValue(true)
+    mockTurnActive.mockReturnValue(true)
     const handler = getHandler("/api/watch/")
-    const harness = makeReqRes(
-      `/copilot__proj/${encodeURIComponent(`${SESSION}/events.jsonl`)}`,
-    )
+    const harness = makeReqRes(path)
 
     await handler(harness.req as never, harness.res as never, harness.next)
     await Promise.resolve()
@@ -287,6 +303,19 @@ describe("/api/watch stream-bus forwarding", () => {
     const initialCount = activityCount()
     await vi.advanceTimersByTimeAsync(15_000)
     expect(activityCount()).toBeGreaterThan(initialCount)
+
+    harness.closeConnection()
+  })
+
+  it("lets an idle Claude session's stream go quiet instead of claiming a turn runs", async () => {
+    vi.useFakeTimers()
+    mockTurnActive.mockReturnValue(false)
+    const handler = getHandler("/api/watch/")
+    const harness = makeReqRes(`/proj-a/${SESSION}.jsonl`)
+
+    await handler(harness.req as never, harness.res as never, harness.next)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(parseFrames(harness.frames).some((event) => event.type === "runtime_activity")).toBe(false)
 
     harness.closeConnection()
   })

@@ -4,8 +4,9 @@ import { pluginSettingsSnapshotSchema } from "../../shared/contracts/pluginSetti
 import { pluginHostStatusSchema, pluginPreviewSchema, pluginSnapshotSchema, pluginProjectSchema, type PluginHostStatus, type PluginProjectSummary } from "../../shared/contracts/pluginManagement"
 import { pluginConnectionSnapshotSchema, pluginResourceOptionsSchema, type PluginConnectionTarget } from "../../shared/contracts/pluginConnections"
 import type { PluginInstallPreview, PluginScope } from "../../shared/contracts/plugins"
+import type { PublishViewRequest, UnpublishViewRequest, ViewPublication } from "../../shared/views/publish"
 import { authFetch } from "@/lib/auth"
-import { getActiveDeviceScope, getActiveIdentity, withBase } from "@/lib/device"
+import { deviceScope, getActiveDeviceId, getActiveDeviceScope, getActiveIdentity, withBase } from "@/lib/device"
 import { version } from "../../package.json"
 import { getPluginBrowserSupport } from "./browserSupport"
 import { browserSafeMode } from "./browserSafeMode"
@@ -16,6 +17,7 @@ const leaseSchema = z.strictObject({ id: z.string().min(1).max(128), expiresAt: 
 const trialSchema = z.strictObject({ deadline: z.number().int().positive() })
 const outcomeSchema = z.strictObject({ status: z.enum(["prepared", "trial", "committing", "committed", "cancelled", "abandoned"]), preview: pluginPreviewSchema, deadline: z.number().int().positive().optional() })
 export type RuntimeLease = z.infer<typeof leaseSchema>
+const viewPublicationSchema = z.object({ pluginId: z.string(), title: z.string(), url: z.string().url(), version: z.number().int().positive(), publishedAt: z.string() })
 export interface RuntimePluginState { status: PluginHostStatus | null; error: string | null; activation: string }
 export const EMPTY_PLUGIN_STATE: RuntimePluginState = { status: null, error: null, activation: "" }
 
@@ -24,7 +26,7 @@ export function clientRuntimeDescriptor(): ClientRuntimeDescriptor {
   return {
     appVersion: version, apiVersions: [PLUGIN_API_VERSION], manifestVersions: [1], protocolVersions: [PROTOCOL_MAJOR],
     runtimes: support.supported ? [RUNTIME] : [],
-    capabilities: support.supported ? { "workspace.panel": "1.0.0", "composer.append": "1.0.0", "composer.context": "1.0.0", "review.start": "1.0.0", "navigation.external": "1.0.0", "navigation.session": "1.0.0", "chat.blocks": "1.0.0", "session.actions": "1.0.0", "media.audio": "1.0.0", "settings.fields": "1.0.0", "composer.dictation": "1.0.0", ...clientIntegrationCapabilities() } : {},
+    capabilities: support.supported ? { "workspace.panel": "1.0.0", "composer.append": "1.0.0", "composer.context": "1.0.0", "review.start": "1.0.0", "navigation.external": "1.0.0", "navigation.session": "1.0.0", "chat.blocks": "1.0.0", "session.actions": "1.0.0", "media.audio": "1.0.0", "settings.fields": "1.0.0", "composer.dictation": "1.0.0", "views.publish": "1.0.0", ...clientIntegrationCapabilities() } : {},
     browser: support.browser,
   }
 }
@@ -80,6 +82,7 @@ async function readResponse(response: Response): Promise<unknown> {
 }
 
 export class RuntimePluginClient {
+  readonly deviceId = getActiveDeviceId()
   readonly scope = getActiveDeviceScope()
   readonly identity = getActiveIdentity()
   readonly base = new URL(withBase("/api/plugins/"), window.location.origin)
@@ -113,11 +116,16 @@ export class RuntimePluginClient {
     const current = this.controller.signal
     const owner = signal ?? current
     owner.throwIfAborted()
-    if (!this.running || this.scope !== getActiveDeviceScope() || this.identity !== getActiveIdentity()) throw new Error("The connected host or signed-in user changed")
+    if (!this.running || this.scope !== deviceScope(this.deviceId) || this.identity !== getActiveIdentity()) throw new Error("The connected host or signed-in user changed")
   }
+  /**
+   * A client belongs to its machine's pane, which may wait in the background
+   * while another machine is on screen: only its own machine's connection or
+   * the signed-in account changing ends it.
+   */
   private hostChanged = (): void => {
-    if (this.scope !== getActiveDeviceScope() || this.identity !== getActiveIdentity()) this.stop()
-    else this.syncIntegrations()
+    if (this.scope !== deviceScope(this.deviceId) || this.identity !== getActiveIdentity()) return this.stop()
+    this.syncIntegrations()
   }
   private syncIntegrations(): void {
     const status = this.state.status
@@ -125,7 +133,7 @@ export class RuntimePluginClient {
     this.integrations.sync({ plugins: usable ? status.store.plugins : [], privilegedPluginIds: usable ? status.store.privilegedPluginIds ?? [] : [], projects: status?.projects ?? [], platform: status?.runtime.platform ?? "", safeMode: browserSafeMode() })
   }
   start(): void {
-    if (this.running) return
+    if (this.running) return this.resume()
     const support = getPluginBrowserSupport()
     if (!support.supported) { this.publish({ status: null, error: support.error, activation: "" }); return }
     this.running = true
@@ -134,9 +142,25 @@ export class RuntimePluginClient {
     void this.refresh()
     this.timer = setInterval(() => { void this.refresh() }, 5000)
   }
+  /**
+   * Stop polling while the client's pane waits in the background. Everything
+   * else carries on: what it shows, its host session (and so its activation,
+   * which the plugin panels key their frames on) and requests, so a panel's
+   * lease renewals still reach the host. start() resumes the polling.
+   */
+  suspend(): void {
+    clearInterval(this.timer)
+    this.timer = undefined
+  }
+  private resume(): void {
+    if (this.timer !== undefined) return
+    void this.refresh()
+    this.timer = setInterval(() => { void this.refresh() }, 5000)
+  }
   stop(): void {
     this.running = false
     clearInterval(this.timer)
+    this.timer = undefined
     this.lifetimeController?.abort()
     const session = this.session
     this.session = null
@@ -255,6 +279,15 @@ export class RuntimePluginClient {
     const { text } = z.strictObject({ text: z.string() }).parse(await readResponse(response))
     this.assertCurrent(owner)
     return text
+  }
+  /** Publishes a stored view through the leased plugin's host; the server composes the page from the view and `themes`. */
+  async publishView(leaseId: string, request: PublishViewRequest, signal?: AbortSignal): Promise<ViewPublication> {
+    const { publication } = z.object({ publication: viewPublicationSchema }).parse(await this.json(`leases/${encodeURIComponent(leaseId)}/publish`, request, "POST", signal))
+    return publication
+  }
+  /** Takes down the page the leased plugin published for a view. */
+  async unpublishView(leaseId: string, request: UnpublishViewRequest, signal?: AbortSignal): Promise<void> {
+    await this.json(`leases/${encodeURIComponent(leaseId)}/unpublish`, request, "POST", signal)
   }
   private acceptStore(value: unknown): void {
     const store = pluginSnapshotSchema.parse(value)

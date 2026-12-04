@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { PassThrough } from "node:stream"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { MEDIA_CONTEXT_APPEND } from "../../agents/replyContext"
 
 vi.mock("../../browser/platform", () => ({ browserUnsupportedReason: () => null }))
 import {
@@ -24,6 +25,7 @@ import {
 } from "../../agents/copilotTransport"
 import { binDir, NO_COGPIT_SESSION, shimPath } from "../../browser/paths"
 import { getDataRoot } from "../../config"
+import { memoryDir } from "../../memory/paths"
 
 class FakeCopilotProcess extends EventEmitter implements CopilotRuntimeProcess {
   readonly stdin = new PassThrough()
@@ -224,6 +226,7 @@ describe("CopilotRuntime", () => {
           PATH: `${binDir()}${delimiter}/bin`,
           COGPIT_SESSION_ID: NO_COGPIT_SESSION,
           COGPIT_ORCHESTRATION_ROOT: getDataRoot(),
+          COGPIT_MEMORY_DIR: memoryDir(),
         },
         stdio: ["pipe", "pipe", "pipe"],
       },
@@ -496,6 +499,7 @@ describe("CopilotRuntime", () => {
       sessionId: "created",
       workingDirectory: "/workspace",
       model: "gpt-5",
+      systemMessage: { mode: "append", content: MEDIA_CONTEXT_APPEND },
       enableConfigDiscovery: true,
       ...configuration,
     })
@@ -504,6 +508,7 @@ describe("CopilotRuntime", () => {
     delete resumeConfiguration.inference
     expect(harness.calls.find(({ method }) => method === "session.resume")?.params).toEqual({
       sessionId: "resumed", continuePendingWork: true, enableConfigDiscovery: true,
+      systemMessage: { mode: "append", content: MEDIA_CONTEXT_APPEND },
       ...resumeConfiguration,
     })
     expect(harness.calls.find(({ method }) => method === "session.send")?.params).toEqual({

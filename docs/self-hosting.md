@@ -10,14 +10,15 @@ from [Releases](https://github.com/gentritbiba/cogpit/releases) and open it.
 
 ## What you need first
 
-Cogpit drives the Claude Code, Codex, and GitHub Copilot CLIs. It does not replace them and
+Cogpit drives the Claude Code, Codex, GitHub Copilot and Google Antigravity CLIs. It does not replace them and
 it has no models of its own.
 
 - At least one supported CLI installed and logged in on the machine that will run Cogpit:
   [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
-  [Codex](https://github.com/openai/codex), or
-  [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
-- [Bun](https://bun.sh) if you are running from source.
+  [Codex](https://github.com/openai/codex),
+  [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli), or
+  [Google Antigravity CLI](https://antigravity.google/docs/cli/install).
+- [Bun](https://bun.sh) and the [Rust toolchain](https://rustup.rs) if you are running from source.
 - No API keys. Cogpit uses whatever login those CLIs already have.
 
 The agents run on the box running Cogpit. Nothing is sent to a server of mine, because there
@@ -37,10 +38,11 @@ Only the third one needs this page.
 
 ## Appearance
 
-The browser interface defaults to a white light theme. Use the moon or sun button
-in the top-right toolbar to switch between light and dark mode, including on a phone.
-Your choice is saved in that browser and restored on reload. Existing saved themes
-are kept. On desktop, **Appearance** in the command palette also offers the full
+The browser interface defaults to a white light theme. Use the moon or sun button in the toolbar to choose a light or dark theme,
+including on a phone. **Appearance** in the command palette offers the full list.
+Each machine keeps its own theme, shared with browsers that connect to it. If the
+server cannot save appearance or your account cannot change it, this browser keeps
+your choice locally. Existing saved themes are kept. On desktop, **Appearance** in the command palette also offers the full
 theme list and chat width settings.
 
 **Text size** in Appearance preferences or general settings scales the interface,
@@ -69,6 +71,7 @@ git clone https://github.com/gentritbiba/cogpit.git
 cd cogpit
 bun install --ignore-scripts
 bun run build:web
+bun run build:core --release
 
 # Loopback only. Safe default, not reachable from the network.
 CC_COPILOT_UI_HOST=127.0.0.1 bun server/standalone.ts
@@ -86,7 +89,10 @@ are still required on each server. Build on RHEL 9 for RHEL 9 deployments.
 
 ```bash
 # Build prerequisites (Bun must also be installed and on PATH).
-sudo dnf install -y git tar gzip unzip curl
+sudo dnf install -y git tar gzip unzip curl gcc gcc-c++ make
+# Install the Rust toolchain pinned by rust-toolchain.toml:
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
 # If Bun is not installed, use the official installer:
 curl -fsSL https://bun.sh/install | bash
 export PATH="$HOME/.bun/bin:$PATH"
@@ -107,10 +113,11 @@ If the server's firewall filters inbound traffic, allow the selected port from
 your VPN clients.
 
 The build installs locked dependencies with Electron lifecycle scripts disabled,
-builds the web app, and packages production dependencies. It produces
+builds the web app and Rust core, and packages production dependencies. It produces
 `release/cc-copilot-linux-x64.tar.gz` (or `linux-arm64`). Copy and extract the
 **entire archive** on the destination, then run `./CC-Copilot` inside it. Keep
-`app/` and `runtime/` beside the launcher. The launcher works from another working
+`app/`, `runtime/`, and `bin/` beside the launcher. The Rust core in
+`bin/cogpit-core` is passed as `--core-bin`, so it is required even on a host without Rust. The launcher works from another working
 directory and forwards arguments and shutdown signals to the server. Builds on
 macOS produce a macOS package for local verification, not a Linux package.
 The portable package includes the personal edition.
@@ -289,7 +296,8 @@ treat the network password — narrower in scope, not smaller in consequence. Gi
 you would let type into that session over your shoulder, and send it through a different
 channel than the link.
 
-Turn sharing on from the share button above the session. Cogpit generates a four-word
+Turn sharing on from the session's menu (click its title above the conversation), under
+**Share session…**. Cogpit generates a four-word
 passphrase and shows it once; after that the popover masks it, because only a scrypt hash is
 kept, in `shares.local.json` beside your config at mode 0600. Lose it and you regenerate rather
 than look it up. Every shared session has its own passphrase, and it is unrelated to the
@@ -304,7 +312,8 @@ send the HTTPS URL from the reverse proxy instead. Login attempts are rate limit
 and a wrong passphrase and a session that was never shared return the same 401, so the endpoint
 cannot be used to discover which sessions are shared.
 
-To revoke, reopen the share button on that session and press **Stop sharing**, or open
+A shared session shows a share button beside its title for as long as the share exists. To
+revoke, open that button and press **Stop sharing**, or open
 **Configuration → Network**, where every shared session is listed with when it was shared, when
 it was last opened, and how many guests are connected — revoke one row, or revoke all. Either
 way the guest's live stream closes immediately rather than at their next click.
@@ -344,6 +353,7 @@ Every one of these is read by the server. Edition packages document their own.
 | `CC_COPILOT_UI_NTFY_TOPIC` | none | ntfy topic for phone push. Push is off until set. |
 | `CC_COPILOT_UI_NTFY_URL` | `https://ntfy.sh` | ntfy base URL. Self-hosted works. |
 | `CC_COPILOT_UI_NTFY_TOKEN` | none | Sent as `Authorization: Bearer` for protected topics. |
+| `COGPIT_TELEMETRY` | on | `0`, `false`, `off` or `no` turns off anonymous [usage data](telemetry.md). `1` lets a development build send it. `DO_NOT_TRACK=1` also turns it off. |
 | `CC_COPILOT_UI_PUBLIC_URL` | none | Reachable Cogpit base URL. Without it, pushes carry no click target instead of a dead `127.0.0.1` link. |
 
 Standalone startup maps these names to the internal settings. Restart after changing
@@ -383,6 +393,12 @@ to your private network or VPN. For a TLS proxy on the same host, set
 `CC_COPILOT_UI_HOST=127.0.0.1` and change `ExecStart` to
 `/opt/cc-copilot/CC-Copilot --https`. When running from source instead, use your
 installed Bun's absolute path and the absolute `server/standalone.ts` path.
+
+Run from a checkout like this, the server finds the core that `bun run build:core --release`
+built. The AUR `cogpit-server` package installs the core outside any checkout, so its unit
+starts `server/standalone.ts --core-bin /opt/cogpit-server/bin/cogpit-core`. Keep that flag
+if you override `ExecStart`, or the server stops at startup with "cogpit-core binary was not
+found".
 
 ---
 
@@ -425,9 +441,11 @@ the hub proxy.
 
 ## Ports and discovery
 
-The Electron app binds an ephemeral port unless Network Access pins one. The
-standalone server defaults to `19384`, configurable with `CC_COPILOT_UI_PORT`.
-Both publish the bound port to `~/.cogpit/port` on start and remove it on exit.
+Unless Network Access pins 19384, the packaged desktop app reuses the port its last launch bound
+(19383 at first), taking any free port when that one is busy. The window's origin, and with
+it the browser storage holding session names, depends on that port. The standalone server
+defaults to `19384`, configurable with `CC_COPILOT_UI_PORT`. Both write the bound port
+to `~/.cogpit/port` on start and remove it on exit.
 
 Anything integrating with a running Cogpit should resolve the port in this order:
 
@@ -450,8 +468,9 @@ What is actually there:
 - [Session shares](#session-sharing) are per-session credentials, hashed the same way, and a
   guest reaches one session and nothing else — but a guest can approve tool calls, so a share
   passphrase is host code execution.
-- No analytics, no account, no telemetry. It talks to localhost, to your CLIs, and to your
-  ntfy topic if you configured one.
+- No account. It talks to localhost, to your CLIs, to your ntfy topic if you configured one,
+  and to `telemetry.cogpit.dev` for anonymous [usage data](telemetry.md), which never includes
+  prompts, code, paths or your IP address. `COGPIT_TELEMETRY=0` turns it off.
 
 What is not there:
 

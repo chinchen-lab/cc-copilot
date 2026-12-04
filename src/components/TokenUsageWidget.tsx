@@ -93,13 +93,20 @@ export function TokenUsageDetails({ usage }: { usage: UsageData }) {
 
   return (
     <div className="flex min-w-[200px] flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium uppercase tracking-wide">{usage.agentKind ? agentShortName(usage.agentKind) : t("Agent")} {t(" usage")}</span>
-        {usage.subscriptionType && (
-          <Badge variant="secondary">
-            {usage.subscriptionType}
-          </Badge>
-        )}
+      <div className="flex items-center justify-between gap-2">
+        <span className="shrink-0 text-xs font-medium uppercase tracking-wide">{usage.agentKind ? agentShortName(usage.agentKind) : t("Agent")} {t("usage")}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {usage.workspaceName && (
+            <span className="truncate text-xs text-muted-foreground" title={usage.workspaceName}>
+              {usage.workspaceName}
+            </span>
+          )}
+          {usage.subscriptionType && (
+            <Badge variant="secondary">
+              {usage.subscriptionType}
+            </Badge>
+          )}
+        </span>
       </div>
       {usage.accountLogin && <div className="truncate text-xs text-muted-foreground">@{usage.accountLogin}</div>}
       {usage.quotaUnavailable && <p className="max-w-64 text-xs text-muted-foreground">{t("This account does not report a usage quota.")}</p>}
@@ -152,7 +159,7 @@ export function TokenUsageDetails({ usage }: { usage: UsageData }) {
 }
 
 /**
- * Quota readout for the top bar — a single quiet number, because its slope is
+ * Quota readout for the rail: a single quiet number, because its slope is
  * what gets sampled. It only takes on colour under real quota pressure.
  * Renders nothing if usage is unavailable.
  */
@@ -167,7 +174,7 @@ export function TokenUsageIndicator({ agentKind = DEFAULT_AGENT_KIND }: { agentK
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button type="button" variant="ghost" size="xs" aria-label={t("Refresh {0} usage", { "0": usage.agentKind ? agentShortName(usage.agentKind) : "agent" })} onClick={refresh} disabled={loading} className="mr-1 font-mono" />}>
+      <TooltipTrigger render={<Button type="button" variant="ghost" size="xs" aria-label={t("Refresh {0} usage", { "0": usage.agentKind ? agentShortName(usage.agentKind) : "agent" })} onClick={refresh} disabled={loading} className="h-6 w-9 rounded-md px-0 font-mono text-[10px]" />}>
           <span className={cn(
             "tabular-nums",
             levelColor(primary.pct),
@@ -176,7 +183,7 @@ export function TokenUsageIndicator({ agentKind = DEFAULT_AGENT_KIND }: { agentK
             {primary.text}
           </span>
       </TooltipTrigger>
-      <TooltipContent side="bottom" className="p-3">
+      <TooltipContent side="left" className="p-3">
         <TokenUsageDetails usage={usage} />
       </TooltipContent>
     </Tooltip>

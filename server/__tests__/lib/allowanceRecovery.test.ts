@@ -26,7 +26,7 @@ import { revokeExecutionGrant } from "../../lib/triggers/authority"
 import type { AgentRuntime } from "../../agents/runtimeTypes"
 
 const mocks = vi.hoisted(() => ({
-  filePath: "", running: false, approvals: [] as unknown[], archived: new Map<string, number>(), kept: new Set<string>(),
+  filePath: "", running: false, approvals: [] as unknown[], archived: new Map<string, number>(), kept: new Map<string, number>(),
   archiveListeners: [] as Array<(ids: readonly string[]) => void>,
   send: vi.fn(), resolve: vi.fn(), runtime: {} as AgentRuntime,
 }))
@@ -51,7 +51,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "recovery-native-"))
   mocks.filePath = join(root, `${SESSION}.jsonl`)
   await writeFile(mocks.filePath, JSON.stringify({ type: "user", uuid: "blocked-prompt", message: { role: "user", content: "Finish the task" } }) + "\n")
-  mocks.running = false; mocks.approvals = []; mocks.archived.clear(); mocks.kept.clear(); mocks.kept.add(SESSION)
+  mocks.running = false; mocks.approvals = []; mocks.archived.clear(); mocks.kept.clear(); mocks.kept.set(SESSION, 0)
   mocks.send.mockReset().mockResolvedValue({ delivery: "started", completion: Promise.resolve({ isError: false }) })
   mocks.resolve.mockReset().mockImplementation(async () => ({ kind: "claude", instanceId: "default", filePath: mocks.filePath }))
   mocks.runtime = {
@@ -310,13 +310,13 @@ it("renews revoked post-admission authority without changing the command or fing
   expect(mocks.send).toHaveBeenCalledTimes(1)
 })
 
-it("leaves an unknown native outcome visible after restart and never resends it", async () => {
+it("leaves a failed native send visible after restart and never resends it", async () => {
   const scheduled = await consent()
-  mocks.send.mockRejectedValue(new Error("Connection lost after possible provider acceptance"))
-  await due(); await runState("unknown")
+  mocks.send.mockRejectedValue(new Error("Connection lost"))
+  await due(); await runState("failed")
   closeOrchestrationStore(); triggerScheduler()
   await commandDispatcher().tick()
-  expect((await recoveryStatus(request, SESSION)).run).toMatchObject({ id: scheduled.run!.id, state: "unknown", command: { state: "unknown" } })
+  expect((await recoveryStatus(request, SESSION)).run).toMatchObject({ id: scheduled.run!.id, state: "failed", command: { state: "failed" } })
   await expect(reauthorizeRecovery(request, SESSION)).rejects.toMatchObject({ status: 409 })
   expect(mocks.send).toHaveBeenCalledTimes(1)
 })
@@ -402,17 +402,17 @@ it("cancels for durable pending input even if the restarted runtime has no in-me
   expect(mocks.send).not.toHaveBeenCalled()
 })
 
-it("keeps an existing uncertain native delivery visible instead of offering another continuation", async () => {
+it("keeps an existing held native delivery visible instead of offering another continuation", async () => {
   const store = orchestrationStore()
   const conversation = store.ensureConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: SESSION, filePath: mocks.filePath })
-  const lease = store.acquire("uncertain-delivery")!
-  store.admit("local", "uncertain-native-turn", conversation.id, { message: "Original task" })
-  const claim = store.claim("local", "uncertain-native-turn", lease)!
-  store.finish(claim, lease, "unknown", { error: "Provider acceptance is uncertain" })
+  const lease = store.acquire("held-delivery")!
+  store.admit("local", "held-native-turn", conversation.id, { message: "Original task" })
+  const claim = store.claim("local", "held-native-turn", lease)!
+  store.finish(claim, lease, "held", { error: "Agent is busy" })
   store.release(lease)
   publishRateLimit(SESSION, block())
   expect((await recoveryStatus(request, SESSION)).offer).toBeNull()
-  expect(store.command("local", "uncertain-native-turn")?.receipt.state).toBe("unknown")
+  expect(store.command("local", "held-native-turn")?.receipt.state).toBe("held")
 })
 
 it.each(["optout", "approval", "binding", "manual"])("rechecks %s changing during the asynchronous native delivery guard", async (change) => {

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 import type { GroupImperativeHandle } from "react-resizable-panels"
+import { useReportFeature } from "@/hooks/useReportFeature"
+import { panelFeature } from "@/lib/telemetry"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -30,6 +32,9 @@ interface DesktopWorkspacePanelsProps {
   actions?: readonly WorkspaceActivityAction[]
   expanded?: boolean
   onToggleExpanded?: () => void
+  railFooter?: ReactNode
+  /** Names under the rail's icons. */
+  labelled?: boolean
 }
 
 function mainPanelDefaultSize(panelSize?: string): string {
@@ -50,7 +55,10 @@ export function DesktopWorkspacePanels({
   actions,
   expanded = false,
   onToggleExpanded,
+  railFooter,
+  labelled,
 }: DesktopWorkspacePanelsProps) {
+  useReportFeature(panelFeature(activePanel?.id), activePanel !== null)
   const group = useRef<GroupImperativeHandle | null>(null)
   const previousLayout = useRef<Record<string, number> | null>(null)
   useLayoutEffect(() => {
@@ -108,6 +116,8 @@ export function DesktopWorkspacePanels({
         actions={actions}
         expanded={expanded}
         onToggleExpanded={onToggleExpanded ? toggleExpanded : undefined}
+        footer={railFooter}
+        labelled={labelled}
       />
     </>
   )

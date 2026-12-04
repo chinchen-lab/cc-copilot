@@ -6,7 +6,7 @@ import { RECOVERY_MESSAGE, type RecoveryStatus } from "../../../shared/contracts
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ authFetch: (...args: unknown[]) => mocks.fetch(...args) }))
 vi.mock("@/lib/openTerminal", () => ({ openProjectTerminal: vi.fn() }))
-vi.mock("@/lib/device", () => ({ isRemoteDeviceActive: () => false }))
+vi.mock("@/lib/device", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/device")>(), isRemoteDeviceActive: () => false }))
 const block = { limit: "five_hour", resetsAt: 1_800_000_060, lowPriority: false }
 const offered: RecoveryStatus = { offer: { id: "server-offer-1", block, dueAt: block.resetsAt * 1000 }, run: null, support: "personal", message: RECOVERY_MESSAGE }
 const scheduled: RecoveryStatus = { ...offered, offer: null, run: { id: "occurrence-1", block, state: "scheduled", dueAt: block.resetsAt * 1000 } }
@@ -54,13 +54,6 @@ it("shows held authorization and can explicitly reauthorize", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Reauthorize continuation" }))
   await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2))
   expect(JSON.parse(mocks.fetch.mock.calls[1]![1].body).action).toBe("reauthorize")
-})
-
-it("surfaces uncertain native delivery without an automatic retry control", async () => {
-  mocks.fetch.mockResolvedValue(reply({ ...scheduled, run: { ...scheduled.run!, state: "unknown" } }))
-  mount({ block: null })
-  expect(await screen.findByText(/Delivery is uncertain/)).toHaveTextContent(/native history/)
-  expect(screen.queryByRole("button", { name: /resume|reauthorize|cancel/i })).toBeNull()
 })
 
 it("requires server validation rather than deriving consent from the banner date", async () => {
@@ -141,4 +134,29 @@ it("explains delivery already started instead of offering a scheduled cancellati
   mount({ block: null })
   expect(await screen.findByText(/Continuation has started/)).toHaveTextContent(/Use Stop/)
   expect(screen.queryByRole("button", { name: "Cancel scheduled resume" })).toBeNull()
+})
+
+it("reads nothing while the window is hidden and catches up when it shows", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+  mount()
+  await act(async () => { await Promise.resolve() })
+  expect(mocks.fetch).not.toHaveBeenCalled()
+  visibility.mockReturnValue("visible")
+  act(() => { document.dispatchEvent(new Event("visibilitychange")) })
+  expect(await screen.findByRole("button", { name: "Resume when limit resets" })).toBeInTheDocument()
+  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+})
+
+it("waits 15 seconds between reads while nothing is in flight", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    mount()
+    await screen.findByRole("button", { name: "Resume when limit resets" })
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

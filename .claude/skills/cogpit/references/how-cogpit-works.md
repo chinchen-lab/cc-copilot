@@ -9,15 +9,19 @@
   that was mid-turn.
 - **Apps.** The desktop app, a browser tab (`npx cogpit`) and a phone all show
   the same server, and the user may be on any of them.
-- **Agents.** Claude Code, Codex and GitHub Copilot CLI, each with the user's
+- **Agents.** Claude Code, Codex, GitHub Copilot and Google Antigravity CLI, each with the user's
   own login. Transcripts stay where each CLI writes them (`~/.claude/projects`,
-  `~/.codex/sessions`, `~/.copilot/session-state`); Cogpit reads them in place.
+  `~/.codex/sessions`, `~/.copilot/session-state`, `~/.gemini/antigravity`); Cogpit reads them in place.
   When one is missing or signed out, point the user at Settings → Agents or
   ⌘K → "Check agent setup", which show each CLI's state and the command that
   fixes it. `GET /api/agent-check` returns the same as JSON, read from local
   state without calling a model.
-- **Devices.** One Cogpit can switch between other machines that run Cogpit.
-  Each session runs on one machine, and its file paths belong to that machine.
+- **Devices.** One Cogpit can switch between other machines that run Cogpit,
+  from the device menu, ⌃⌘1–9 (Ctrl+Alt+1–9) or a two-finger sideways swipe. Machines already
+  opened stay loaded, so switching back finds them as they were. Each session
+  runs on one machine, and its file paths belong to that machine. Each machine
+  keeps its own theme (`GET`/`PUT /api/appearance`), so it looks the same from
+  every computer that opens it.
 
 ## What the user sees
 
@@ -34,9 +38,31 @@
   Those questions appear above the composer until answered.
 - The user can send messages while you work. Depending on the agent, a message
   joins your running turn or waits for it to end.
+- The Library panel keeps what your replies share, per session, project or
+  everywhere: images and videos you show with `![alt](/absolute/path)`, links,
+  absolute-path links to documents (reports, PDFs, HTML, Markdown, CSV) and
+  views. It copies local media and documents into `~/.cogpit/library`, so a
+  screenshot under `/tmp` outlives a reboot. Code blocks, inline code and
+  `file:line` references are not collected. To keep something for the user,
+  link it in your reply.
 - Panels beside the chat show the files you changed per turn, git worktrees,
   terminals and project scripts, the [Browser panel](browser.md), and
   integrations such as GitHub pull requests, ClickUp, Vercel and Cloudflare.
+- The file workspace reads folders one level at a time, including empty folders.
+  Its ignored-files toggle includes ignored files in both the tree and search.
+  File links in replies open there when the built-in editor is enabled, including
+  `file://` links and same-origin absolute paths in a self-hosted HTTP browser.
+- Someone in **Simple view** (the ⋯ menu switches it; people who sign in to a
+  server they do not run start with it) has a shorter rail with named buttons,
+  without worktrees, session details or scheduled tasks, and no speed, context
+  or goal controls. Do not send them to a panel they cannot see. They are
+  often not developers: answer in plain words.
+- Search in the sidebar (the magnifier in its header row opens the field) and in a
+  project’s dashboard filters session names immediately.
+  With at least two characters, **In conversations** also finds stored conversation
+  text. Select a snippet to open its turn; archived text opens read-only. Meaning
+  matches have a small marker. Without embeddings, keyword matches still work.
+  Older devices may show only the session list.
 - Sessions you start with `cogpit-session` are linked to yours and appear as
   your crew.
 
@@ -48,6 +74,7 @@
 | `~/.cogpit/browser` | Browser profiles and their logins |
 | `~/.cogpit/workspaces` | Worktrees for tasks other devices sent to this one |
 | `~/.cogpit/views` | [Interactive views](views.md): each view's source and built versions |
+| `~/.cogpit/library` | The Library: what replies shared, and its copies of shared local files |
 | `~/.cogpit/notifications.json` | The notification inbox |
 | `~/.cogpit/port` | Port of the running server |
 

@@ -16,6 +16,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }))
 
 import { ViewBrowser } from "../ViewBrowser"
 import { ViewPanelProvider, useViewPanel } from "../ViewPanelContext"
+import { useViews } from "../useViews"
 
 const HOUR = 3_600_000
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -32,7 +33,7 @@ function serve(initial: ViewSummary[]) {
   mocks.authFetch.mockImplementation((url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET"
     if (url === "/api/views" && method === "GET") return json({ views })
-    const id = decodeURIComponent(url.split("/").pop() ?? "")
+    const id = decodeURIComponent(url.split("?")[0]!.split("/").pop() ?? "")
     if (method === "PATCH") {
       const change = JSON.parse(String(init.body)) as Partial<ViewSummary>
       if (change.title === "") return json({ error: "A view's title is 1 to 200 characters" }, 400)
@@ -47,15 +48,19 @@ function serve(initial: ViewSummary[]) {
   })
 }
 
+function Browser() {
+  return <ViewBrowser list={useViews()} />
+}
+
 function PanelTarget() {
   const panel = useViewPanel()
   return <output data-testid="panel-target">{panel?.target ? `${panel.target.id}@${panel.target.version}` : "none"}</output>
 }
 
-function renderBrowser(props: Partial<Parameters<typeof ViewBrowser>[0]> = {}, onReveal = vi.fn()) {
+function renderBrowser(onReveal = vi.fn()) {
   render(
     <ViewPanelProvider shown={false} onReveal={onReveal}>
-      <ViewBrowser scope={null} {...props} />
+      <Browser />
       <PanelTarget />
     </ViewPanelProvider>,
   )
@@ -98,37 +103,22 @@ describe("ViewBrowser", () => {
     expect(within(screen.getByText("Kept funnel").closest("button")!).getByRole("img", { name: "Pinned" })).toBeInTheDocument()
   })
 
-  it("narrows to the sidebar's project and names projects only across all of them", async () => {
+  it("names each view's project", async () => {
     serve([
-      summary({ id: "shop-view", title: "Shop view", project: "/Users/me/code/shop" }),
-      summary({ id: "blog-view", title: "Blog view", project: "/Users/me/code/blog" }),
+      summary({ id: "shop-view", title: "Shop view", project: "/Users/me/code/shop", updatedAt: ago(HOUR) }),
+      summary({ id: "blog-view", title: "Blog view", project: "/Users/me/code/blog", updatedAt: ago(2 * HOUR) }),
     ])
-    renderBrowser({ scope: "code/shop" })
-
-    await screen.findByText("Shop view")
-    expect(screen.queryByText("Blog view")).not.toBeInTheDocument()
-    expect(document.querySelector("[data-view-project]")).toBeNull()
-
-    cleanup()
-    renderBrowser({ scope: null, labelFor: (key) => (key === "code/blog" ? "Blog" : key) })
+    renderBrowser()
     await screen.findByText("Blog view")
     const projects = [...document.querySelectorAll("[data-view-project]")].map((node) => node.textContent)
-    expect(projects).toEqual(["code/shop", "Blog"])
+    expect(projects).toEqual(["code/shop", "code/blog"])
   })
 
-  it("explains an empty list, and offers every project when a focused one has none", async () => {
+  it("explains an empty list", async () => {
     serve([])
     renderBrowser()
     expect(await screen.findByText("No views yet")).toBeInTheDocument()
     expect(screen.getByText(/When an agent builds an interactive view/)).toBeInTheDocument()
-
-    cleanup()
-    const showAll = vi.fn()
-    serve([summary({ id: "blog-view", title: "Blog view", project: "/Users/me/code/blog" })])
-    renderBrowser({ scope: "code/shop", scopeLabel: "Shop", onShowAllProjects: showAll })
-    expect(await screen.findByText("No views in Shop")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "All projects" }))
-    expect(showAll).toHaveBeenCalled()
   })
 
   it("opens a view's newest version in the panel", async () => {
@@ -186,6 +176,20 @@ describe("ViewBrowser", () => {
     expect(mocks.authFetch).toHaveBeenCalledWith("/api/views/sales-funnel", expect.objectContaining({ method: "DELETE" }))
     expect(screen.getByText("Other")).toBeInTheDocument()
     expect(screen.getByTestId("panel-target")).toHaveTextContent("none")
+  })
+
+  it("marks a published view, and deletes it leaving its page up when its host plugin is not installed", async () => {
+    const published = { pluginId: "dev-me.share", title: "Share host", url: "https://share.example.com/abc/", version: 1, publishedAt: ago(HOUR) }
+    serve([summary({ id: "sales-funnel", title: "Sales funnel", published })])
+    renderBrowser()
+    expect(within(await rowOf("Sales funnel")).getByText("Published")).toBeInTheDocument()
+
+    await chooseAction("Sales funnel", "Delete view")
+    expect(await screen.findByText(/stays online: Share host is not installed here/)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: "Delete view" }))
+
+    await waitFor(() => expect(screen.queryByText("Sales funnel")).not.toBeInTheDocument())
+    expect(mocks.authFetch).toHaveBeenCalledWith("/api/views/sales-funnel?leavePublished=1", expect.objectContaining({ method: "DELETE" }))
   })
 
   it("offers a retry when the list cannot load", async () => {

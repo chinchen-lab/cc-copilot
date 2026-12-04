@@ -5,6 +5,7 @@ import { capabilitiesFor, type AgentKind } from "@/lib/agents"
 import type { TranscriptGoalState } from "../../../shared/session/sessionDigest"
 import { useOpenSession } from "@/contexts/SessionContext"
 import { Button } from "@/components/ui/button"
+import { CHIP_LABEL } from "@/components/ChatInput/settings/PickerShell"
 import { ThreadGoalProvider } from "./ThreadGoalProvider"
 import { TranscriptGoalProvider } from "./TranscriptGoalProvider"
 import { useGoalControls } from "./context"
@@ -50,7 +51,7 @@ export function GoalSection() {
   return useGoalControls().section
 }
 
-/** Compact "Set goal" chip for the composer settings row. */
+/** "Set goal" chip for the composer settings row. */
 export function GoalTrigger() {
   const { t } = useTranslation()
   const { canCreate, beginEditing } = useGoalControls()
@@ -64,7 +65,7 @@ export function GoalTrigger() {
       title={t("Set a long-running goal for this session")}
     >
       <Flag data-icon="inline-start" />
-      {t("Set goal")}
+      <span className={CHIP_LABEL}>{t("Set goal")}</span>
     </Button>
   )
 }

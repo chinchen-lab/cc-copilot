@@ -13,6 +13,8 @@ export interface ChatInputSettingsProps {
   instanceId?: string
   onAgentKindChange?: (agentKind: AgentKind) => void
   onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
+  /** An agent the session can return to under an account of its own, set up or not under the default one. */
+  accountAgentKind?: AgentKind | null
   selectedModel: string
   onModelChange: (model: string) => void
   selectedEffort: string
@@ -62,6 +64,7 @@ export const ChatInputSettings = memo(function ChatInputSettings({
   instanceId = "default",
   onAgentKindChange,
   onProviderSelect,
+  accountAgentKind,
   selectedModel,
   onModelChange,
   selectedEffort,
@@ -144,6 +147,7 @@ export const ChatInputSettings = memo(function ChatInputSettings({
     instanceId,
     onAgentKindChange,
     onProviderSelect,
+    accountAgentKind,
     selectedModel,
     resolvedDefaultName,
     modelOptions,

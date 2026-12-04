@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => {
   const perKind = () => ({
     acp: vi.fn(),
+    antigravity: vi.fn(),
     claude: vi.fn(),
     codex: vi.fn(),
     copilot: vi.fn(),
@@ -29,7 +30,7 @@ const mocks = vi.hoisted(() => {
     peekSessionPullRequests: vi.fn(),
     archived: new Map<string, number>(),
     sessionParents: vi.fn(),
-    kept: new Set<string>(),
+    kept: new Map<string, number>(),
     setSessionsArchived: vi.fn(),
   }
 })
@@ -81,6 +82,7 @@ vi.mock("../../agents", async () => {
   const { createStoreRegistry } = await vi.importActual<typeof import("../../agents")>("../../agents")
   const roots: Record<string, string> = {
     acp: "/tmp/acp-sessions",
+    antigravity: "/tmp/antigravity-sessions",
     claude: "/tmp/test-projects",
     codex: "/tmp/codex-sessions",
     copilot: "/tmp/copilot-sessions",
@@ -97,7 +99,7 @@ vi.mock("../../agents", async () => {
     listSubagentFiles: mocks.listSubagentFiles[kind],
     sessionAddress: mocks.sessionAddress[kind],
   })
-  const kinds = ["acp", "codex", "copilot", "claude"]
+  const kinds = ["acp", "codex", "copilot", "antigravity", "claude"]
   const registry = createStoreRegistry(
     Object.fromEntries(kinds.map((kind) => [kind, storeFor(kind)])) as unknown as Parameters<typeof createStoreRegistry>[0],
   )
@@ -193,7 +195,7 @@ describe("project routes", () => {
     __resetSearchMemoForTest()
     mockedGetSessionStatus.mockResolvedValue({ status: "idle" as const })
     mocks.peekSessionPullRequests.mockResolvedValue(null)
-    for (const kind of ["acp", "claude", "codex", "copilot"]) {
+    for (const kind of ["acp", "antigravity", "claude", "codex", "copilot"]) {
       mocks.listProjects[kind].mockResolvedValue([])
       mocks.listProjectSessionFiles[kind].mockResolvedValue([])
       mocks.listTopLevelSessions[kind].mockResolvedValue([])
@@ -1227,7 +1229,7 @@ describe("project routes", () => {
           firstUserMessage: "hello", lastUserMessage: "bye", timestamp: "", turnCount: 1, lineCount: 2,
         }))
         mockedProjectDirToReadableName.mockReturnValue({ path: "/proj/a", shortName: "a" })
-        mocks.kept.add("restored")
+        mocks.kept.set("restored", 0)
         const handler = getRouteHandler(handlers, "/api/active-sessions")
         const { req, res, next } = createMockReqRes("GET", "?archived=include")
 
@@ -1241,6 +1243,33 @@ describe("project routes", () => {
         ])
         expect(res._getHeaders()["X-Cogpit-Archived-Count"]).toBe("1")
         expect(mocks.setSessionsArchived).not.toHaveBeenCalled()
+      })
+
+      it("archives a session the CLI marked archived unless the user restored it in Cogpit since", async () => {
+        mocks.listTopLevelSessions.claude.mockResolvedValue([
+          claudeFile("proj-a", "kept.jsonl", NOW, 500),
+          { ...claudeFile("proj-a", "archived.jsonl", NOW - 60_000, 500), archiveMark: { archived: true, atMs: NOW - 30_000 } },
+          { ...claudeFile("proj-a", "restored.jsonl", NOW - 60_000, 500), archiveMark: { archived: true, atMs: NOW - 30_000 } },
+        ])
+        mockedGetSessionMeta.mockImplementation(async (filePath: string) => makeSessionMeta({
+          sessionId: filePath.split("/").at(-1)!.replace(".jsonl", ""),
+          version: "", gitBranch: "main", model: "claude", slug: "", cwd: "/code",
+          firstUserMessage: "hello", lastUserMessage: "bye", timestamp: "", turnCount: 1, lineCount: 2,
+        }))
+        mockedProjectDirToReadableName.mockReturnValue({ path: "/proj/a", shortName: "a" })
+        mocks.kept.set("restored", NOW - 10_000)
+        const handler = getRouteHandler(handlers, "/api/active-sessions")
+        const { req, res, next } = createMockReqRes("GET", "?archived=include")
+
+        await handler(req, res, next)
+
+        const response = JSON.parse(res._getData())
+        expect(response.map((s: { sessionId: string; archivedReason?: string }) => [s.sessionId, s.archivedReason])).toEqual([
+          ["kept", undefined],
+          ["restored", undefined],
+          ["archived", "manual"],
+        ])
+        expect(res._getHeaders()["X-Cogpit-Archived-Count"]).toBe("1")
       })
 
       it("keeps archived rows from taking a listed session's place under the cap", async () => {

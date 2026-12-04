@@ -6,6 +6,7 @@ import { deploymentValue } from "./deploymentEnvironment"
 
 export function parseStandaloneOptions(args: string[], env: NodeJS.ProcessEnv = process.env): { httpOnly: boolean; help: boolean } {
   const { values } = parseArgs({ args, options: {
+    "core-bin": { type: "string" },
     "http-only": { type: "boolean", default: false },
     https: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
@@ -150,4 +151,17 @@ export function resolveDataDir(env: NodeJS.ProcessEnv = process.env): string {
 export function resolveDeviceName(env: NodeJS.ProcessEnv, hostname: string): string {
   const name = deploymentValue("COGPIT_DEVICE_NAME", env)
   return name && name.trim().length > 0 ? name.trim() : hostname
+}
+
+/**
+ * `--core-bin <path>`: the cogpit-core a package installed next to the server
+ * (the AUR unit passes it). A flag rather than COGPIT_CORE_BIN, which every
+ * agent and terminal would inherit. A checkout finds its own build without it.
+ */
+export function resolveCoreBinArgument(argv: readonly string[]): string | undefined {
+  const index = argv.indexOf("--core-bin")
+  if (index === -1) return undefined
+  const path = argv[index + 1]
+  if (!path || path.startsWith("--")) throw new Error("--core-bin needs the path of a cogpit-core binary")
+  return path
 }

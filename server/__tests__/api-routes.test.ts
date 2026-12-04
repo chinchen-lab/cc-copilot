@@ -19,6 +19,8 @@ const CANONICAL_ROUTE_IDS = [
   "hub",
   "performance",
   "config",
+  "appearance",
+  "telemetry",
   "edition",
   "projects",
   "session-send",
@@ -42,6 +44,8 @@ const CANONICAL_ROUTE_IDS = [
   "session-config",
   "session-context",
   "session-status",
+  "session-search",
+  "memory-embeddings",
   "session-orchestration",
   "crew-chat",
   "session-boards",
@@ -85,6 +89,7 @@ const CANONICAL_ROUTE_IDS = [
   "browser",
   "plugins",
   "views",
+  "library",
 ] as const
 
 /** Every `./routes/*` module api-routes.ts imports, with the names it imports. */

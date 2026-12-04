@@ -12,10 +12,14 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@/components/ui/toggle-group"
+import { Switch } from "@/components/ui/switch"
+import { useDeviceId, useMachines } from "@/contexts/DevicePaneContext"
+import { LOCAL_DEVICE_ID } from "@/lib/device"
 import { type ThemeId, themes } from "@/lib/themes"
 import { chatWidths, useChatWidth } from "@/lib/chatWidth"
 import { FontScaleSettings } from "@/components/FontScaleSettings"
 import { LanguageSettings } from "@/components/LanguageSettings"
+import { setMachineSwipe, useMachineSwipe } from "@/lib/machineSwipe"
 
 interface ThemeSelectorModalProps {
   open: boolean
@@ -35,6 +39,12 @@ export function ThemeSelectorModal({
   const { t } = useTranslation()
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [chatWidth, setChatWidth] = useChatWidth()
+  const machines = useMachines()
+  const deviceId = useDeviceId()
+  const machineName = deviceId === LOCAL_DEVICE_ID
+    ? t("this machine")
+    : machines.find((machine) => machine.id === deviceId)?.name ?? t("this machine")
+  const swipe = useMachineSwipe()
 
   // Reset selection to current theme when modal opens
   useEffect(() => {
@@ -74,7 +84,11 @@ export function ThemeSelectorModal({
             <Palette data-icon="inline-start" className="size-4 text-muted-foreground" />
             {t("Appearance")}
           </DialogTitle>
-          <DialogDescription>{t("Choose a theme, language, text size and chat width.")}</DialogDescription>
+          <DialogDescription>
+            {machines.length > 1
+              ? t("The theme belongs to {0}: every computer that opens it shows it this way.", { "0": machineName })
+              : t("Choose a theme, language, text size and chat width.")}
+          </DialogDescription>
         </DialogHeader>
 
         <ToggleGroup
@@ -112,6 +126,16 @@ export function ThemeSelectorModal({
         </ToggleGroup>
 
         <div className="space-y-5 border-t p-3"><LanguageSettings /><FontScaleSettings /></div>
+
+        {machines.length > 1 && (
+          <label className="flex cursor-pointer items-center gap-3 border-t px-4 py-3">
+            <span className="flex flex-1 flex-col gap-0.5">
+              <span className="text-sm font-medium">{t("Swipe between machines")}</span>
+              <span className="text-xs text-muted-foreground">{t("Two fingers sideways on the trackpad, where nothing scrolls sideways.")}</span>
+            </span>
+            <Switch checked={swipe} onCheckedChange={setMachineSwipe} />
+          </label>
+        )}
 
         <div className="border-t p-3">
           <div className="px-1 pb-2 text-xs font-medium text-muted-foreground">{t("Chat width")}</div>

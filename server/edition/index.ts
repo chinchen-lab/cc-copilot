@@ -5,14 +5,18 @@ import type { NextFn } from "../http"
 import { getRequestPrincipal } from "../requestPrincipal"
 import type { AgentRuntime, SendOutcome, SendRequest, StartedSession, StartSessionRequest } from "../agents/runtimeTypes"
 import { editionModule } from "./registry"
+import { recordMessageSent, recordSessionStarted } from "../telemetry"
 import { sendSessionHidden } from "./refusals"
 import { allVisible, annotateAll } from "./visibleInOrder"
 import type {
   ActivitySessionRef,
+  AgentConnections,
   AuthEventData,
   AuthorizedSession,
   DataArgs,
+  DeletedTranscript,
   HandedPrompt,
+  KeptTranscript,
   ItemVisibility,
   LineageHint,
   SendContext,
@@ -130,6 +134,11 @@ export function mayActHostWide(req: IncomingMessage): boolean {
   return principal !== null && auth.administers(principal)
 }
 
+/** The folder the caller's work starts in until they choose another; null leaves the choice to them. */
+export async function startFolderFor(req: IncomingMessage): Promise<string | null> {
+  return await editionModule().startFolder?.(req) ?? null
+}
+
 /**
  * A predicate for lists that mix session items with host-wide ones no session
  * owns (a notification about the host): a session item is shown to whoever
@@ -203,6 +212,14 @@ export function announceSessionConfig(sessionId: string): void {
   editionModule().access.announceSessionConfig(sessionId)
 }
 
+/**
+ * Called before a transcript is deleted: the edition may keep a copy, and
+ * throws to refuse the delete when it cannot. Null when it keeps none.
+ */
+export function keepDeletedTranscript(req: IncomingMessage, transcript: DeletedTranscript): Promise<KeptTranscript | null> {
+  return editionModule().deletions.keep(req, transcript)
+}
+
 // ── Browser profiles ─────────────────────────────────────────────────
 
 /**
@@ -227,6 +244,13 @@ export function reservesBrowserName(name: string): boolean {
 /** The display name of the account whose own browser profile `name` is. */
 export function browserAccountOf(name: string): string | null {
   return editionModule().browsers.accountOf(name)
+}
+
+// ── Agent connections ────────────────────────────────────────────────
+
+/** The MCP servers the edition gives an agent about to start or resume; null leaves it what the host set up. */
+export function connectionsForAgent(agent: AgentKind, sessionId: string | null): AgentConnections | null {
+  return editionModule().connections?.forAgent(agent, sessionId) ?? null
 }
 
 // ── Activity ─────────────────────────────────────────────────────────
@@ -265,24 +289,28 @@ export function reportShareLogin(req: IncomingMessage, login: ShareLogin): void 
 // ── Turns ────────────────────────────────────────────────────────────
 
 /** Start a session with its first prompt on the caller's behalf. */
-export function startTurn(
+export async function startTurn(
   req: IncomingMessage,
   receivedAt: number,
   runtime: AgentRuntime,
   request: StartSessionRequest,
 ): Promise<StartedSession> {
-  return editionModule().turns.start(req, receivedAt, runtime, request)
+  const started = await editionModule().turns.start(req, receivedAt, runtime, request)
+  recordSessionStarted(req, runtime, request, started)
+  return started
 }
 
 /** Send a message to a session on the caller's behalf. */
-export function sendTurn(
+export async function sendTurn(
   req: IncomingMessage,
   runtime: AgentRuntime,
   sessionId: string,
   request: SendRequest,
   context: SendContext,
 ): Promise<SendOutcome> {
-  return editionModule().turns.send(req, runtime, sessionId, request, context)
+  const outcome = await editionModule().turns.send(req, runtime, sessionId, request, context)
+  recordMessageSent(req, runtime, sessionId, request, outcome, context.route)
+  return outcome
 }
 
 /** Hand the agent a prompt through `deliver` on the caller's behalf; `delivered` is how the agent took it once `deliver` resolves. */

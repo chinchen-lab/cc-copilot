@@ -1,3 +1,4 @@
+import type { OpenSearchQuote } from "@/components/session-search/types"
 import type { ReactNode } from "react"
 import type { AgentKind } from "@/lib/agents"
 
@@ -10,13 +11,18 @@ export interface PendingSessionInfo {
   firstMessage?: string
 }
 
+/** Starts where the server has the person start; "none" where it leaves that to them. */
+export type StartInStartFolder = () => Promise<"started" | "none" | "moved-on">
+
 export interface SessionBrowserProps {
   activeSessionKey: string | null
   /** Loaded chat's project, including sessions outside the recent inventory. */
   activeProject?: PendingSessionInfo | null
   onSelectSession: (dirName: string, fileName: string) => void
+  onOpenQuoteSource?: OpenSearchQuote
   onNewSession?: (dirName: string, cwd?: string) => void
   onNewFolder?: (cwd: string) => void
+  onNewInStartFolder?: StartInStartFolder
   defaultAgentKind?: AgentKind
   creatingSession?: boolean
   pendingSession?: PendingSessionInfo | null
@@ -25,6 +31,6 @@ export interface SessionBrowserProps {
   onDeleteSession?: DeleteSession
   liveSessionsRefreshRef?: React.MutableRefObject<(() => void) | null>
   onPrefetchSession?: (dirName: string, fileName: string) => void
-  /** Desktop-only row above the session list (home, search, collapse). */
-  header?: ReactNode
+  /** Desktop-only: closes the list's header row (collapse the sidebar). */
+  headerActions?: ReactNode
 }

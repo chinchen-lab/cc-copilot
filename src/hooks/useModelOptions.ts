@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { authFetch } from "@/lib/auth"
-import { getActiveDeviceScope, getActiveIdentity } from "@/lib/device"
+import { deviceScope, getActiveDeviceScope, getActiveIdentity } from "@/lib/device"
+import { useDeviceId } from "@/contexts/DevicePaneContext"
 import {
   getModelOptions,
   setDynamicModelOptions,
@@ -20,6 +21,7 @@ let inFlight: Promise<void> | null = null
 let inFlightIsRefresh = false
 let catalogScope = ""
 let catalogGeneration = 0
+const rememberedCatalogs = new Map<string, Map<AgentKind, ModelOption[]>>()
 const scopeKey = () => JSON.stringify([getActiveDeviceScope(), getActiveIdentity()])
 
 function isModelOptionArray(value: unknown): value is ModelOption[] {
@@ -43,10 +45,13 @@ async function fetchModelCatalog(forceRefresh: boolean): Promise<void> {
     if (!res.ok) throw new Error(`GET /api/models → ${res.status}`)
     const data = await res.json() as Record<string, unknown> | null
     if (generation !== catalogGeneration || scope !== scopeKey()) return
+    const remembered = new Map<AgentKind, ModelOption[]>()
     for (const kind of AGENT_KINDS) {
       const options = data?.[kind]
-      if (isModelOptionArray(options)) setDynamicModelOptions(kind, options)
+      if (isModelOptionArray(options)) remembered.set(kind, options)
     }
+    rememberedCatalogs.set(scope, remembered)
+    for (const [kind, options] of remembered) setDynamicModelOptions(kind, options)
     nextFetchAt = Date.now() + CATALOG_TTL_MS
   } catch (error) {
     // Offline / server error — static fallback lists stay in effect
@@ -67,7 +72,7 @@ export function loadModelCatalog(forceRefresh = false, agentKind?: AgentKind, in
     const key = JSON.stringify([scopeKey(), agentKind, instanceId])
     return instanceCatalogFor(key, agentKind, instanceId).refresh(forceRefresh)
   }
-  if (catalogScope !== scopeKey()) { resetModelCatalogFetch(); resetDynamicModelOptions(); catalogScope = scopeKey() }
+  if (catalogScope !== scopeKey()) { resetModelCatalogFetch(); resetDynamicModelOptions(); catalogScope = scopeKey(); for (const [kind, options] of rememberedCatalogs.get(catalogScope) ?? []) setDynamicModelOptions(kind, options) }
   if (inFlight) {
     // A manual refresh must still bypass the server cache after an ordinary
     // request settles. Concurrent manual callers share that follow-up request.
@@ -121,6 +126,8 @@ export function resetModelCatalogFetch() {
  * while the app stays open.
  */
 export function useModelOptions(agentKind: AgentKind, instanceId = "default"): readonly ModelOption[] {
+  // A background pane keeps showing its own machine's models, not the active one's.
+  const paneScope = JSON.stringify([deviceScope(useDeviceId()), getActiveIdentity()])
   const key = JSON.stringify([scopeKey(), agentKind, instanceId])
   const catalog = useMemo(() => instanceCatalogFor(key, agentKind, instanceId), [key, agentKind, instanceId])
   useEffect(() => {
@@ -128,7 +135,10 @@ export function useModelOptions(agentKind: AgentKind, instanceId = "default"): r
     void loadModelCatalog()
     return refreshModelCatalogOnFocus()
   }, [agentKind, instanceId])
-  const defaults = useSyncExternalStore(subscribeModelOptions, () => getModelOptions(agentKind))
+  const defaults = useSyncExternalStore(
+    subscribeModelOptions,
+    () => rememberedCatalogs.get(paneScope)?.get(agentKind) ?? getModelOptions(agentKind),
+  )
   const options = useSyncExternalStore(catalog.subscribe, catalog.snapshot)
   return instanceId === "default" ? defaults : options
 }

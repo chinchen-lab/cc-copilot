@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import type { AddressInfo } from "node:net"
 
-import { createServerComposition } from "./app-server"
+import { createServerComposition, type AppServerEnvironment } from "./app-server"
 import {
   applyEnvNetworkOverrides,
   clearEnvNetworkOverrides,
@@ -37,6 +37,10 @@ export interface StartStandaloneServerOptions {
   env?: NodeJS.ProcessEnv
   publishPort?: boolean
   legacyClickUpPath?: string
+  /** The cogpit-core binary a package ships; a checkout finds its own build without it. */
+  coreBin?: string
+  /** Where this copy came from, for usage data. */
+  distribution?: AppServerEnvironment["distribution"]
 }
 
 export interface RunningStandaloneServer {
@@ -83,6 +87,8 @@ export async function startStandaloneServer({
   env = process.env,
   publishPort = false,
   legacyClickUpPath,
+  coreBin,
+  distribution,
 }: StartStandaloneServerOptions): Promise<RunningStandaloneServer> {
   applyDeploymentEnvironment(env)
   detachFromParentCogpit()
@@ -134,6 +140,8 @@ export async function startStandaloneServer({
     legacyPluginHost,
     legacyClickUpPath,
     viteDevUrl: process.env.ELECTRON_RENDERER_URL,
+    coreBin,
+    distribution,
   })
   startSessionCatalogAfterFirstResponse(composition.httpServer)
   let boundPort: number

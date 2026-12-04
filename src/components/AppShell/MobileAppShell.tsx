@@ -11,13 +11,12 @@ import { MobileNav } from "@/components/MobileNav"
 import type { MobileTab } from "@/hooks/useSessionState"
 import { SessionInfoBar } from "@/components/SessionInfoBar"
 import { ThemeToggleButton } from "@/components/ThemeToggleButton"
-import { ProviderUpdateBanner } from "@/components/ProviderUpdateBanner"
-import { UpdateBanner } from "@/components/UpdateBanner"
+import { UpdatesMenu } from "@/components/UpdatesMenu"
 import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useEditionUi, useMainView } from "@/edition/hooks"
 import { useSwipeNavigation } from "@/hooks/useSwipeNavigation"
-import { can } from "@/lib/capabilities"
+import { useCan } from "@/hooks/useCapability"
 import { hapticLight } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { MobileAppShellProps } from "./mobileTypes"
@@ -67,8 +66,9 @@ export function MobileAppShell({
   })
 
   const headerAccessory = (
-    <div className="ml-auto flex shrink-0 items-center gap-1">
+    <div className="ml-auto flex shrink-0 items-center gap-1 empty:hidden">
       <ThemeToggleButton />
+      <UpdatesMenu side="bottom" className="size-10" />
       {AccountControl && (
         <AccountControl
           mobile
@@ -88,8 +88,6 @@ export function MobileAppShell({
   return (
     <div className="flex h-dvh flex-col bg-canvas text-foreground">
       {chrome.backgroundServers}
-      <UpdateBanner />
-      <ProviderUpdateBanner />
       {!(state.mobileTab === "chat" && hasSession) && (
         <div className="motion-slide-down-in flex h-12 shrink-0 items-center border-b bg-background px-2">
           <DeviceSwitcher compact />
@@ -176,6 +174,7 @@ function MobileChat({
   navigation, sessionView, project, chrome, headerAccessory, searchOpen, onSearchOpenChange,
 }: MobileChatProps) {
   const { t } = useTranslation()
+  const can = useCan()
   const { state, config } = useAppContext()
   const { isSubAgentView } = useSessionControls()
   const hasSession = useOpenSession((open) => open !== null)

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readFile, writeFile } from "node:fs/promises"
 import { resolve, join } from "node:path"
-import { createProviderInstance } from "../../agents/instanceConfigurations"
+import { createProviderInstance, instanceAuthEnvironment } from "../../agents/instanceConfigurations"
 import { providerSetupCommand } from "../../agents/signIn"
 import { createInstanceRuntime, providerInstanceEnvironment } from "../../agents/instanceRuntime"
 import { createInstanceStore } from "../../agents/instanceStores"
@@ -35,6 +35,20 @@ describe("provider instance environment", () => {
     expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).COGPIT_PORT).toBeUndefined()
     setServerPort(5200)
     expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).COGPIT_PORT).toBe("5200")
+  })
+
+  it("tells the worker where the shared memory store is, since its HOME is its own", async () => {
+    const { configuration } = await instance("Memory")
+    vi.stubEnv("COGPIT_MEMORY_DIR", "/data/memory")
+    expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).COGPIT_MEMORY_DIR).toBe("/data/memory")
+  })
+
+  it("keeps an Antigravity account's sign-in in its own home, for its sessions and its sign-in alike", async () => {
+    const configuration = await createProviderInstance({ agent: "antigravity", label: "Work Google" })
+    expect(providerInstanceEnvironment(configuration, process.env.COGPIT_ORCHESTRATION_ROOT!).SSH_CONNECTION).toBe("127.0.0.1 0 127.0.0.1 0")
+    expect(instanceAuthEnvironment(configuration)).toMatchObject({ SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0", COGPIT_ANTIGRAVITY_HOME: configuration.homeDir })
+    const { configuration: other } = await instance("Plain ACP")
+    expect(providerInstanceEnvironment(other, process.env.COGPIT_ORCHESTRATION_ROOT!).SSH_CONNECTION).toBeUndefined()
   })
 })
 
@@ -221,6 +235,18 @@ describe("provider instances and ACP", () => {
     expect(await readFile(started.filePath, "utf8")).toContain('"selectedAction":"autopilot"')
   }, 20000)
 
+  it("reads the model catalog from one native session, whatever the provider can close or reopen", async () => {
+    const account = await instance("Catalog")
+    const counter = join(account.configuration.homeDir, "user", ".fixture-session-counter")
+    for (let read = 0; read < 3; read++) expect((await account.runtime.listModels())?.map((option) => option.value)).toEqual(["", "fixture-default", "fixture-alt"])
+    expect(await readFile(counter, "utf8")).toBe("1")
+    await account.runtime.shutdown?.()
+    const reopened = createInstanceRuntime(account.configuration, process.env.COGPIT_ORCHESTRATION_ROOT!)
+    runtimes.push(reopened)
+    expect(await reopened.listModels()).toHaveLength(3)
+    expect(await readFile(counter, "utf8")).toBe("1")
+  }, 20000)
+
   it("waits for initialization for concurrent creates, forwards scoped live events and honors offered models", async () => {
     const account = await instance("Concurrent")
     const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
@@ -237,6 +263,8 @@ describe("provider instances and ACP", () => {
       expect(account.runtime.activity(a.sessionId).running).toBe(false)
       await until(() => events.some((event) => event.type === "agent_progress"))
       expect(events).toContainEqual({ type: "agent_progress", toolUseId: "native-tool-42", summary: "Fixture progress" })
+      // Progress for a call the agent never announced is not a tool card.
+      expect(await readFile(a.filePath, "utf8")).not.toContain('"type":"tool_use"')
       expect((await account.runtime.listModels())?.map((option) => option.value)).toContain("fixture-alt")
       await expect(account.runtime.send(a.sessionId, { message: "rejected", model: "unknown-model" })).rejects.toMatchObject({ status: 400 })
       await expect(account.runtime.send(a.sessionId, { message: "rejected", effort: "high" })).rejects.toMatchObject({ status: 400 })
@@ -288,6 +316,9 @@ describe("provider instances and ACP", () => {
     expect(account.runtime.activity(started.sessionId).running).toBe(false)
     expect(account.runtime.listPendingApprovals(started.sessionId)).toEqual([])
     expect(await readFile(started.filePath, "utf8")).toContain("native-allow-42")
+    // A tool call the agent sends without input is recorded as soon as it is announced.
+    await (await account.runtime.send(started.sessionId, { message: "tool" })).completion
+    expect(await readFile(started.filePath, "utf8")).toContain('"type":"tool_use","id":"native-tool-7","name":"Fixture tool","input":{}')
     const waiting = await account.runtime.send(started.sessionId, { message: "wait" })
     await until(() => account.runtime.activity(started.sessionId).running)
     expect((await account.runtime.send(started.sessionId, { message: "busy" })).delivery).toBe("busy")

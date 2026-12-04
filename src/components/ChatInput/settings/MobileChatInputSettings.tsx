@@ -1,7 +1,11 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { ContextWindowControl } from "./ContextWindowControl"
+import { EditionComposerControls } from "./EditionComposerControls"
 import type { ReactNode } from "react"
 import { GitBranch, RefreshCw, Settings2, X, Zap } from "lucide-react"
+import { refreshAgentAvailability } from "@/lib/agents/availability"
+import { Switch } from "@/components/ui/switch"
+import { useSimpleView } from "@/lib/simpleView"
 import { cn, type ModelOption } from "@/lib/utils"
 import type { PermissionMode } from "@/lib/permissions"
 import type { AgentKind } from "@/lib/agents"
@@ -112,6 +116,7 @@ interface MobileModelControlsProps {
   instanceId?: string
   onAgentKindChange?: (agentKind: AgentKind) => void
   onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
+  accountAgentKind?: AgentKind | null
   selectedModel: string
   onModelChange: (model: string) => void
   modelOptions: readonly SettingOption[]
@@ -134,6 +139,7 @@ function MobileModelControls({
   instanceId = "default",
   onAgentKindChange,
   onProviderSelect,
+  accountAgentKind,
   selectedModel,
   onModelChange,
   modelOptions,
@@ -150,14 +156,15 @@ function MobileModelControls({
 }: MobileModelControlsProps) {
   const { t } = useTranslation()
   const { instances } = useProviderInstances()
-  const baseProviderOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined)
+  const baseProviderOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined, accountAgentKind)
+  const [simple] = useSimpleView()
   const canSwitchProvider = Boolean(onAgentKindChange || onProviderSelect)
   const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
   const providerOptions = [
     ...baseProviderOptions
       .map((option) => ({
         value: option.value as string,
-        label: option.installed ? option.label : `${option.label} (${t("not installed")})`,
+        label: option.label,
         kind: option.value,
         instanceId: "default",
       })),
@@ -177,13 +184,13 @@ function MobileModelControls({
         </h3>
         <div className="flex items-center gap-1">
           <ModelCatalogRefresh agentKind={agentKind} instanceId={instanceId} />
-          {capabilitiesFor(agentKind).configurableContextWindow && onContextWindowTokensChange && (
+          {!simple && capabilitiesFor(agentKind).configurableContextWindow && onContextWindowTokensChange && (
             <ContextWindowControl value={contextWindowTokens ?? null} onChange={onContextWindowTokensChange} />
           )}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {canSwitchProvider && (
+        {canSwitchProvider && providerOptions.length > 1 && (
           <MobileSelectControl
             label={t("Agent")}
             ariaLabel="Agent"
@@ -212,7 +219,7 @@ function MobileModelControls({
           />
         )}
 
-        {fastTier && onFastModeEnabledChange && (
+        {!simple && fastTier && onFastModeEnabledChange && (
           <MobileControl label={t("Speed")}>
             <Button
               type="button"
@@ -388,6 +395,7 @@ export function MobileChatInputSettings({
   instanceId = "default",
   onAgentKindChange,
   onProviderSelect,
+  accountAgentKind,
   selectedModel,
   resolvedDefaultName,
   catalogOptions,
@@ -419,6 +427,7 @@ export function MobileChatInputSettings({
   changeAndApply,
 }: MobileChatInputSettingsProps) {
   const { t } = useTranslation()
+  const [simple, setSimple] = useSimpleView()
   const permissionOptions = getPermissionModeOptions(agentKind, autoModeAvailable)
   const permissionLabel = permissionOptions.find((option) => option.value === permissionMode)?.label
   const summary = [
@@ -435,7 +444,7 @@ export function MobileChatInputSettings({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
+      <Sheet open={open} onOpenChange={(next) => { if (next) void refreshAgentAvailability(); onOpenChange(next) }}>
         <SheetTrigger
           render={(
             <Button
@@ -481,6 +490,7 @@ export function MobileChatInputSettings({
               instanceId={instanceId}
               onAgentKindChange={onAgentKindChange}
               onProviderSelect={onProviderSelect}
+              accountAgentKind={accountAgentKind}
               selectedModel={selectedModel}
               onModelChange={onModelChange}
               modelOptions={modelOptions}
@@ -496,7 +506,7 @@ export function MobileChatInputSettings({
               changeAndApply={changeAndApply}
             />
 
-            <MobileAdvancedControls
+            {!simple && <MobileAdvancedControls
               agentKind={agentKind}
               isNewSession={isNewSession}
               worktreeEnabled={worktreeEnabled}
@@ -510,9 +520,16 @@ export function MobileChatInputSettings({
               mcpLoading={mcpLoading}
               onMcpAuth={onMcpAuth}
               changeAndApply={changeAndApply}
+            />}
+
+            <EditionComposerControls
+              agentKind={agentKind}
+              isNewSession={isNewSession}
+              mobile
+              onLeave={() => onOpenChange(false)}
             />
 
-            {mobileExtra && (
+            {!simple && mobileExtra && (
               <section aria-labelledby="mobile-goal-controls" className="flex flex-col gap-2 pt-1">
                 <Separator className="mb-3" />
                 <h3 id="mobile-goal-controls" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -521,6 +538,11 @@ export function MobileChatInputSettings({
                 <div className="[&>*]:mx-0 [&>*]:mb-0 [&_button]:min-h-10">{mobileExtra}</div>
               </section>
             )}
+
+            <label className="flex min-h-10 items-center justify-between gap-3 text-sm">
+              {t("Simple view")}
+              <Switch checked={simple} onCheckedChange={setSimple} />
+            </label>
 
             {!isNewSession && (
               <p className="text-xs text-muted-foreground">

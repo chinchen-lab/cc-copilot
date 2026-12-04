@@ -1,23 +1,32 @@
+import { useTranslation } from "@/hooks/useTranslation"
 import { randomUUID } from "@/lib/uuid"
-import { useState, useEffect, useCallback, useMemo, useRef, memo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef, memo, type ReactNode } from "react"
+import { Search } from "lucide-react"
 import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { authFetch } from "@/lib/auth"
-import { deviceScopedKey } from "@/lib/device"
-import { dirNameToPath } from "@/lib/format"
+import { useDeviceScopedKey } from "@/contexts/DevicePaneContext"
+import { dirNameToPath, projectName } from "@/lib/format"
 import { sortSessionsByRecency } from "../../../shared/session-ordering"
 import type { ActiveSessionInfo } from "./types"
 import { usePty } from "@/contexts/PtyContext"
 import { useSessionInventory } from "@/contexts/SessionInventoryContext"
 import { usePendingHumanInput } from "@/contexts/PendingHumanInputContext"
-import type { DeleteSession, PendingSessionInfo } from "@/components/session-browser/types"
+import type { DeleteSession, PendingSessionInfo, StartInStartFolder } from "@/components/session-browser/types"
 import { useSessionNames } from "@/hooks/useSessionNames"
 import { useProjectNames } from "@/hooks/useProjectNames"
 import { useIsMobile } from "@/hooks/useIsMobile"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import { checkoutOf } from "@/lib/projectWorktrees"
 import { hapticMedium } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
 import { useCapability } from "@/hooks/useCapability"
 import { useListedPermissions } from "@/hooks/useListedPermissions"
+import { useSessionContentSearch } from "@/hooks/useSessionContentSearch"
+import { ConversationSearchResults } from "@/components/session-search/ConversationSearchResults"
+import { handleSearchKeyDown } from "@/components/session-search/searchKeyboard"
+import type { OpenSearchQuote } from "@/components/session-search/types"
 import { usePullRequestSessionSearch } from "@/hooks/usePullRequestSessionSearch"
 import { useEditionUi } from "@/edition/hooks"
 import { useSessionListFilter } from "@/lib/sessionListFilter"
@@ -28,15 +37,12 @@ import { isSessionLive, listedSessions, projectGroupKey, sessionTitle } from "./
 import { classifyAttention, rollUpCrews } from "./attentionGroups"
 import { foldCrewRows, memberStatus, type CrewPendingInput } from "./crew"
 import { AttentionStrip } from "./AttentionStrip"
-import { LiveSessionsFeedback, LiveSessionsToolbar } from "./LiveSessionsChrome"
+import { LiveSessionsFeedback, SessionListOptions, SessionSearchField } from "./LiveSessionsChrome"
 import { SessionCardList, type SessionListSharedProps } from "./SessionCardList"
 import { ProjectScopePicker } from "./ProjectScopePicker"
-import { NewSessionButton } from "./NewSessionButton"
+import { NewSessionButton, type NewSessionProject } from "./NewSessionButton"
 import { mergeSessions, projectScopeOptions, scopeSessions } from "./projectScope"
 import { useOlderSessions, type OlderSessionsTarget } from "./useOlderSessions"
-import { SidebarPlaces, type SidebarPlace } from "./SidebarPlaces"
-import { useViewPanel } from "@/components/views/ViewPanelContext"
-import { ViewBrowser } from "@/components/views/ViewBrowser"
 
 // Re-export extracted modules so external imports remain unchanged
 export { SessionRow } from "./SessionRow"
@@ -46,11 +52,14 @@ interface LiveSessionsProps {
   activeSessionKey: string | null
   activeProject?: PendingSessionInfo | null
   onSelectSession: (dirName: string, fileName: string) => void
+  onOpenQuoteSource?: OpenSearchQuote
   onDuplicateSession?: (dirName: string, fileName: string) => void
   onDeleteSession?: DeleteSession
   onNewSession?: (dirName: string, cwd?: string) => void
   /** Starts a session in a folder; with `onNewSession` it lets the list offer every project. */
   onNewFolder?: (cwd: string) => void
+  /** Starts where the server has the person start, while no project of theirs is known. */
+  onNewInStartFolder?: StartInStartFolder
   /** The agent a session started in a new folder runs. */
   defaultAgentKind?: AgentKind
   creatingSession?: boolean
@@ -60,11 +69,24 @@ interface LiveSessionsProps {
   refreshRef?: React.MutableRefObject<(() => void) | null>
   /** Warm the session cache for a row on hover-intent so a subsequent click is instant. */
   onPrefetchSession?: (dirName: string, fileName: string) => void
+  /** Closes the header row, after the list's own actions. */
+  headerActions?: ReactNode
 }
 
 const ALL_PROJECTS: OlderSessionsTarget = { key: "all" }
 
-export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activeProject, onSelectSession, onDuplicateSession, onDeleteSession, onNewSession, onNewFolder, defaultAgentKind, creatingSession, pendingSession, refreshRef, onPrefetchSession }: LiveSessionsProps) {
+/** The project the user is in: the open session's, else the one they worked in last; never one only shared with them. */
+function projectAtHand(sessions: readonly ActiveSessionInfo[], activeSessionKey: string | null): NewSessionProject | null {
+  const placed = sessions.filter((candidate) => candidate.cwd && candidate.access?.mine !== false)
+  const session = placed.find((candidate) => `${candidate.dirName}/${candidate.fileName}` === activeSessionKey)
+    ?? placed.find((candidate) => !candidate.archived)
+  if (!session?.cwd) return null
+  const { dirName, cwd } = checkoutOf(session.dirName, session.cwd)
+  return { dirName, cwd, label: projectName(cwd) }
+}
+
+export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activeProject, onSelectSession, onOpenQuoteSource, onDuplicateSession, onDeleteSession, onNewSession, onNewFolder, onNewInStartFolder, defaultAgentKind, creatingSession, pendingSession, refreshRef, onPrefetchSession, headerActions }: LiveSessionsProps) {
+  const { t } = useTranslation()
   const { names: sessionNames, rename: renameSession } = useSessionNames()
   const { names: projectNames, rename: renameProject } = useProjectNames()
   const pty = usePty()
@@ -100,12 +122,14 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
   )
   const [killingPids, setKillingPids] = useState<Set<number>>(new Set())
   const [searchQuery, setSearchQuery] = useState("")
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchToggleRef = useRef<HTMLButtonElement>(null)
   const [newSessionPickerOpen, setNewSessionPickerOpen] = useState(false)
   // Which project the sidebar is focused on; null lists every project. Kept
   // per device, since projects differ between devices and DeviceRoot remounts
   // on a device change.
   const [projectScope, setProjectScope] = useLocalStorage<string | null>(
-    deviceScopedKey("live-sessions-project-scope"),
+    useDeviceScopedKey("live-sessions-project-scope"),
     null,
   )
   const activeListedSession = activeSessionKey
@@ -133,15 +157,17 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
   }, [chatTarget, chatScope, setProjectScope])
   // Sessions another session started through Cogpit fold under it; a search lists every match on its own.
   const [groupCrewsSetting, setGroupCrews] = useLocalStorage<boolean>(
-    deviceScopedKey("live-sessions-group-crews"),
+    useDeviceScopedKey("live-sessions-group-crews"),
     true,
   )
   const groupCrewsPreferred = groupCrewsSetting !== false
-  // Views open in the view panel, so the sidebar offers them only where the layout has one.
-  const canShowViews = useViewPanel() !== null
-  const [storedPlace, setPlace] = useLocalStorage<SidebarPlace>(deviceScopedKey("sidebar-place"), "sessions")
-  const place: SidebarPlace = canShowViews && storedPlace === "views" ? "views" : "sessions"
   const searching = Boolean(searchQuery.trim())
+  const searchShown = searchOpen || searching
+  function closeSearch(): void {
+    setSearchQuery("")
+    setSearchOpen(false)
+    searchToggleRef.current?.focus()
+  }
   const groupCrews = groupCrewsPreferred && !searching
   // A search looks through everything, so archived sessions join the list
   // while one is active even when the toggle is off.
@@ -239,6 +265,7 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
   const focusedProject = projectScope === null
     ? null
     : scopeOptions.find((option) => option.key === projectScope) ?? null
+  const conversationSearch = useSessionContentSearch(searchQuery, listFilter, focusedProject?.cwd)
   const focusedProjectLabel = focusedProject?.customName ?? projectScope
   const older = useOlderSessions(projectScope === null ? ALL_PROJECTS : focusedProject, listArchived, listFilter)
   const scopedSessions = useMemo(
@@ -402,71 +429,79 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
     onResumeSession: canUseTerminal ? handleResumeSession : undefined,
   }
 
-  const scopePickerProps = {
-    options: scopeOptions,
-    value: projectScope,
-    focused: focusedProject,
-    totalSessions: listedUnits.length,
-    crewCount: groupCrewsPreferred ? crews.crewOf.size : 0,
-    onChange: setProjectScope,
-    onRenameProject: renameProject,
-    archivableCount: focusedArchivable.length,
-    onArchiveIdle: () => handleArchiveSessions(focusedArchivable),
-  }
-
   return (
-    <SidebarPlaces
-      place={place}
-      onPlaceChange={canShowViews ? setPlace : undefined}
-      views={(
-        <>
-          <ProjectScopePicker {...scopePickerProps} />
-          <ViewBrowser
-            scope={projectScope}
-            scopeLabel={focusedProjectLabel}
-            labelFor={(key) => scopeOptions.find((option) => option.key === key)?.customName ?? key}
-            onShowAllProjects={() => setProjectScope(null)}
-          />
-        </>
-      )}
-    >
-      <LiveSessionsToolbar
-        loading={loading}
-        isMobile={isMobile}
-        searchQuery={searchQuery}
-        searchLoading={pullRequestResults.loading}
-        showArchived={showArchived}
-        archivedCount={archivedCount}
-        groupCrews={groupCrewsPreferred}
-        onToggleGroupCrews={() => setGroupCrews(!groupCrewsPreferred)}
-        onSearchQueryChange={setSearchQuery}
-        onToggleShowArchived={() => setShowArchived(!showArchived)}
-        onRefresh={() => { hapticMedium(); fetchData() }}
-      />
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={searching ? handleSearchKeyDown : undefined}>
+      <ProjectScopePicker
+        className={cn(!isMobile && "electron-drag window-inset-start")}
+        options={scopeOptions}
+        value={projectScope}
+        focused={focusedProject}
+        totalSessions={listedUnits.length}
+        crewCount={groupCrewsPreferred ? crews.crewOf.size : 0}
+        onChange={setProjectScope}
+        onRenameProject={renameProject}
+        archivableCount={focusedArchivable.length}
+        onArchiveIdle={() => handleArchiveSessions(focusedArchivable)}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("Search sessions")}
+          title={t("Search sessions")}
+          ref={searchToggleRef}
+          aria-pressed={searchShown}
+          // Keeps focus in the field, so its blur cannot put it away before this click does.
+          onPointerDown={(event) => { if (searchShown) event.preventDefault() }}
+          onClick={() => (searchShown ? closeSearch() : setSearchOpen(true))}
+          className={cn("shrink-0 text-muted-foreground hover:text-foreground", searchShown && "bg-accent text-foreground")}
+        >
+          <Search data-icon="inline-start" />
+        </Button>
+        <SessionListOptions
+          loading={loading}
+          showArchived={showArchived}
+          archivedCount={archivedCount}
+          groupCrews={groupCrewsPreferred}
+          onToggleGroupCrews={() => setGroupCrews(!groupCrewsPreferred)}
+          onToggleShowArchived={() => setShowArchived(!showArchived)}
+          onRefresh={() => { hapticMedium(); fetchData() }}
+        />
+        {headerActions}
+      </ProjectScopePicker>
 
-      {FilterControl && <FilterControl />}
-
-      <ProjectScopePicker {...scopePickerProps}>
-        {sessionStarts && (
+      {sessionStarts && (
+        <div className="px-2.5 pb-2">
           <NewSessionButton
             {...sessionStarts}
-            project={focusedProject && {
-              dirName: focusedProject.dirName,
-              cwd: focusedProject.cwd,
-              label: focusedProjectLabel ?? focusedProject.key,
-            }}
+            project={focusedProject
+              ? { dirName: focusedProject.dirName, cwd: focusedProject.cwd, label: focusedProjectLabel ?? focusedProject.key }
+              : projectAtHand(sessions, activeSessionKey)}
+            onNewInStartFolder={onNewInStartFolder}
             creatingSession={creatingSession}
             pickerOpen={newSessionPickerOpen}
             onPickerOpenChange={setNewSessionPickerOpen}
           />
-        )}
-      </ProjectScopePicker>
+        </div>
+      )}
+
+      {searchShown && (
+        <SessionSearchField
+          searchQuery={searchQuery}
+          searchLoading={pullRequestResults.loading}
+          onSearchQueryChange={setSearchQuery}
+          onClose={closeSearch}
+          onDismiss={() => setSearchOpen(false)}
+        />
+      )}
+
+      {FilterControl && <FilterControl />}
 
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-4 p-2">
           <LiveSessionsFeedback
             fetchError={pullRequestResults.error ?? fetchError}
-            showEmpty={filteredSessions.length === 0 && !(pendingSession && showPendingSession)
+            showEmpty={!conversationSearch.response?.results.length && filteredSessions.length === 0 && !(pendingSession && showPendingSession)
               && !loading && !pullRequestResults.loading && !fetchError && !pullRequestResults.error}
             searching={searching}
             loading={loading || pullRequestResults.loading}
@@ -515,8 +550,9 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
             }}
           />
 
+          <ConversationSearchResults response={conversationSearch.response} onSelectSession={onSelectSession} onOpenQuoteSource={onOpenQuoteSource} />
         </div>
       </ScrollArea>
-    </SidebarPlaces>
+    </div>
   )
 })

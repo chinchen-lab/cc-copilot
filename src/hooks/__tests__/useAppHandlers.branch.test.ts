@@ -39,6 +39,10 @@ const sessions: SessionController = {
   prefetchSession: vi.fn(),
   reloadCurrent: vi.fn(),
   leave: vi.fn(),
+  suspend: vi.fn(),
+  resume: vi.fn(),
+  showing: vi.fn(() => null),
+  navigation: vi.fn(() => 0),
 }
 
 function handlerDeps(dispatch: (action: SessionAction) => void): Parameters<typeof useAppHandlers>[0] {
@@ -53,6 +57,7 @@ function handlerDeps(dispatch: (action: SessionAction) => void): Parameters<type
     isMobile: false,
     handleJumpToTurn: vi.fn(),
     markPermissionsApplied: vi.fn(),
+    setPermissionMode: vi.fn(),
     hasPermsPendingChanges: false,
     permissionsConfig: { mode: "default" } as PermissionsConfig,
     settingsChange: [],

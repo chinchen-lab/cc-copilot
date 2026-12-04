@@ -13,6 +13,7 @@ export interface ConfigSettingsPayload {
   useBuiltInEditor?: boolean
   notificationsEnabled?: boolean
   desktopNotificationsEnabled?: boolean
+  codeMode?: boolean
   agentExecutable?: ExecutableChoice
 }
 

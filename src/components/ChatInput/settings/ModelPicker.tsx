@@ -1,14 +1,18 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { ContextWindowControl } from "./ContextWindowControl"
-import { useId, type ReactNode } from "react"
-import { ExternalLink, Sparkles, Zap } from "lucide-react"
+import { useId, useState, type ReactNode } from "react"
+import { Plus, Sparkles, Zap } from "lucide-react"
+import { openAgentCheck } from "@/components/AgentCheck/AgentCheckHost"
+import { Button } from "@/components/ui/button"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Toggle } from "@/components/ui/toggle"
-import { capabilitiesFor, descriptorFor, type AgentKind } from "@/lib/agents"
+import { useCapability } from "@/hooks/useCapability"
+import { capabilitiesFor, type AgentKind } from "@/lib/agents"
 import { agentIcon } from "@/lib/agents/presentation"
 import { refreshAgentAvailability } from "@/lib/agents/availability"
 import { loadModelCatalog } from "@/hooks/useModelOptions"
 import { useProviderInstances } from "@/hooks/useProviderInstances"
+import { useSimpleView } from "@/lib/simpleView"
 import { cn, type ServiceTierOption } from "@/lib/utils"
 import { SettingsSlider } from "./SettingsSlider"
 import { ModelCatalogRefresh } from "./ModelCatalogRefresh"
@@ -29,6 +33,7 @@ interface ModelPickerProps {
   /** Absent once a session exists: its provider cannot change. */
   onAgentKindChange?: (agentKind: AgentKind) => void
   onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
+  accountAgentKind?: AgentKind | null
   selectedModel: string
   resolvedDefaultName: string
   modelOptions: readonly SettingOption[]
@@ -53,6 +58,7 @@ export function ModelPicker({
   instanceId = "default",
   onAgentKindChange,
   onProviderSelect,
+  accountAgentKind,
   selectedModel,
   resolvedDefaultName,
   modelOptions,
@@ -75,21 +81,20 @@ export function ModelPicker({
   const activeInstance = instanceId !== "default"
     ? instances.find((instance) => instance.id === instanceId)
     : undefined
-  const providerOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined)
-  const selectedMissing = instanceId === "default" && providerOptions.some((option) => option.value === agentKind && !option.installed)
-  const installPage = descriptorFor(agentKind).cli.install?.page
+  const providerOptions = useProviderOptions(instanceId === "default" ? agentKind : undefined, accountAgentKind)
+  const canSetUpAgents = useCapability("configWrite")
   const provider = AGENT_OPTIONS.find((option) => option.value === agentKind)
   const ProviderIcon = provider?.Icon
   const providerLabel = activeInstance?.label ?? provider?.label ?? agentKind
   const rawModelLabel = modelOptions.find((option) => option.value === selectedModel)?.label ?? resolvedDefaultName
   const modelLabel = selectedModel ? rawModelLabel : t(rawModelLabel)
   const selectedEffortOption = effortOptions.find((option) => option.value === selectedEffort)
-  const providerLocked = !onAgentKindChange && !onProviderSelect
+  const canSwitchProvider = Boolean(onAgentKindChange || onProviderSelect)
   const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
   const providerRows = [
     ...providerOptions
-      .map((option) => ({ value: option.value as string, label: option.label, Icon: option.Icon, installed: option.installed, kind: option.value, instanceId: "default" })),
-    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, Icon: agentIcon(instance.agent), installed: true, kind: instance.agent, instanceId: instance.id })),
+      .map((option) => ({ value: option.value as string, label: option.label, Icon: option.Icon, kind: option.value, instanceId: "default" })),
+    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, Icon: agentIcon(instance.agent), kind: instance.agent, instanceId: instance.id })),
   ]
   const handleProviderValueChange = (next: string) => {
     const match = providerRows.find((row) => row.value === next)
@@ -97,14 +102,17 @@ export function ModelPicker({
     if (onProviderSelect) onProviderSelect(match.kind, match.instanceId)
     else if (match.instanceId === "default") onAgentKindChange?.(match.kind)
   }
+  // A running session keeps its provider, so there is nothing to choose.
+  const showProviders = canSwitchProvider && (providerRows.length > 1 || canSetUpAgents)
 
   // A row for every option the provider has, greyed out when the selected
   // model lacks it, so switching models explains what changed instead of
   // silently dropping a control.
+  const [simple] = useSimpleView()
   const showEffort = capabilities.reasoningEffort || effortOptions.length > 0
-  const showContext = capabilities.configurableContextWindow && !!onContextWindowTokensChange
-  const showFast = capabilities.fastTier
-  const showUltracode = capabilities.ultracode
+  const showContext = !simple && capabilities.configurableContextWindow && !!onContextWindowTokensChange
+  const showFast = !simple && capabilities.fastTier
+  const showUltracode = !simple && capabilities.ultracode
   const fastAvailable = !!fastTier && !!onFastModeEnabledChange
   const ultracodeAvailable = !!onUltracodeEnabledChange
   const fastOn = fastModeEnabled && fastAvailable
@@ -118,12 +126,13 @@ export function ModelPicker({
     ultracodeOn ? t("Ultracode on") : null,
   ].filter(Boolean).join(", ")
 
+  const [open, setOpen] = useState(false)
   const providerLabelId = useId()
   const modelLabelId = useId()
   const effortLabelId = useId()
 
   return (
-    <Popover modal={false} onOpenChange={(open) => { if (open) { void loadModelCatalog(false, agentKind, instanceId); void refreshAgentAvailability() } }}>
+    <Popover modal={false} open={open} onOpenChange={(next) => { setOpen(next); if (next) { void loadModelCatalog(false, agentKind, instanceId); void refreshAgentAvailability() } }}>
       <PopoverTrigger
         render={(
           <PickerChip
@@ -150,44 +159,40 @@ export function ModelPicker({
         side={pickerSideFor(isNewSession)}
         align="end"
         aria-label={t("Model settings")}
-        className="w-[34rem] max-w-[calc(100vw-1.5rem)]"
+        className={cn("max-w-[calc(100vw-1.5rem)]", showProviders ? "w-[34rem]" : "w-96")}
       >
-        <div className="grid min-h-0 flex-1 grid-cols-[10.5rem_minmax(0,1fr)] overflow-hidden">
-          <div className="flex min-h-0 flex-col overflow-y-auto border-r bg-muted/30 p-1.5">
-            <PickerSectionLabel id={providerLabelId}>{t("Provider")}</PickerSectionLabel>
-            <PickerList
-              value={selectedProviderValue}
-              onValueChange={handleProviderValueChange}
-              aria-labelledby={providerLabelId}
-            >
-              {providerRows.map((option) => (
-                <PickerOption
-                  key={option.value}
-                  value={option.value}
-                  title={option.label}
-                  description={option.installed ? undefined : "Not installed"}
-                  icon={option.Icon}
-                  disabled={providerLocked && option.value !== selectedProviderValue}
-                />
-              ))}
-            </PickerList>
-            {selectedMissing && installPage && (
-              <a
-                href={installPage}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mx-2 mt-1 inline-flex items-center gap-1 text-xs text-info underline-offset-2 hover:underline"
+        <div className={cn("grid min-h-0 flex-1 overflow-hidden", showProviders ? "grid-cols-[10.5rem_minmax(0,1fr)]" : "grid-cols-1")}>
+          {showProviders && (
+            <div className="flex min-h-0 flex-col overflow-y-auto border-r bg-muted/30 p-1.5">
+              <PickerSectionLabel id={providerLabelId}>{t("Provider")}</PickerSectionLabel>
+              <PickerList
+                value={selectedProviderValue}
+                onValueChange={handleProviderValueChange}
+                aria-labelledby={providerLabelId}
               >
-                {t("How to install")}
-                <ExternalLink className="size-3" aria-hidden />
-              </a>
-            )}
-            {providerLocked && !isNewSession && (
-              <p className="mt-auto px-2 pb-1 pt-3 text-[0.6875rem] leading-4 text-muted-foreground">
-                {t("Fixed for this session. Start a new one to switch.")}
-              </p>
-            )}
-          </div>
+                {providerRows.map((option) => (
+                  <PickerOption
+                    key={option.value}
+                    value={option.value}
+                    title={option.label}
+                    icon={option.Icon}
+                  />
+                ))}
+              </PickerList>
+              {canSetUpAgents && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="mt-auto justify-start px-2 text-muted-foreground"
+                  onClick={() => { setOpen(false); openAgentCheck() }}
+                >
+                  <Plus data-icon="inline-start" />
+                  {t("Set up another")}
+                </Button>
+              )}
+            </div>
+          )}
 
           <div className="flex min-h-0 flex-col p-1.5">
             <div className="flex items-center justify-between gap-2 pr-0.5">

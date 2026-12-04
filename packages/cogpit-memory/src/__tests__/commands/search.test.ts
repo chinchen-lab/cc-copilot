@@ -142,6 +142,7 @@ describe("search command", () => {
     mockDirs.CODEX_SESSIONS_DIR = join(tmpDir, "codex-sessions")
     mockDirs.COPILOT_SESSIONS_DIR = join(tmpDir, "copilot-sessions")
     mockDbPath.value = join(mockDirs.PROJECTS_DIR, "..", "nonexistent-search-index.db")
+    process.env.COGPIT_MEMORY_DIR = join(tmpDir, "memory")
   })
 
   afterEach(() => {
@@ -242,7 +243,7 @@ describe("search command", () => {
         "explain the rollout format",
       )
 
-      const result = await searchSessions("rollout format", { maxAge: "3650d" }, null)
+      const result = await searchSessions("rollout format", { maxAge: "3650d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ sessionId: string }> }
       expect(resp.results.length).toBe(1)
@@ -270,7 +271,7 @@ describe("search command", () => {
         toolInput: { file_path: "/src/authentication.ts" },
       })
 
-      const result = await searchSessions("authentication.ts", { maxAge: "1d" }, null)
+      const result = await searchSessions("authentication.ts", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ hits: Array<{ location: string; toolName?: string }> }> }
       expect(resp.results.length).toBe(1)
@@ -329,7 +330,7 @@ describe("search command", () => {
         userMessage: "Global Copilot discovery needle",
       })
 
-      const result = await searchSessions("discovery needle", { maxAge: "1d" }, null)
+      const result = await searchSessions("discovery needle", { maxAge: "1d" }, null, null)
       const response = result as { results: Array<{ sessionId: string; cwd: string }> }
       expect(response.results).toEqual([
         expect.objectContaining({ sessionId, cwd: "/workspace/copilot" }),
@@ -396,7 +397,7 @@ describe("search command", () => {
       const longMessage = "A".repeat(200) + " NEEDLE " + "B".repeat(200)
       writeSession(projDir, "s1.jsonl", { userMessage: longMessage })
 
-      const result = await searchSessions("NEEDLE", { maxAge: "1d" }, null)
+      const result = await searchSessions("NEEDLE", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ hits: Array<{ snippet: string }> }> }
       expect(resp.results.length).toBe(1)
@@ -414,7 +415,7 @@ describe("search command", () => {
         userMessage: "alpha beta alpha gamma alpha",
       })
 
-      const result = await searchSessions("alpha", { maxAge: "1d" }, null)
+      const result = await searchSessions("alpha", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ hits: Array<{ matchCount: number }> }> }
       expect(resp.results.length).toBe(1)
@@ -559,13 +560,37 @@ describe("search command", () => {
       index.close()
     })
 
+    it("reads the cwd of a session whose first prompt is larger than the head read", async () => {
+      const dbPath = join(tmpDir, "test-search.db")
+      const index = new SearchIndex(dbPath)
+      const projDir = join(mockDirs.PROJECTS_DIR, "-work-large-opening")
+      mkdirSync(projDir, { recursive: true })
+      const sessionFile = join(projDir, "large-opening.jsonl")
+      const at = new Date().toISOString()
+      writeFileSync(sessionFile, [
+        { type: "custom-title", customTitle: "Large opening", sessionId: "large-opening" },
+        { type: "user", uuid: "u1", timestamp: at, cwd: "/work/large-opening", sessionId: "large-opening", message: { role: "user", content: `brief ${"x".repeat(8_000)}` } },
+        { type: "assistant", uuid: "a1", timestamp: at, sessionId: "large-opening", message: { role: "assistant", model: "m", id: "m1", content: [
+          { type: "tool_use", id: "t1", name: "Bash", input: { command: "echo opening-cwd-needle" } },
+        ] } },
+        { type: "user", uuid: "u2", timestamp: at, sessionId: "large-opening", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+      ].map((record) => JSON.stringify(record)).join("\n"))
+      index.indexFile(sessionFile, "large-opening")
+
+      const result = await searchSessions("opening-cwd-needle", {}, index, null)
+      const response = result as { results: Array<{ sessionId: string; cwd: string }> }
+      expect(response.results).toEqual([expect.objectContaining({ sessionId: "large-opening", cwd: "/work/large-opening" })])
+
+      index.close()
+    })
+
     it("falls back to raw scan when SearchIndex is null", async () => {
       const projDir = join(mockDirs.PROJECTS_DIR, "-test-project")
       mkdirSync(projDir, { recursive: true })
       writeSession(projDir, "fallback.jsonl", { userMessage: "raw-scan-fallback-keyword" })
 
       // Explicitly pass null — should use raw scan
-      const result = await searchSessions("raw-scan-fallback-keyword", { maxAge: "1d" }, null)
+      const result = await searchSessions("raw-scan-fallback-keyword", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ sessionId: string }> }
       expect(resp.results.length).toBe(1)
@@ -593,7 +618,7 @@ describe("search command", () => {
         userMessage: "subagent-keyword used deeper in the agent",
       })
 
-      const result = await searchSessions("subagent-keyword", { maxAge: "1d" }, null)
+      const result = await searchSessions("subagent-keyword", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: Array<{ hits: Array<{ location: string }> }> }
       // The parent session should match, plus subagent hits should be included
@@ -617,7 +642,7 @@ describe("search command", () => {
       })
 
       // Raw-scan pre-filters on the parent file, so this should not match
-      const result = await searchSessions("orphaned-subagent-term", { maxAge: "1d" }, null)
+      const result = await searchSessions("orphaned-subagent-term", { maxAge: "1d" }, null, null)
       expect(result).not.toHaveProperty("error")
       const resp = result as { results: unknown[] }
       expect(resp.results.length).toBe(0)

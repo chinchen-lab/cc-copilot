@@ -11,17 +11,26 @@ export { agentProjectBadge } from "@/lib/agents/presentation"
 export { authFetch, jsonFetch } from "@/lib/auth"
 export { clearSessionListCache } from "@/lib/sessionListCache"
 export { devicePathPrefix, deviceScopedKey, isRemoteDeviceActive, LOCAL_DEVICE_ID, switchDevice } from "@/lib/device"
+export { useDeviceId, useDeviceScopedKey, useIsRemoteDevice } from "@/contexts/DevicePaneContext"
 export { dirNameToPath, formatCost, formatRelativeTime, formatTokenCount } from "@/lib/format"
 export { readError, readJson } from "@/lib/httpJson"
 export { revealSessionById } from "@/lib/revealSession"
 export { publishListsStale, publishSessionAccess, sessionAccessTicket } from "@/lib/sessionAccess"
 export { cn } from "@/lib/utils"
 export { can, getCurrentUser, subscribeCapabilities } from "@/lib/capabilities"
-export { useCapability } from "@/hooks/useCapability"
+export { useCan, useCapability } from "@/hooks/useCapability"
+export { useCopyWithFeedback } from "@/hooks/useCopyWithFeedback"
 export { useCurrentUser } from "@/hooks/useCurrentUser"
 export { useDevices } from "@/hooks/useDevices"
 export { useProjectNames } from "@/hooks/useProjectNames"
 export { useSessionControls } from "@/contexts/SessionContext"
+export {
+  CHIP_LABEL,
+  PickerChip,
+  PickerPanel,
+  PickerSectionLabel,
+  pickerSideFor,
+} from "@/components/ChatInput/settings/PickerShell"
 export { HeaderIconButton } from "@/components/header-shared"
 export { projectGroupKey } from "@/components/LiveSessions/sessionListView"
 export { useProjectList } from "@/components/ProjectSwitcherList"

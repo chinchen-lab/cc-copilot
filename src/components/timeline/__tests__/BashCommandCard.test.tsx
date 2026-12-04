@@ -8,7 +8,7 @@ const { openFile, writeText } = vi.hoisted(() => ({
   writeText: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock("@/lib/capabilities", () => ({ can: () => true }))
+vi.mock("@/lib/capabilities", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/capabilities")>(), can: () => true }))
 vi.mock("@/lib/fileOpener", () => ({ openFile }))
 vi.mock("@/hooks/useIsDarkMode", () => ({ useIsDarkMode: () => true }))
 vi.mock("@/lib/shiki", () => ({
@@ -48,6 +48,25 @@ describe("command details", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "+4 lines" }))
     expect(screen.getByText(/output 12/)).toBeInTheDocument()
+  })
+
+  it("lets a long command scroll in place instead of pushing its result away", () => {
+    render(<BashCommandCard toolCall={commandCall("bun run test")} />)
+
+    expect(screen.getByText("bun run test")).toHaveClass("max-h-64", "overflow-y-auto")
+  })
+
+  it("names only the options that depart from a plain run, beside the heading", () => {
+    const { rerender } = render(
+      <BashCommandCard toolCall={{ ...commandCall("bun run test"), input: { command: "bun run test", timeout: 300_000, run_in_background: false } }} />,
+    )
+    expect(screen.getByText("Command").parentElement).toHaveTextContent("Command5 min timeout")
+    expect(screen.queryByText("Foreground")).toBeNull()
+
+    rerender(
+      <BashCommandCard toolCall={{ ...commandCall("bun run dev"), input: { command: "bun run dev", run_in_background: true } }} />,
+    )
+    expect(screen.getByText("Background")).toBeInTheDocument()
   })
 
   it("copies the original complete command", async () => {

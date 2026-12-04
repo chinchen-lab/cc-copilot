@@ -19,11 +19,17 @@ interface WorkspaceActivityBarProps {
   actions?: readonly WorkspaceActivityAction[]
   expanded?: boolean
   onToggleExpanded?: () => void
+  /** Pinned to the rail's bottom: what belongs to the app rather than a panel. */
+  footer?: ReactNode
+  /** Names under the icons, for a rail with few buttons. */
+  labelled?: boolean
 }
 
 export interface WorkspaceActivityAction {
   id: string
   title: string
+  /** Shorter than the title, for under the icon. */
+  label?: string
   icon: LucideIcon
   active: boolean
   onSelect: () => void
@@ -31,18 +37,40 @@ export interface WorkspaceActivityAction {
 
 function ActivityBarButton({
   title,
+  label,
   icon: Icon,
   active,
   onClick,
   children,
 }: {
   title: string
+  label?: string
   icon: LucideIcon
   active: boolean
   onClick: () => void
   children?: ReactNode
 }) {
   const { t } = useTranslation()
+  if (label) {
+    return (
+      <button
+        type="button"
+        aria-label={t(title)}
+        aria-pressed={active}
+        onClick={onClick}
+        className={cn(
+          "relative flex w-full flex-col items-center gap-1 rounded-lg py-2 text-[11px] leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+        )}
+      >
+        <span className="relative">
+          <Icon className="size-[18px]" aria-hidden />
+          {children}
+        </span>
+        <span className="max-w-full truncate px-0.5">{t(label)}</span>
+      </button>
+    )
+  }
   return (
     <Tooltip>
       <TooltipTrigger
@@ -56,7 +84,9 @@ function ActivityBarButton({
             onClick={onClick}
             className={cn(
               "relative rounded-md",
-              active && "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 hover:text-sidebar-primary-foreground",
+              active
+                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 hover:text-sidebar-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
             )}
           />
         )}
@@ -84,15 +114,20 @@ export function WorkspaceActivityBar({
   actions = [],
   expanded = false,
   onToggleExpanded,
+  footer,
+  labelled = false,
 }: WorkspaceActivityBarProps) {
   const { t } = useTranslation()
   const available = availableWorkspacePanels(panels, context)
-  if (available.length === 0 && actions.length === 0) return null
+  if (available.length === 0 && actions.length === 0 && !footer) return null
 
   return (
     <aside
       aria-label={t("Workspace panels")}
-      className="electron-no-drag flex w-11 shrink-0 flex-col items-center gap-1 border-l bg-sidebar py-2 text-sidebar-foreground"
+      className={cn(
+        "electron-no-drag flex shrink-0 flex-col items-center gap-1 border-l bg-sidebar py-2 text-sidebar-foreground",
+        labelled ? "w-[5.25rem] px-1.5" : "w-11",
+      )}
     >
       {activePanelId && onToggleExpanded && (
         <>
@@ -109,13 +144,14 @@ export function WorkspaceActivityBar({
         <ActivityBarButton
           key={action.id}
           title={action.title}
+          label={labelled ? action.label ?? action.title : undefined}
           icon={action.icon}
           active={action.active}
           onClick={action.onSelect}
         />
       ))}
 
-      {actions.length > 0 && available.length > 0 && (
+      {!labelled && actions.length > 0 && available.length > 0 && (
         <div aria-hidden className="my-1 h-px w-6 bg-sidebar-border" />
       )}
 
@@ -127,6 +163,7 @@ export function WorkspaceActivityBar({
           <ActivityBarButton
             key={panel.id}
             title={panel.title}
+            label={labelled ? panel.title : undefined}
             icon={panel.icon}
             active={active}
             onClick={() => onTogglePanel(panel.id)}
@@ -141,6 +178,10 @@ export function WorkspaceActivityBar({
           </ActivityBarButton>
         )
       })}
+
+      {footer && (
+        <div className="mt-auto flex flex-col items-center gap-1 text-muted-foreground">{footer}</div>
+      )}
     </aside>
   )
 }

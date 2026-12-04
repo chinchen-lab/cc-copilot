@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { Users } from "lucide-react"
 import { DesktopWorkspace } from "../DesktopWorkspace"
 import type { DesktopAppShellProps } from "../desktopTypes"
 import type { ParsedSession } from "../../../../shared/session/types"
 import type { useAppContext } from "@/contexts/AppContext"
-import type { useSessionContext } from "@/contexts/SessionContext"
+import type { SessionControls } from "@/contexts/SessionContext"
 import type { EditionMainView } from "@/edition/contract"
 import { __installEditionUiForTest, __resetEditionUiForTest } from "@/edition/registry"
 import type { MainView } from "@/hooks/useSessionState"
@@ -29,9 +29,9 @@ vi.mock("@/contexts/SessionContext", async () => (await import("@/__tests__/sess
 }))
 
 vi.mock("@/components/session-browser", () => ({
-  SessionBrowser: ({ activeSessionKey, header }: { activeSessionKey: string | null; header?: ReactNode }) => (
+  SessionBrowser: ({ activeSessionKey, headerActions }: { activeSessionKey: string | null; headerActions?: ReactNode }) => (
     <div data-testid="session-browser">
-      {header}
+      {headerActions}
       {activeSessionKey ?? "no-session"}
     </div>
   ),
@@ -40,6 +40,15 @@ vi.mock("@/components/session-browser", () => ({
 vi.mock("@/components/FloatingChrome", () => ({
   FloatingChrome: ({ showSidebar }: { showSidebar: boolean }) => (
     <div data-testid="floating-chrome">{showSidebar ? "sidebar-on" : "sidebar-off"}</div>
+  ),
+}))
+
+vi.mock("@/components/AppDock", () => ({
+  AppDock: ({ onOpenAgentFiles, onToggleTerminal }: { onOpenAgentFiles: () => void; onToggleTerminal?: () => void }) => (
+    <div data-testid="app-dock">
+      <button onClick={onOpenAgentFiles}>Dock agent files</button>
+      {onToggleTerminal && <button onClick={onToggleTerminal}>Dock terminal</button>}
+    </div>
   ),
 }))
 
@@ -157,7 +166,13 @@ function setContexts({
       watchOffset: 0, loadId: 1,
     } : null,
     isSubAgentView: false,
-  } as ReturnType<typeof useSessionContext>)
+    actions: {
+      handleOpenQuoteSource: vi.fn(async () => true),
+      handleStopSession: vi.fn(async () => {}),
+      handleToggleExpandAll: vi.fn(),
+      handleLoadSession: vi.fn(),
+    },
+  } satisfies Partial<SessionControls>)
 }
 
 function makeProps(
@@ -200,6 +215,7 @@ function makeProps(
       onStartNewSessionWith: vi.fn(),
       newSessionModel: { selectedModel: "", onModelChange: vi.fn(), selectedEffort: "", onEffortChange: vi.fn() },
       onStartNewFolder: vi.fn(),
+      onStartInStartFolder: vi.fn(),
       onSelectProject: vi.fn(),
       onOpenPaletteProject: vi.fn(),
       liveSessionsRefreshRef: { current: null },
@@ -241,6 +257,7 @@ function makeProps(
       launchTerminalRequest: 0,
       pendingProject: { path: null, dirName: null },
       onOpenTerminal: vi.fn(),
+      onToggleIntegratedTerminal: vi.fn(),
       onTogglePreview: vi.fn(),
       onToggleProjectFiles: vi.fn(),
       onCloseRightWorkspace: vi.fn(),
@@ -291,8 +308,17 @@ describe("DesktopWorkspace", () => {
 
     expect(await screen.findByTestId("config-browser")).toHaveTextContent("/fresh/session")
     expect(screen.queryByTestId("chat-area")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Agent files" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.queryByRole("button", { name: "Mission Control" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("opens agent files from the dock", () => {
+    setContexts({ session: makeSession() })
+    const props = makeProps()
+
+    render(<DesktopWorkspace {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: "Dock agent files" }))
+
+    expect(props.navigation.panels.handleToggleConfig).toHaveBeenCalledOnce()
   })
 
   describe("an edition main view", () => {
@@ -361,14 +387,16 @@ describe("DesktopWorkspace", () => {
     expect(screen.queryByTestId("session-browser")).not.toBeInTheDocument()
   })
 
-  it("floats the chrome over the main pane and puts the header row in the sidebar", () => {
+  it("floats the chrome over the main pane and ends the sidebar's header row with a hide button", () => {
     setContexts({ session: makeSession() })
+    const props = makeProps()
 
-    render(<DesktopWorkspace {...makeProps()} />)
+    render(<DesktopWorkspace {...props} />)
 
     expect(screen.getByTestId("floating-chrome")).toHaveTextContent("sidebar-on")
-    expect(screen.getByRole("button", { name: "Home" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Hide sidebar/ })).toBeInTheDocument()
+    const hide = within(screen.getByTestId("session-browser")).getByRole("button", { name: /Hide sidebar/ })
+    fireEvent.click(hide)
+    expect(props.navigation.panels.handleToggleSidebar).toHaveBeenCalledOnce()
   })
 
   it("tells the chrome when the sidebar is hidden", () => {
@@ -379,7 +407,7 @@ describe("DesktopWorkspace", () => {
     render(<DesktopWorkspace {...props} />)
 
     expect(screen.getByTestId("floating-chrome")).toHaveTextContent("sidebar-off")
-    expect(screen.queryByRole("button", { name: "Home" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Hide sidebar/ })).not.toBeInTheDocument()
   })
 
   it("removes the permanent session rail when the sidebar is disabled", () => {
@@ -415,15 +443,78 @@ describe("DesktopWorkspace", () => {
     expect(screen.getByTestId("stats-panel")).toBeInTheDocument()
   })
 
-  it("keeps Agent files in the activity rail without a duplicate Mission Control action", async () => {
+  it("keeps only Mission Control as a top action in the activity rail", async () => {
     setContexts({ mainView: "mission" })
     const props = makeProps()
 
     render(<DesktopWorkspace {...props} />)
 
     expect(await screen.findByTestId("mission-control")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Mission Control" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Agent files" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveClass("bg-sidebar-primary")
+    expect(screen.queryByRole("button", { name: "Agent files" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Plugins" })).not.toBeInTheDocument()
+  })
+
+  describe("the rail", () => {
+    const view = (id: string, label: string, inRail: boolean): EditionMainView => ({
+      id, label, icon: Users, keywords: id, inRail, isAvailable: () => true, Component: () => null,
+    })
+    const rail = () => screen.getByRole("complementary", { name: "Workspace panels" })
+
+    afterEach(() => {
+      __resetEditionUiForTest()
+      localStorage.clear()
+    })
+
+    it("has a button for each edition view that asks for one, which opens and closes it", () => {
+      __installEditionUiForTest({ mainViews: [view("connections", "Connections", true), view("reports", "Reports", false)] })
+      setContexts({ session: makeSession() })
+      const props = makeProps()
+      const { rerender } = render(<DesktopWorkspace {...props} />)
+      expect(within(rail()).queryByRole("button", { name: "Reports" })).not.toBeInTheDocument()
+
+      fireEvent.click(within(rail()).getByRole("button", { name: "Connections" }))
+      expect(props.navigation.panels.openMainView).toHaveBeenCalledExactlyOnceWith("connections")
+
+      setContexts({ mainView: "extension", extensionViewId: "connections" })
+      rerender(<DesktopWorkspace {...props} navigation={{ ...props.navigation }} />)
+      const open = within(rail()).getByRole("button", { name: "Connections" })
+      expect(open).toHaveAttribute("aria-pressed", "true")
+      fireEvent.click(open)
+      expect(props.navigation.panels.closeMainView).toHaveBeenCalledOnce()
+    })
+
+    it("is labelled in the simple view, without the panels about what a session is made of", () => {
+      localStorage.setItem("cogpit:simple-view", "1")
+      setContexts({ session: makeSession() })
+      const props = makeProps()
+      props.project.currentCwd = "/workspace/current"
+      props.project.hasFileChanges = true
+      // Open from before the simple view was turned on.
+      props.navigation.panels.activeWorkspacePanel = "cogpit.worktrees"
+
+      render(<DesktopWorkspace {...props} />)
+
+      expect(within(rail()).getByRole("button", { name: "Mission Control" })).toHaveTextContent("Home")
+      expect(within(rail()).getByRole("button", { name: "File changes" })).toHaveTextContent("File changes")
+      for (const name of ["Worktrees", "Session details", "Scheduled tasks"]) {
+        expect(within(rail()).queryByRole("button", { name })).not.toBeInTheDocument()
+      }
+      expect(screen.queryByTestId("worktrees-panel")).not.toBeInTheDocument()
+    })
+  })
+
+  it("mounts the app dock in the rail's footer and wires the terminal toggle", () => {
+    setContexts({ session: makeSession() })
+    const props = makeProps()
+
+    render(<DesktopWorkspace {...props} />)
+
+    const rail = screen.getByRole("complementary", { name: "Workspace panels" })
+    expect(within(rail).getByTestId("app-dock")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Dock terminal" }))
+    expect(props.project.onToggleIntegratedTerminal).toHaveBeenCalledOnce()
   })
 
   it("expands a right panel across the workspace, preserves the session and restores the sidebar", async () => {
@@ -466,7 +557,6 @@ describe("DesktopWorkspace", () => {
     const props = makeProps()
     render(<DesktopWorkspace {...props} />)
     expect(props.navigation.panels.openWorkspacePanel).not.toHaveBeenCalled()
-    expect(screen.queryByRole("button", { name: "Mission Control" })).not.toBeInTheDocument()
     expect(screen.queryByTestId("file-changes")).not.toBeInTheDocument()
     expect(screen.queryByTestId("stats-panel")).not.toBeInTheDocument()
   })

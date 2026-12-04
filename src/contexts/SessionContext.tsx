@@ -70,6 +70,8 @@ export interface SessionContextValue {
   promptSuggestion: string | null
   /** The runtime refused the turn on a spent allowance (null while it is serving) */
   rateLimit: RateLimitBlock | null
+  /** When the agent's sign-in ends, while that is near (null otherwise) */
+  signInEndsAt: string | null
   /** Undo/redo system */
   undoRedo: UseUndoRedoResult
   /** Pending interaction detected in the session */
@@ -102,7 +104,7 @@ export interface SessionContextValue {
     /** Add typed context to the open composer; returns why it could not be added, or null. */
     handleAddComposerContext?: (item: ComposerContextItem, attachments?: ComposerAttachment[]) => string | null
     /** Jump to a quoted reply's source; false when it can no longer be found. */
-    handleOpenQuoteSource?: (source: QuoteSource, text: string) => Promise<boolean>
+    handleOpenQuoteSource?: (source: QuoteSource, text: string, turn?: number | null) => Promise<boolean>
   }
 }
 

@@ -7,6 +7,7 @@ import { registerAskUserRoutes } from "./routes/ask-user"
 import { registerBrowserRoutes } from "./routes/browser"
 import { registerPluginRoutes } from "./routes/plugins"
 import { registerViewRoutes } from "./routes/views"
+import { registerLibraryRoutes } from "./routes/library"
 import { registerAgentRuntimeRoutes } from "./routes/agent-runtime"
 import { registerCopilotHistoryRoutes } from "./routes/copilot-history"
 import { registerSessionManageRoutes } from "./routes/session-manage"
@@ -16,34 +17,40 @@ import { registerSessionCommandRoutes } from "./routes/session-commands"
 import { registerCodexThreadRoutes } from "./routes/codex-threads"
 import { registerConfigBrowserRoutes } from "./routes/config-browser"
 import { registerConfigRoutes } from "./routes/config"
+import { registerTelemetryRoutes } from "./routes/telemetry"
+import { telemetryFeatures } from "./telemetry/features"
 import { registerDeviceRoutes } from "./routes/devices"
 import { registerEditionRoutes } from "./routes/edition"
 import { registerEditorRoutes } from "./routes/editor"
-import { registerFileContentRoutes } from "./routes/file-content"
 import { registerFileSnapshotRoutes } from "./routes/file-snapshots"
+import {
+  registerFileContentRoutes,
+  registerGitDiffRoutes,
+  registerGitStatusRoutes,
+  registerLocalFileRoutes,
+  registerProjectFileContentRoutes,
+  registerProjectFileRoutes,
+} from "./routes/core-files"
 import { registerFileWatchRoutes } from "./routes/files-watch"
 import { registerToolResultRoutes } from "./routes/tool-result"
 import { registerAutomationRoutes } from "./routes/automations"
 import { registerFileRoutes } from "./routes/files"
 import { registerFolderRoutes } from "./routes/folders"
-import { registerGitDiffRoutes } from "./routes/git-diff"
-import { registerGitStatusRoutes } from "./routes/git-status"
 import { registerGitHubRoutes } from "./routes/github"
 import { registerVercelDeploymentRoutes } from "./routes/vercel-deployments"
 import { registerVoiceRoutes } from "./routes/voice"
 import { registerClickUpRoutes } from "./routes/clickup"
 import { registerProjectIconRoutes } from "./routes/project-icon"
 import { registerHelloRoutes, type HubMode } from "./routes/hello"
-import { registerLocalFileRoutes } from "./routes/local-file"
+import { registerAppearanceRoutes } from "./routes/appearance"
 import { registerMcpRoutes } from "./routes/mcp"
+import { registerMemoryEmbeddingRoutes } from "./routes/memory-embeddings"
 import { registerMissionControlRoutes } from "./routes/mission-control"
 import { registerModelRoutes } from "./routes/models"
 import { registerNotificationRoutes } from "./routes/notifications"
 import { registerPerformanceRoutes } from "./routes/performance"
 import { registerPermissionRoutes } from "./routes/permissions"
 import { registerPortRoutes } from "./routes/ports"
-import { registerProjectFileContentRoutes } from "./routes/project-file"
-import { registerProjectFileRoutes } from "./routes/project-files"
 import { registerProjectRoutes } from "./routes/projects"
 import { registerProviderUpdateRoutes } from "./routes/provider-updates"
 import { registerAgentExecutableRoutes } from "./routes/agent-executable"
@@ -59,6 +66,7 @@ import { registerSessionOrchestrationRoutes } from "./routes/session-orchestrati
 import { registerCrewChatRoutes } from "./routes/crew-chat"
 import { registerSessionBoardRoutes } from "./routes/session-boards"
 import { registerSessionStatusRoutes } from "./routes/session-status"
+import { registerSessionSearchRoutes } from "./routes/session-search"
 import { registerShareGuestRoutes } from "./routes/share-guest"
 import { registerShareRoutes } from "./routes/shares"
 import { registerSlackRoutes } from "./routes/slack"
@@ -113,6 +121,8 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("hub", (use) => use("/hub", createHubProxyHandler())),
   apiRoute("performance", registerPerformanceRoutes),
   apiRoute("config", registerConfigRoutes),
+  apiRoute("appearance", registerAppearanceRoutes),
+  apiRoute("telemetry", registerTelemetryRoutes),
   apiRoute("edition", registerEditionRoutes),
   apiRoute("projects", registerProjectRoutes),
   apiRoute("session-send", registerSessionSendRoutes),
@@ -136,6 +146,8 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("session-config", registerSessionConfigRoutes),
   apiRoute("session-context", registerSessionContextRoutes),
   apiRoute("session-status", registerSessionStatusRoutes),
+  apiRoute("session-search", registerSessionSearchRoutes),
+  apiRoute("memory-embeddings", registerMemoryEmbeddingRoutes),
   apiRoute("session-orchestration", registerSessionOrchestrationRoutes),
   apiRoute("crew-chat", registerCrewChatRoutes),
   apiRoute("session-boards", registerSessionBoardRoutes),
@@ -179,6 +191,7 @@ export const API_ROUTE_REGISTRY = [
   apiRoute("browser", registerBrowserRoutes),
   apiRoute("plugins", registerPluginRoutes),
   apiRoute("views", registerViewRoutes),
+  apiRoute("library", registerLibraryRoutes),
 ] as const satisfies readonly ApiRouteDefinition[]
 
 export function registerApiRoutes(use: UseFn, context: ApiRouteContext): void {
@@ -186,6 +199,8 @@ export function registerApiRoutes(use: UseFn, context: ApiRouteContext): void {
   // Registered before every route so single-shot JSON/text responses gzip for
   // remote clients (tunnel/LAN); streaming responses pass through untouched.
   safeUse("/api", compressionMiddleware)
+  // Counts the features people use; it only watches, never answers.
+  safeUse("/api", telemetryFeatures)
   for (const route of API_ROUTE_REGISTRY) {
     route.register(safeUse, context)
   }

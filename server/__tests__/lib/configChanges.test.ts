@@ -21,6 +21,7 @@ describe("storedSettings", () => {
       useBuiltInEditor: undefined,
       notificationsEnabled: true,
       desktopNotificationsEnabled: true,
+      codeMode: undefined,
       agentExecutable: undefined,
     })
   })
@@ -36,6 +37,12 @@ describe("storedSettings", () => {
     expect(storedSettings({}).useBuiltInEditor).toBeUndefined()
     expect(storedSettings({}, SAVED).useBuiltInEditor).toBe(false)
     expect(storedSettings({ useBuiltInEditor: false }, { ...SAVED, useBuiltInEditor: true }).useBuiltInEditor).toBe(false)
+  })
+
+  it("stores Code Mode only when it is turned on", () => {
+    expect(storedSettings({ codeMode: true }).codeMode).toBe(true)
+    expect(storedSettings({ codeMode: "yes" }).codeMode).toBeUndefined()
+    expect(changedConfigKeys(SAVED, { ...SAVED, ...storedSettings({ ...SAVED, codeMode: true }) })).toEqual(["codeMode"])
   })
 })
 

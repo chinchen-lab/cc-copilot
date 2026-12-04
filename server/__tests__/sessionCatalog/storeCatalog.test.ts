@@ -69,6 +69,12 @@ async function quiet(calls: object): Promise<void> {
   }
 }
 
+/** Claude Code's archive mark, as the SDK's `archiveSession` writes it. */
+function writeArchiveMark(project: string, sessionId: string, archived: boolean, at: string): void {
+  mkdirSync(join(project, sessionId), { recursive: true })
+  writeFileSync(join(project, sessionId, "archived.json"), JSON.stringify({ archived, at, by: "sdk" }))
+}
+
 function claudeStore(): { store: AgentStore; root: string } {
   const root = join(home, "projects")
   mkdirSync(join(root, "-work-app"), { recursive: true })
@@ -136,6 +142,43 @@ describe("session catalog over a path-addressed store", () => {
     expect(project1).toMatchObject({ dirName: "-work-app", path: "/work/my-app", sessionCount: 1 })
   })
 
+  it("reads the archive mark Claude Code keeps beside a session, leaving a malformed one out", async () => {
+    const { store, root } = claudeStore()
+    const project = join(root, "-work-app")
+    writeFileSync(join(project, `${ID_A}.jsonl`), claudeLine(ID_A, "/work/app"))
+    writeFileSync(join(project, `${ID_B}.jsonl`), claudeLine(ID_B, "/work/app"))
+    writeFileSync(join(project, `${ID_C}.jsonl`), claudeLine(ID_C, "/work/app"))
+    writeArchiveMark(project, ID_A, true, "2026-11-17T18:00:00.000Z")
+    mkdirSync(join(project, ID_B))
+    writeFileSync(join(project, ID_B, "archived.json"), "{not json")
+
+    const listed = new Map((await store.listTopLevelSessions()).map((session) => [session.fileName, session]))
+    expect(listed.get(`${ID_A}.jsonl`)?.archiveMark).toEqual({ archived: true, atMs: Date.parse("2026-11-17T18:00:00.000Z") })
+    expect(listed.get(`${ID_B}.jsonl`)).not.toHaveProperty("archiveMark")
+    expect(listed.get(`${ID_C}.jsonl`)).not.toHaveProperty("archiveMark")
+  })
+
+  it("follows a mark written after the first listing", async () => {
+    const { store, root } = claudeStore()
+    const project = join(root, "-work-app")
+    writeFileSync(join(project, `${ID_A}.jsonl`), claudeLine(ID_A, "/work/app"))
+    expect((await store.listTopLevelSessions())[0]).not.toHaveProperty("archiveMark")
+    await settle()
+
+    let change = nextChange()
+    writeArchiveMark(project, ID_A, true, "2026-11-17T18:00:00.000Z")
+    expect((await change)?.kind).toBe("visible")
+    expect((await store.listTopLevelSessions())[0]?.archiveMark).toEqual({ archived: true, atMs: Date.parse("2026-11-17T18:00:00.000Z") })
+
+    // Linux watches only the project directories, so there a mark rewritten
+    // inside an existing session directory waits for the next rescan.
+    if (process.platform === "linux") return
+    change = nextChange()
+    writeArchiveMark(project, ID_A, false, "2026-11-17T19:00:00.000Z")
+    expect((await change)?.kind).toBe("visible")
+    expect((await store.listTopLevelSessions())[0]?.archiveMark).toEqual({ archived: false, atMs: Date.parse("2026-11-17T19:00:00.000Z") })
+  })
+
   it("lists one project's files from the catalog without reading the directory again", async () => {
     const { store, root } = claudeStore()
     const project = join(root, "-work-app")
@@ -195,6 +238,28 @@ describe("session catalog reads", () => {
     } finally {
       catalog.close()
     }
+  })
+
+  it("vouches for a missing session only while watching, and sees one written later", async () => {
+    const root = join(home, "root")
+    mkdirSync(join(root, "p"), { recursive: true })
+    writeFileSync(join(root, "p", "a.jsonl"), "x")
+    const { source } = countingSource(root)
+    const catalog = createStoreCatalog(source)
+    try {
+      expect(await catalog.lacksSession("b")).toBe(false)
+      await catalog.topLevelSessions()
+      await settle()
+      await vi.waitFor(async () => expect(await catalog.lacksSession("b")).toBe(true))
+      expect(await catalog.lacksSession("a")).toBe(false)
+      const change = nextChange()
+      writeFileSync(join(root, "p", "b.jsonl"), "x")
+      await change
+      expect(await catalog.lacksSession("b")).toBe(false)
+    } finally {
+      catalog.close()
+    }
+    expect(await catalog.lacksSession("b")).toBe(false)
   })
 
   it("keeps a final identity across appends and reads a non-final one again", async () => {
@@ -411,6 +476,8 @@ describe("review fixes (perf/session-list @ cf7f7f18)", () => {
     writeFileSync(join(sessionDir, "workspace.yaml"), "cwd: /work/second\nbranch: main\n")
     expect((await change)?.kind).toBe("visible")
     expect((await store.listTopLevelSessions())[0]?.projectPath).toBe("/work/second")
+    // A delete that keeps the transcript keeps the sidecar that places it too.
+    expect(store.transcriptSidecars?.(join(sessionDir, "events.jsonl"))).toEqual([join(sessionDir, "workspace.yaml")])
   })
 
   it("ignores a walk that started before the root changed", async () => {

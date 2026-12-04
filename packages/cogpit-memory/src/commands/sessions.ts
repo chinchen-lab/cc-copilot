@@ -5,7 +5,7 @@
 
 import { join, sep } from "node:path"
 import { descriptorFor, type AgentKind } from "../lib/agent-descriptors"
-import { parseMaxAge } from "../lib/response"
+import { MAX_AGE_HELP, parseMaxAge } from "../lib/response"
 import { getSessionMeta, getSessionStatus } from "../lib/metadata"
 import { listAllSessionFiles, storeFor, storeForPath, type SessionFile } from "../lib/stores"
 
@@ -67,6 +67,7 @@ function toSessionSummary(file: SessionFile, meta: SessionMeta, status: string):
 export async function listSessions(opts: SessionsOptions = {}): Promise<SessionSummary[]> {
   const limit = Math.min(Math.max(1, opts.limit ?? 20), 100)
   const maxAgeMs = parseMaxAge(opts.maxAge ?? "7d")
+  if (maxAgeMs === null) throw new Error(`Invalid maxAge "${opts.maxAge}": ${MAX_AGE_HELP}`)
   const cutoff = Date.now() - maxAgeMs
 
   const allFiles = listAllSessionFiles(cutoff)
@@ -110,20 +111,20 @@ export async function currentSession(cwd: string): Promise<SessionSummary | null
   const direct = claude.list(0, claude.root())
     .filter((file) => !file.isSubagent && file.path.startsWith(projectDir + sep))
 
-  const searched: SessionFile[] = []
-  for (const file of listAllSessionFiles(0)) {
-    if (file.isSubagent || storeForPath(file.path)?.kind === "claude") continue
+  let latest = direct.reduce<SessionFile | null>((newest, file) => (!newest || file.mtimeMs > newest.mtimeMs ? file : newest), null)
+  // Newest first, so the first match wins and nothing older than the newest
+  // direct match needs reading: a metadata read of every transcript ever
+  // written took ~18 s on a machine with 1,680 of them.
+  const others = listAllSessionFiles(0)
+    .filter((file) => !file.isSubagent && storeForPath(file.path)?.kind !== "claude")
+  for (const file of others) {
+    if (latest && file.mtimeMs <= latest.mtimeMs) break
     try {
-      if ((await getSessionMeta(file.path)).cwd === cwd) searched.push(file)
+      if ((await getSessionMeta(file.path)).cwd === cwd) { latest = file; break }
     } catch {
       continue
     }
   }
-
-  const valid = [...direct, ...searched]
-  if (valid.length === 0) return null
-  valid.sort((a, b) => b.mtimeMs - a.mtimeMs)
-  const latest = valid[0]
 
   if (!latest) return null
 
