@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useState } from "react"
 import ReactMarkdown from "react-markdown"
 import { ProjectFilesPanel } from "@/components/ProjectFilesPanel"
-import { markdownComponents, markdownUrlTransform } from "@/components/timeline/markdown-components"
+import { markdownComponents, markdownPlugins, markdownUrlTransform } from "@/components/timeline/markdown-components"
 import { useProjectWorkspace } from "@/hooks/useProjectWorkspace"
 import { __resetFileOpenerForTest, openFile, setBuiltInEditorEnabled } from "@/lib/fileOpener"
 import readme from "../../../README.md?raw"
@@ -592,6 +592,50 @@ describe("ProjectFilesPanel", () => {
       } finally {
         __resetFileOpenerForTest()
       }
+    })
+
+    it.each([
+      ["file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md", undefined],
+      ["file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42", 42],
+      ["file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md:42", 42],
+      ["file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42-L45", 42],
+    ] as const)("opens the real reply URL %s in the project files panel at its location", async (href, line) => {
+      const source = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n")
+      mocks.authFetch.mockImplementation((url: string) => {
+        if (url.startsWith("/api/git-status")) return Promise.resolve(jsonResponse({ isRepository: false, files: [] }))
+        if (url.startsWith("/api/project-files/tree")) return Promise.resolve(treeResponse(["SKILL.md"], url))
+        if (url.startsWith("/api/project-file?")) return Promise.resolve(jsonResponse({ content: source, mtimeMs: 10, size: source.length }))
+        throw new Error(`Unexpected request: ${url}`)
+      })
+      function Workspace() {
+        const [activeWorkspacePanel, openWorkspacePanel] = useState<string | null>(null)
+        const project = useProjectWorkspace({
+          sessionId: null, sessionCwd: "/Users/chingcheng/Desktop/cc-copilot", pendingPath: null, sessionDirName: null,
+          pendingDirName: null, dashboardProject: null, supportsFileWorkspace: true, activeWorkspacePanel,
+          openWorkspacePanel, closeWorkspacePanel: () => openWorkspacePanel(null),
+        })
+        return <>
+          <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{href}</ReactMarkdown>
+          {project.showProjectFiles && project.projectFilesRoot && <ProjectFilesPanel key={project.projectFilesRoot}
+            cwd={project.projectFilesRoot} onClose={() => openWorkspacePanel(null)}
+            navigationRef={project.projectFilesNavigationRef} openRequest={project.projectFilesRequest} />}
+        </>
+      }
+      setBuiltInEditorEnabled(false)
+      try {
+        render(<Workspace />)
+        fireEvent.click(screen.getByRole("link", { name: href }))
+        if (line) {
+          const editor = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Editing SKILL.md" })
+          await waitFor(() => expect(editor.selectionStart).toBe(source.split("\n").slice(0, line - 1).join("\n").length + 1))
+        } else {
+          expect(await screen.findByLabelText("Preview of SKILL.md")).toBeInTheDocument()
+        }
+        const request = mocks.authFetch.mock.calls.map(([url]) => String(url)).find(url => url.startsWith("/api/project-file?"))!
+        const params = new URL(request, "http://localhost").searchParams
+        expect(params.get("cwd")).toBe("/Users/chingcheng/.codex/skills/.system/review-agent")
+        expect(params.get("path")).toBe("SKILL.md")
+      } finally { __resetFileOpenerForTest() }
     })
 
     it("opens the requested file with the caret on the requested line", async () => {

@@ -15,6 +15,7 @@ import {
   __resetFileOpenerForTest,
   isBuiltInEditorEnabled,
   openFile,
+  openFileInWorkspace,
   openProject,
   registerBuiltInFileOpener,
   resolveBuiltInEditorTarget,
@@ -287,5 +288,35 @@ describe("revealInFolder", () => {
       path: "/repo",
       dirName: "-repo",
     })
+  })
+})
+
+
+describe("openFileInWorkspace", () => {
+  it("opens reply links in the workspace even when editor actions use a native editor", () => {
+    setBuiltInEditorEnabled(false)
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    openFileInWorkspace("/Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md", { line: 42 })
+    expect(opener).toHaveBeenCalledExactlyOnceWith({ kind: "file", path: "/Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md", line: 42 })
+    expect(mockJsonFetch).not.toHaveBeenCalled()
+  })
+
+  it("falls back once when the shell cannot mount a file workspace", () => {
+    setBuiltInEditorEnabled(true)
+    const opener = vi.fn(() => false)
+    registerBuiltInFileOpener(opener)
+    openFileInWorkspace("/repo/app.ts", { line: 42 })
+    expect(opener).toHaveBeenCalledOnce()
+    expect(mockJsonFetch).toHaveBeenCalledExactlyOnceWith("/api/open-in-editor", { path: "/repo/app.ts", mode: "file", line: 42, column: undefined })
+  })
+
+  it("keeps the host-files capability requirement", () => {
+    setMe({ authenticated: true, edition: "team", user: { id: "member", username: "member", displayName: "Member" }, capabilities: NO_CAPABILITIES })
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    openFileInWorkspace("/repo/app.ts", { line: 42 })
+    expect(opener).not.toHaveBeenCalled()
+    expect(mockJsonFetch).not.toHaveBeenCalled()
   })
 })

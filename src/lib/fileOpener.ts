@@ -1,10 +1,10 @@
 // ── File open routing ───────────────────────────────────────────────────
 //
 // Every "show me this file" affordance in the app funnels through here. A
-// request is served either by Cogpit's built-in file workspace (when the user
-// prefers it and a surface is mounted to render it) or by the host's configured
-// editor over /api/open-in-editor. Call sites state *what* to open; this module
-// owns *where* it opens.
+// request is served by Cogpit's built-in file workspace or the host's configured
+// editor over /api/open-in-editor. Editor actions follow the user's preference;
+// reply links prefer a mounted workspace beside the conversation. Call sites
+// state what to open; this module owns the routing and fallback.
 
 import { jsonFetch } from "@/lib/auth"
 import { can } from "@/lib/capabilities"
@@ -128,8 +128,8 @@ function viewFor(target: { mode?: FileOpenMode }): "edit" | "diff" {
 
 // ── Routing ─────────────────────────────────────────────────────────────
 
-function handledInternally(target: FileOpenTarget): boolean {
-  return isBuiltInEditorEnabled() && builtInOpener !== null && builtInOpener(target)
+function handledInternally(target: FileOpenTarget, preferBuiltIn = false): boolean {
+  return (preferBuiltIn || isBuiltInEditorEnabled()) && builtInOpener !== null && builtInOpener(target)
 }
 
 /** Fire-and-forget host action; the host surfaces its own failures. */
@@ -139,8 +139,17 @@ function postHostAction(endpoint: string, body: Record<string, unknown>): void {
 
 /** Open one file — in the built-in workspace, or the host's editor. */
 export function openFile(path: string, options: FileOpenOptions = {}): void {
+  routeFileOpen(path, options, false)
+}
+
+/** Reply links open beside the conversation, falling back when the shell has no file workspace. */
+export function openFileInWorkspace(path: string, options: FileOpenOptions = {}): void {
+  routeFileOpen(path, options, true)
+}
+
+function routeFileOpen(path: string, options: FileOpenOptions, preferBuiltIn: boolean): void {
   if (!can("hostFiles")) return
-  if (handledInternally({ kind: "file", path, ...options })) return
+  if (handledInternally({ kind: "file", path, ...options }, preferBuiltIn)) return
   // A native editor window would open on the remote machine's screen — copy the
   // path instead so it stays actionable here.
   if (isRemoteDeviceActive()) {

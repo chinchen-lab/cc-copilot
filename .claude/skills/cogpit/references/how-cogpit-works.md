@@ -52,8 +52,11 @@
   integrations such as GitHub pull requests, ClickUp, Vercel and Cloudflare.
 - The file workspace reads folders one level at a time, including empty folders.
   Its ignored-files toggle includes ignored files in both the tree and search.
-  File links in replies open there when the built-in editor is enabled, including
-  `file://` links and same-origin absolute paths in a self-hosted HTTP browser.
+  File links in replies prefer the right-side Project files panel, including
+  `file:///` URLs (also when bare), absolute paths and files outside the project.
+  `:42` and `#L42` locations open the source at that line; Markdown without a
+  location opens in preview. This works independently of the editor preference.
+  HTTP and HTTPS links still open in the browser.
 - Someone in **Simple view** (the ⋯ menu switches it; people who sign in to a
   server they do not run start with it) has a shorter rail with named buttons,
   without worktrees, session details or scheduled tasks, and no speed, context

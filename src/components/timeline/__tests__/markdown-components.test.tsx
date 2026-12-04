@@ -11,7 +11,7 @@ import {
   preprocessMediaPaths,
 } from "../markdown-components"
 import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
-import { __resetFileOpenerForTest, registerBuiltInFileOpener } from "@/lib/fileOpener"
+import { __resetFileOpenerForTest, registerBuiltInFileOpener, setBuiltInEditorEnabled } from "@/lib/fileOpener"
 import { rememberServerMode } from "@/lib/serverMode"
 import { NO_CAPABILITIES } from "../../../../shared/contracts/identity"
 
@@ -168,6 +168,78 @@ describe("markdown file links", () => {
       column: undefined,
     })
     expect(jsonFetch).not.toHaveBeenCalled()
+  })
+
+  it.each(["markdown", "autolink", "bare"])("opens the real skill file URL from a %s reply in the workspace despite the external editor preference", (format) => {
+    const href = "file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42"
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    setBuiltInEditorEnabled(false)
+    const text = format === "markdown" ? `[Review skill](${href})` : format === "autolink" ? `<${href}>` : href
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{text}</ReactMarkdown>)
+    fireEvent.click(screen.getByRole("link"))
+    expect(opener).toHaveBeenCalledExactlyOnceWith({
+      kind: "file", path: "/Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md", line: 42, column: undefined,
+    })
+    expect(jsonFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["See file:///tmp/SKILL.md#L42.", "file:///tmp/SKILL.md#L42"],
+    ["See (file:///tmp/SKILL.md#L42).", "file:///tmp/SKILL.md#L42"],
+    ["file:///tmp/My%20Skills/skill(1)", "file:///tmp/My%20Skills/skill(1)"],
+  ])("autolinks a bare file URL without capturing surrounding punctuation: %s", (text, href) => {
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{text}</ReactMarkdown>)
+    expect(screen.getByRole("link")).toHaveAttribute("href", href)
+  })
+
+  it.each(["`file:///tmp/SKILL.md#L42`", "```text\nfile:///tmp/SKILL.md#L42\n```"])("keeps a file URL in code as code", (text) => {
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{text}</ReactMarkdown>)
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
+  it.each([
+    "[file:///tmp/SKILL.md#L42](https://example.com/skills)",
+    "[file:///tmp/SKILL.md#L42][skill]\n\n[skill]: https://example.com/skills",
+  ])("does not autolink the file URL used as a real web link's label", (text) => {
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{text}</ReactMarkdown>)
+    expect(screen.getAllByRole("link")).toHaveLength(1)
+    expect(screen.getByRole("link")).toHaveAttribute("href", "https://example.com/skills")
+  })
+
+  it.each([
+    "https://github.com/openai/codex/blob/main/README.md#L42",
+    "http://192.168.1.10:19384/docs/SKILL.md:42",
+    "https://example.com/file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42",
+    "https://example.com/docs?next=file:///Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42",
+    `${window.location.origin}/docs/SKILL.md#L42`,
+  ])("keeps the real web URL %s in the browser with the complete Markdown plugin pipeline", (href) => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    try {
+      render(<MarkdownLinkBaseDirContext.Provider value="/Users/chingcheng/Desktop/cc-copilot">
+        <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{href}</ReactMarkdown>
+      </MarkdownLinkBaseDirContext.Provider>)
+      const link = screen.getByRole("link")
+      expect(link).toHaveAttribute("href", href)
+      fireEvent.click(link)
+      expect(open).toHaveBeenCalledExactlyOnceWith(href, "_blank", "noopener,noreferrer")
+      expect(opener).not.toHaveBeenCalled()
+      expect(jsonFetch).not.toHaveBeenCalled()
+    } finally { open.mockRestore() }
+  })
+
+  it("does not turn remote file authorities into local paths through remarkLocalPaths", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
+      {"[Remote](file://remote.example/Users/chingcheng/.codex/skills/.system/review-agent/SKILL.md#L42)"}
+    </ReactMarkdown>)
+    fireEvent.click(screen.getByText("Remote"))
+    expect(opener).not.toHaveBeenCalled()
+    expect(screen.queryByRole("link")).toBeNull()
   })
 
   it("resolves relative markdown links against MarkdownLinkBaseDirContext", () => {
@@ -339,6 +411,18 @@ describe("markdown images", () => {
 
     const img = screen.getByRole("img", { name: "shot" }) as HTMLImageElement
     expect(img.getAttribute("src")).toBe(`/api/local-file?path=${encodeURIComponent(path)}`)
+  })
+
+  it("keeps a file image inside a real web hyperlink working", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    try {
+      render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>
+        {"[![shot](file:///tmp/screenshot.png)](https://example.com/docs)"}
+      </ReactMarkdown>)
+      expect(screen.getByRole("img", { name: "shot" })).toHaveAttribute("src", "/api/local-file?path=%2Ftmp%2Fscreenshot.png")
+      fireEvent.click(screen.getByRole("link", { name: "shot" }))
+      expect(open).toHaveBeenCalledExactlyOnceWith("https://example.com/docs", "_blank", "noopener,noreferrer")
+    } finally { open.mockRestore() }
   })
 
   it("does not request a local image proxy for members", () => {

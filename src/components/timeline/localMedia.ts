@@ -45,34 +45,68 @@ export function isLocalVideoPath(src: string | undefined): src is string {
 
 interface UrlNode {
   type: string
+  value?: string
   url?: string
   children?: UrlNode[]
 }
 
 /**
- * react-markdown drops any URL whose scheme it does not trust, and reads
- * `C:\…` as the scheme `c:`. Rewriting Windows paths and `file://` URLs to
- * `/C:/…` or `/tmp/…` keeps them, and `localFilePath` reads them back.
+ * Normalize local media and Windows paths before ReactMarkdown's URL filter.
+ * File links keep their scheme for markdownUrlTransform; bare file URLs also
+ * become links, since GFM only autolinks web and email addresses.
  */
 export function remarkLocalPaths() {
   return (tree: UrlNode) => { rewriteUrls(tree) }
 }
 
-function rewriteUrls(node: UrlNode): void {
-  if (typeof node.url === "string") node.url = markdownSafeLocalUrl(node.url)
-  node.children?.forEach(rewriteUrls)
+function rewriteUrls(node: UrlNode, autolink = true): void {
+  if (typeof node.url === "string") node.url = markdownSafeLocalUrl(node.url, node.type)
+  // Keep normalizing linked images, but never autolink inside a link's label.
+  const linkText = autolink && node.type !== "link" && node.type !== "linkReference"
+  if (!node.children) return
+  node.children = node.children.flatMap((child) => {
+    if (linkText && child.type === "text" && child.value) return linkFileUrls(child)
+    rewriteUrls(child, linkText)
+    return [child]
+  })
 }
 
-function markdownSafeLocalUrl(url: string): string {
+function markdownSafeLocalUrl(url: string, type: string): string {
   if (/^file:\/\//i.test(url)) {
     try {
       const parsed = new URL(url)
-      return parsed.pathname + parsed.hash
+      // Remote authorities are not files on this host; keep them for the URL filter to reject.
+      return type === "image" && !parsed.hostname ? parsed.pathname + parsed.hash : url
     } catch {
       return url
     }
   }
   return /^[a-z]:(?:[\\/]|%5c)/i.test(url) ? `/${url}` : url
+}
+
+/** Split text only: code, link labels and real web URLs keep their original meaning. */
+function linkFileUrls(node: UrlNode): UrlNode[] {
+  const text = node.value!
+  const nodes: UrlNode[] = []
+  let offset = 0
+  for (const match of text.matchAll(/file:\/\/\/[^\s<>`]+/gi)) {
+    const start = match.index
+    if (start > 0 && !/[\s(]/.test(text[start - 1])) continue
+    let url = match[0].replace(/[.,;!?]+$/, "")
+    // A parenthesis around a URL is punctuation; balanced ones may belong to a filename.
+    const openParens = url.match(/\(/g)?.length ?? 0
+    let closeParens = url.match(/\)/g)?.length ?? 0
+    while (url.endsWith(")") && closeParens > openParens) { url = url.slice(0, -1); closeParens -= 1 }
+    try {
+      if (new URL(url).hostname) continue
+    } catch { continue }
+    if (start > offset) nodes.push({ type: "text", value: text.slice(offset, start) })
+    nodes.push({ type: "link", url, children: [{ type: "text", value: url }] })
+    offset = start + url.length
+  }
+  if (offset === 0) return [node]
+  if (offset < text.length) nodes.push({ type: "text", value: text.slice(offset) })
+  return nodes
 }
 
 /**

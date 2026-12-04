@@ -2,7 +2,7 @@ import { createContext, useContext } from "react"
 import { defaultUrlTransform, type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useSessionContextOptional } from "@/contexts/SessionContext"
-import { openFile } from "@/lib/fileOpener"
+import { openFileInWorkspace } from "@/lib/fileOpener"
 import { relativePathWithin, resolveHostPath } from "@/lib/paths"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { LocalImage } from "./LocalImage"
@@ -164,8 +164,8 @@ export function markdownUrlTransform(url: string, key?: string): string {
 }
 
 /**
- * Opens filesystem links in the configured code editor (or built-in file
- * workspace) and web URLs in the default browser (Electron intercepts
+ * Opens filesystem links beside the reply in the built-in file workspace
+ * and web URLs in the default browser (Electron intercepts
  * window.open for external navigation).
  */
 function ExternalLink({
@@ -189,7 +189,7 @@ function ExternalLink({
 
     e.preventDefault()
     if (fileTarget) {
-      openFile(fileTarget.path, {
+      openFileInWorkspace(fileTarget.path, {
         line: fileTarget.line,
         column: fileTarget.column,
       })

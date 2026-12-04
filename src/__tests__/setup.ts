@@ -7,6 +7,8 @@ import { tmpdir } from "node:os"
 // Deployment flags must not change the default security contract under test.
 // HTTP-mode suites explicitly opt in with vi.stubEnv and restore this baseline.
 process.env.COGPIT_ALLOW_HTTP = "0"
+// The public deployment alias takes precedence over the internal flag above.
+delete process.env.CC_COPILOT_UI_ALLOW_HTTP
 
 const databaseClosers = vi.hoisted(() => new Set<() => void>())
 vi.mock("../../server/orchestration/database", async (original) => {

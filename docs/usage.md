@@ -114,7 +114,9 @@ The project file editor reads and writes files within the project, checks modifi
 
 In **Project files → All files**, turn on **Show ignored files** to browse and search generated files excluded by Git ignore rules. The browser remembers this choice per host and account. Folders still load only when expanded; Git metadata and symbolic links stay hidden. **Changes** continues to show Git's changed files.
 
-Enable **Configuration → Open files in Cogpit** to route file links, file-change cards, and open-in-editor actions to the built-in editor. On remote devices, it reads the file through the hub proxy.
+File links in agent replies open in the right-side **Project files** panel, including `file:///` URLs, absolute paths and links outside the project. A `:42` or `#L42` location opens the source at that line; links without a location open Markdown in preview. Bare `file:///` URLs also become clickable. HTTP and HTTPS links continue opening in the browser.
+
+Enable **Configuration → Open files in Cogpit** to route file-change cards and other open-in-editor actions to the built-in editor as well. On remote devices, it reads the file through the hub proxy.
 
 ## Usage and process monitoring
 
