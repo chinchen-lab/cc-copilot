@@ -2,13 +2,14 @@ import { createContext, useContext, type ReactNode, type RefObject } from "react
 import type { BgAgent } from "@/hooks/useBackgroundAgents"
 import type { useWorktrees } from "@/hooks/useWorktrees"
 import type { DiscoveredTask } from "@/hooks/useProcessPanel"
-import type { BuiltInEditorRequest } from "@/lib/fileOpener"
+import type { BuiltInEditorRequest, ProjectFilesNavigationGuard } from "@/lib/fileOpener"
 import type { ProjectPromptContext } from "@/plugin-api"
 import type { WorktreeSessionRef } from "../../../shared/contracts/worktrees"
 
 export interface BuiltInPanelServices {
   projectFilesRoot: string | null
   projectFilesRequest: BuiltInEditorRequest | null
+  projectFilesNavigationRef: RefObject<ProjectFilesNavigationGuard | null>
   backgroundAgents: BgAgent[]
   searchInputRef: RefObject<HTMLInputElement | null>
   addProjectContext: (context: ProjectPromptContext) => void

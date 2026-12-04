@@ -51,6 +51,7 @@ function ProjectFilesWorkspacePanel({ context, closePanel }: WorkspacePanelProps
         onClose={closePanel}
         onAddToPrompt={services.addProjectContext}
         openRequest={services.projectFilesRequest}
+        navigationRef={services.projectFilesNavigationRef}
       />
     </Suspense>
   )

@@ -92,7 +92,8 @@ function props(): MobileAppShellProps {
     },
     project: {
       currentCwd: "/repo", supportsWorktrees: true, worktrees: { worktrees: [], loading: false, refetch: vi.fn() },
-      projectFilesRoot: undefined, projectFilesRequest: null, processPanel: { handleToggleServer: vi.fn(), handleServersChanged: vi.fn() },
+      projectFilesRoot: undefined, projectFilesRequest: null, projectFilesNavigationRef: { current: null },
+      processPanel: { handleToggleServer: vi.fn(), handleServersChanged: vi.fn() },
       backgroundAgents: [], hasFileChanges: false, onOpenTerminal: vi.fn(),
     },
     chrome: {

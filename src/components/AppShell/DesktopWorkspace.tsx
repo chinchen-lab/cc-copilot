@@ -363,6 +363,7 @@ export function DesktopWorkspace({
         services={{
           projectFilesRoot: project.projectFilesRoot ?? project.currentCwd ?? null,
           projectFilesRequest: project.projectFilesRequest,
+          projectFilesNavigationRef: project.projectFilesNavigationRef,
           backgroundAgents: project.backgroundAgents,
           searchInputRef: sessionView.searchInputRef,
           addProjectContext,

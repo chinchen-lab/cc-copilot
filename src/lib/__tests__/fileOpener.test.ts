@@ -74,6 +74,11 @@ describe("resolveBuiltInEditorTarget", () => {
       .toMatchObject({ root: "/repo/src", file: "app.ts" })
   })
 
+  it("uses an absolute drive root for a file at the top of a Windows volume", () => {
+    expect(resolveBuiltInEditorTarget({ kind: "file", path: "C:/README.md" }, "D:/repo"))
+      .toMatchObject({ root: "C:/", file: "README.md" })
+  })
+
   it("opens a project directory with nothing selected", () => {
     expect(resolveBuiltInEditorTarget({ kind: "project", path: "/repo" }, "/repo"))
       .toEqual({ root: "/repo", file: null, mode: "edit" })
@@ -215,6 +220,20 @@ describe("openFile", () => {
         configurable: true,
       })
     }
+  })
+
+  it("honors an explicit external editor preference on a standalone server", () => {
+    const opener = vi.fn(() => true)
+    registerBuiltInFileOpener(opener)
+    rememberServerMode("standalone")
+    setBuiltInEditorEnabled(false)
+
+    openFile("/repo/src/app.ts", { mode: "diff" })
+    openProject({ path: "/repo" })
+
+    expect(isBuiltInEditorEnabled()).toBe(false)
+    expect(opener).not.toHaveBeenCalled()
+    expect(mockJsonFetch).toHaveBeenCalledTimes(2)
   })
 })
 

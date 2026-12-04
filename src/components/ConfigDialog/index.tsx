@@ -1,4 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
+import { resolveBuiltInEditorPreference } from "@/lib/fileOpener"
 import { lazy, Suspense, useState, useCallback, useEffect } from "react"
 import { FontScaleSettings } from "@/components/FontScaleSettings"
 import { LanguageSettings } from "@/components/LanguageSettings"
@@ -35,6 +36,7 @@ import { isRemoteDeviceActive } from "@/lib/device"
 import { NetworkAccessSection } from "./NetworkAccessSection"
 import { ExecutableSection } from "./ExecutableSection"
 import { AccountSection } from "./AccountSection"
+import { ProviderInstancesSection } from "./ProviderInstancesSection"
 import {
   DEFAULT_EXECUTABLE_CHOICE,
   parseExecutableChoice,
@@ -97,7 +99,7 @@ interface ConfigDialogProps {
 
 export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDialogProps) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState<"general" | "agents" | "network">("general")
+  const [tab, setTab] = useState<"general" | "agents" | "acp" | "network">("general")
   const [path, setPath] = useState(currentPath)
   const [saving, setSaving] = useState(false)
   const { status, error, debouncedValidate, reset, save } = useConfigValidation()
@@ -167,7 +169,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
           const editor = data?.editorApp || ""
           setEditorApp(editor)
           setInitialEditorApp(editor)
-          const builtIn = data?.useBuiltInEditor === true
+          const builtIn = resolveBuiltInEditorPreference(data?.useBuiltInEditor)
           setUseBuiltInEditor(builtIn)
           setInitialUseBuiltInEditor(builtIn)
           const notifications = data?.notificationsEnabled !== false
@@ -213,7 +215,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
       networkPassword: !remoteDevice && networkAccess && networkPassword.length > 0 ? networkPassword : undefined,
       terminalApp: terminalApp.trim() || undefined,
       editorApp: editorApp.trim() || undefined,
-      useBuiltInEditor,
+      useBuiltInEditor: useBuiltInEditor !== initialUseBuiltInEditor ? useBuiltInEditor : undefined,
       notificationsEnabled: notificationSettingsLoaded ? notificationsEnabled : undefined,
       desktopNotificationsEnabled: notificationSettingsLoaded ? desktopNotificationsEnabled : undefined,
       agentExecutable,
@@ -223,7 +225,7 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
       onSaved(result.claudeDir)
     }
     setSaving(false)
-  }, [path, networkAccess, networkPassword, terminalApp, editorApp, useBuiltInEditor, notificationsEnabled, desktopNotificationsEnabled, notificationSettingsLoaded, agentExecutable, save, onSaved, remoteDevice, initialNetworkAccess])
+  }, [path, networkAccess, networkPassword, terminalApp, editorApp, useBuiltInEditor, initialUseBuiltInEditor, notificationsEnabled, desktopNotificationsEnabled, notificationSettingsLoaded, agentExecutable, save, onSaved, remoteDevice, initialNetworkAccess])
 
   function computeCanSave(): boolean {
     // Block save while path is being validated or is invalid
@@ -265,12 +267,13 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
         </DialogHeader>
 
         <Tabs value={tab === "network" && (remoteDevice || !canWriteConfig) ? "general" : tab} onValueChange={(value) => {
-          if (value === "general" || value === "agents" || value === "network") setTab(value)
+          if (value === "general" || value === "agents" || value === "acp" || value === "network") setTab(value)
         }} className="min-h-0 flex-1 gap-0">
           <div className="shrink-0 px-5 pb-4">
             <TabsList aria-label={t("Settings categories")} className="w-full">
               <TabsTrigger value="general">{t("General")}</TabsTrigger>
               <TabsTrigger value="agents">{t("Agents")}</TabsTrigger>
+              <TabsTrigger value="acp">{t("ACP agents")}</TabsTrigger>
               {!remoteDevice && canWriteConfig && <TabsTrigger value="network">{t("Network & sharing")}</TabsTrigger>}
             </TabsList>
           </div>
@@ -390,7 +393,11 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
                 {ACCOUNT_SWITCHING_KINDS.map((kind) => (
                   <AccountSection key={kind} kind={kind} disabled={!canWriteConfig} />
                 ))}
+
               </FieldGroup>
+            </TabsContent>
+            <TabsContent value="acp" keepMounted>
+              <ProviderInstancesSection disabled={!canWriteConfig} />
             </TabsContent>
             {!remoteDevice && canWriteConfig && (
               <TabsContent value="network" keepMounted>

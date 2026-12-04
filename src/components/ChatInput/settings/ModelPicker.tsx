@@ -4,8 +4,10 @@ import { useId, type ReactNode } from "react"
 import { Sparkles, Zap } from "lucide-react"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Toggle } from "@/components/ui/toggle"
-import { capabilitiesFor, type AgentKind } from "@/lib/agents"
+import { capabilitiesFor, descriptorFor, type AgentKind } from "@/lib/agents"
+import { agentIcon } from "@/lib/agents/presentation"
 import { loadModelCatalog } from "@/hooks/useModelOptions"
+import { useProviderInstances } from "@/hooks/useProviderInstances"
 import { cn, type ServiceTierOption } from "@/lib/utils"
 import { SettingsSlider } from "./SettingsSlider"
 import { ModelCatalogRefresh } from "./ModelCatalogRefresh"
@@ -22,8 +24,10 @@ import type { SettingOption } from "./types"
 
 interface ModelPickerProps {
   agentKind: AgentKind
+  instanceId?: string
   /** Absent once a session exists: its provider cannot change. */
   onAgentKindChange?: (agentKind: AgentKind) => void
+  onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
   selectedModel: string
   resolvedDefaultName: string
   modelOptions: readonly SettingOption[]
@@ -45,7 +49,9 @@ interface ModelPickerProps {
 
 export function ModelPicker({
   agentKind,
+  instanceId = "default",
   onAgentKindChange,
+  onProviderSelect,
   selectedModel,
   resolvedDefaultName,
   modelOptions,
@@ -64,13 +70,30 @@ export function ModelPicker({
 }: ModelPickerProps) {
   const { t } = useTranslation()
   const capabilities = capabilitiesFor(agentKind)
+  const { instances } = useProviderInstances()
+  const activeInstance = instanceId !== "default"
+    ? instances.find((instance) => instance.id === instanceId)
+    : undefined
   const provider = AGENT_OPTIONS.find((option) => option.value === agentKind)
   const ProviderIcon = provider?.Icon
-  const providerLabel = provider?.label ?? agentKind
+  const providerLabel = activeInstance?.label ?? provider?.label ?? agentKind
   const rawModelLabel = modelOptions.find((option) => option.value === selectedModel)?.label ?? resolvedDefaultName
   const modelLabel = selectedModel ? rawModelLabel : t(rawModelLabel)
   const selectedEffortOption = effortOptions.find((option) => option.value === selectedEffort)
-  const providerLocked = !onAgentKindChange
+  const providerLocked = !onAgentKindChange && !onProviderSelect
+  const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
+  const providerRows = [
+    ...AGENT_OPTIONS
+      .filter((option) => !descriptorFor(option.value).cli.requiresConfiguration || (instanceId === "default" && option.value === agentKind))
+      .map((option) => ({ value: option.value as string, label: option.label, Icon: option.Icon, kind: option.value, instanceId: "default" })),
+    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, Icon: agentIcon(instance.agent), kind: instance.agent, instanceId: instance.id })),
+  ]
+  const handleProviderValueChange = (next: string) => {
+    const match = providerRows.find((row) => row.value === next)
+    if (!match) return
+    if (onProviderSelect) onProviderSelect(match.kind, match.instanceId)
+    else if (match.instanceId === "default") onAgentKindChange?.(match.kind)
+  }
 
   // A row for every option the provider has, greyed out when the selected
   // model lacks it, so switching models explains what changed instead of
@@ -97,7 +120,7 @@ export function ModelPicker({
   const effortLabelId = useId()
 
   return (
-    <Popover modal={false} onOpenChange={(open) => { if (open) void loadModelCatalog() }}>
+    <Popover modal={false} onOpenChange={(open) => { if (open) void loadModelCatalog(false, agentKind, instanceId) }}>
       <PopoverTrigger
         render={(
           <PickerChip
@@ -130,17 +153,17 @@ export function ModelPicker({
           <div className="flex min-h-0 flex-col overflow-y-auto border-r bg-muted/30 p-1.5">
             <PickerSectionLabel id={providerLabelId}>{t("Provider")}</PickerSectionLabel>
             <PickerList
-              value={agentKind}
-              onValueChange={(next) => onAgentKindChange?.(next)}
+              value={selectedProviderValue}
+              onValueChange={handleProviderValueChange}
               aria-labelledby={providerLabelId}
             >
-              {AGENT_OPTIONS.map((option) => (
+              {providerRows.map((option) => (
                 <PickerOption
                   key={option.value}
                   value={option.value}
                   title={option.label}
                   icon={option.Icon}
-                  disabled={providerLocked && option.value !== agentKind}
+                  disabled={providerLocked && option.value !== selectedProviderValue}
                 />
               ))}
             </PickerList>
@@ -154,7 +177,7 @@ export function ModelPicker({
           <div className="flex min-h-0 flex-col p-1.5">
             <div className="flex items-center justify-between gap-2 pr-0.5">
               <PickerSectionLabel id={modelLabelId}>{t("Model")}</PickerSectionLabel>
-              <ModelCatalogRefresh />
+              <ModelCatalogRefresh agentKind={agentKind} instanceId={instanceId} />
               {(showContext || showFast || showUltracode) && (
                 <div className="flex items-center gap-1">
                   {showContext && (

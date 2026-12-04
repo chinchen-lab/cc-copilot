@@ -90,7 +90,7 @@ Start and drive other agent sessions through Cogpit. Output is JSON unless noted
       [--env auto|target|caller|none] [--env-files GLOBS] [--target-checkout DIR]
       [--wait] [--timeout SECS]
         Start a session in DIR (default: your working directory). Runs with
-        --mode bypassPermissions unless the agent has no such mode (ACP), and
+        --mode bypassPermissions (ACP defaults to supervised), and
         at your own effort when it runs your agent. Creation retries reuse the
         invocation id.
         --device runs it on another machine: your repository (HEAD plus

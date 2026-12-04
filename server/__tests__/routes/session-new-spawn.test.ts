@@ -417,20 +417,18 @@ describe("registerCreateAndSendRoute (Claude cwd)", () => {
     expect(mockedCreateSDKSession).not.toHaveBeenCalled()
   })
   /**
-   * A pasted screenshot is base64 in the JSON body, and the client compresses
-   * only down to 3.5 MB (useImageUpload.ts). This route once inherited
-   * readJsonBody's 64 KB default, so every real image 413'd here while the same
-   * image sent to /api/send-message went through.
+   * Pasted screenshots share a base64 JSON body. Each can be 3.5 MB after
+   * compression (useImageUpload.ts), so even two can exceed the old 5 MB cap.
    */
-  it("accepts a pasted image far larger than the default 64 KB body cap", async () => {
-    const images = [{ data: "A".repeat(200_000), mediaType: "image/png" }]
+  it("accepts multiple pasted images totalling more than 5 MB", async () => {
+    const images = Array.from({ length: 2 }, () => ({ data: "A".repeat(3_000_000), mediaType: "image/png" }))
     const body = JSON.stringify({
       dirName: "-tmp-my-project",
       cwd: "/tmp/my-project",
       message: "look at this",
       images,
     })
-    expect(body.length).toBeGreaterThan(64 * 1024)
+    expect(body.length).toBeGreaterThan(5 * 1024 * 1024)
     const { req, res, next, sendBody } = createMockReqRes("POST", body)
 
     handler(req as never, res as never, next)

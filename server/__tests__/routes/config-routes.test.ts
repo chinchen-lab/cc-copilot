@@ -596,7 +596,7 @@ describe("config routes", () => {
       expect(response.networkPassword).toBe("set")
       expect(response.terminalApp).toBe("Ghostty")
       expect(response.editorApp).toBe("Visual Studio Code")
-      expect(response.useBuiltInEditor).toBe(false)
+      expect(response).not.toHaveProperty("useBuiltInEditor")
       expect(response.notificationsEnabled).toBe(true)
       expect(response.desktopNotificationsEnabled).toBe(true)
     })
@@ -619,17 +619,17 @@ describe("config routes", () => {
       expect(JSON.parse(res._getData())).toMatchObject({ notificationsEnabled: false, desktopNotificationsEnabled: false })
     })
 
-    it("reports the built-in editor preference", async () => {
+    it.each([true, false])("reports the explicit built-in editor preference %s", async (useBuiltInEditor) => {
       const handler = getRouteHandler(handlers, "/api/config")
       const { req, res, next } = createLanReqRes("GET", "/")
       mockedGetConfig.mockReturnValueOnce({
         claudeDir: "/home/.claude",
-        useBuiltInEditor: true,
+        useBuiltInEditor,
       })
 
       await handler(req, res, next)
 
-      expect(JSON.parse(res._getData()).useBuiltInEditor).toBe(true)
+      expect(JSON.parse(res._getData()).useBuiltInEditor).toBe(useBuiltInEditor)
     })
 
     it("reports the executable choice, defaulting to auto", async () => {

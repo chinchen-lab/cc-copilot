@@ -29,7 +29,8 @@ import { AGENT_OPTIONS, friendlyModelName } from "./modelOptions"
 import { getPermissionModeOptions, type PermissionModeOption } from "./permissionOptions"
 import type { CommonSettingsControlProps, SettingOption } from "./types"
 import type { McpServer } from "../../../../shared/contracts/projectTools"
-import { capabilitiesFor } from "@/lib/agents"
+import { capabilitiesFor, descriptorFor } from "@/lib/agents"
+import { useProviderInstances } from "@/hooks/useProviderInstances"
 import { ModelCatalogRefresh } from "./ModelCatalogRefresh"
 
 interface MobileControlProps {
@@ -108,7 +109,9 @@ interface MobileModelControlsProps {
   contextWindowTokens?: number | null
   onContextWindowTokensChange?: (tokens: number | null) => void
   agentKind: AgentKind
+  instanceId?: string
   onAgentKindChange?: (agentKind: AgentKind) => void
+  onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
   selectedModel: string
   onModelChange: (model: string) => void
   modelOptions: readonly SettingOption[]
@@ -128,7 +131,9 @@ function MobileModelControls({
   contextWindowTokens,
   onContextWindowTokensChange,
   agentKind,
+  instanceId = "default",
   onAgentKindChange,
+  onProviderSelect,
   selectedModel,
   onModelChange,
   modelOptions,
@@ -144,6 +149,21 @@ function MobileModelControls({
   changeAndApply,
 }: MobileModelControlsProps) {
   const { t } = useTranslation()
+  const { instances } = useProviderInstances()
+  const canSwitchProvider = Boolean(onAgentKindChange || onProviderSelect)
+  const selectedProviderValue = instanceId !== "default" ? `instance:${instanceId}` : agentKind
+  const providerOptions = [
+    ...AGENT_OPTIONS
+      .filter((option) => !descriptorFor(option.value).cli.requiresConfiguration || (instanceId === "default" && option.value === agentKind))
+      .map((option) => ({ value: option.value as string, label: option.label, kind: option.value, instanceId: "default" })),
+    ...instances.map((instance) => ({ value: `instance:${instance.id}`, label: instance.label, kind: instance.agent, instanceId: instance.id })),
+  ]
+  const handleProviderChange = (value: string) => {
+    const match = providerOptions.find((option) => option.value === value)
+    if (!match) return
+    if (onProviderSelect) onProviderSelect(match.kind, match.instanceId)
+    else if (match.instanceId === "default") onAgentKindChange?.(match.kind)
+  }
   return (
     <section aria-labelledby="mobile-model-controls" className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -151,20 +171,20 @@ function MobileModelControls({
           {t("Model and behavior")}
         </h3>
         <div className="flex items-center gap-1">
-          <ModelCatalogRefresh />
+          <ModelCatalogRefresh agentKind={agentKind} instanceId={instanceId} />
           {capabilitiesFor(agentKind).configurableContextWindow && onContextWindowTokensChange && (
             <ContextWindowControl value={contextWindowTokens ?? null} onChange={onContextWindowTokensChange} />
           )}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {onAgentKindChange && (
+        {canSwitchProvider && (
           <MobileSelectControl
             label={t("Agent")}
             ariaLabel="Agent"
-            value={agentKind}
-            options={AGENT_OPTIONS}
-            onChange={(value) => onAgentKindChange(value as AgentKind)}
+            value={selectedProviderValue}
+            options={providerOptions}
+            onChange={handleProviderChange}
           />
         )}
 
@@ -360,7 +380,9 @@ export function MobileChatInputSettings({
   open,
   onOpenChange,
   agentKind,
+  instanceId = "default",
   onAgentKindChange,
+  onProviderSelect,
   selectedModel,
   resolvedDefaultName,
   catalogOptions,
@@ -451,7 +473,9 @@ export function MobileChatInputSettings({
               contextWindowTokens={contextWindowTokens}
               onContextWindowTokensChange={onContextWindowTokensChange}
               agentKind={agentKind}
+              instanceId={instanceId}
               onAgentKindChange={onAgentKindChange}
+              onProviderSelect={onProviderSelect}
               selectedModel={selectedModel}
               onModelChange={onModelChange}
               modelOptions={modelOptions}

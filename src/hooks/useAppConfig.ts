@@ -33,7 +33,7 @@ interface ConfigSnapshot {
   claudeDir: string | null
   defaultAgentKind: AgentKind
   /** Route "open in editor" affordances to Cogpit's own file workspace. */
-  useBuiltInEditor: boolean
+  useBuiltInEditor: boolean | undefined
 }
 
 /** Fetch the config endpoint and return its provider-aware snapshot or throw. */
@@ -48,7 +48,7 @@ async function fetchConfig(signal?: AbortSignal): Promise<ConfigSnapshot> {
   return {
     claudeDir: data?.claudeDir ?? null,
     defaultAgentKind: parseAgentKind(data?.mode, DEFAULT_AGENT_KIND),
-    useBuiltInEditor: data?.useBuiltInEditor === true,
+    useBuiltInEditor: data?.useBuiltInEditor,
   }
 }
 

@@ -40,15 +40,19 @@ export interface ProjectRef {
 // republished whenever /api/config resolves, which is also when the App subtree
 // re-renders — no subscription needed.
 
-let builtInEditorEnabled = false
+let builtInEditorPreference: boolean | undefined
 
 /** Called by useAppConfig whenever /api/config resolves. */
-export function setBuiltInEditorEnabled(enabled: boolean): void {
-  builtInEditorEnabled = enabled
+export function setBuiltInEditorEnabled(enabled: boolean | undefined): void {
+  builtInEditorPreference = enabled
+}
+
+export function resolveBuiltInEditorPreference(preference: unknown): boolean {
+  return typeof preference === "boolean" ? preference : isStandaloneServer() || isRemoteBrowserHost()
 }
 
 export function isBuiltInEditorEnabled(): boolean {
-  return builtInEditorEnabled || isStandaloneServer() || isRemoteBrowserHost()
+  return resolveBuiltInEditorPreference(builtInEditorPreference)
 }
 
 // ── Built-in workspace registration ─────────────────────────────────────
@@ -84,6 +88,9 @@ export interface BuiltInEditorTarget {
   mode: "edit" | "diff"
   line?: number
 }
+
+/** Give the mounted panel a chance to confirm switching its root. */
+export type ProjectFilesNavigationGuard = (target: BuiltInEditorTarget, proceed: () => void) => void
 
 /**
  * Map a request onto the built-in workspace. Files inside the active project
@@ -170,7 +177,7 @@ function postProjectAction(endpoint: string, project: ProjectRef): void {
 }
 
 export function __resetFileOpenerForTest(): void {
-  builtInEditorEnabled = false
+  builtInEditorPreference = undefined
   builtInOpener = null
   rememberServerMode(null)
 }

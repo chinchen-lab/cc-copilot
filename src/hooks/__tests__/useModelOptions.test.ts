@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
+import { act, cleanup, renderHook } from "@testing-library/react"
 import { fallbackModelsFor } from "@/lib/agents/models"
 import {
   CATALOG_RETRY_MS,
@@ -6,6 +7,7 @@ import {
   loadModelCatalog,
   refreshModelCatalogOnFocus,
   resetModelCatalogFetch,
+  useModelOptions,
 } from "../useModelOptions"
 import {
   getModelOptions,
@@ -28,10 +30,45 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  cleanup()
   resetModelCatalogFetch()
   resetDynamicModelOptions()
   vi.clearAllMocks()
   vi.useRealTimers()
+})
+
+describe("configured provider catalogs", () => {
+  it("loads and refreshes only the selected instance, preserving its last good models on failure", async () => {
+    const first = [{ value: "", label: "Provider default" }, { value: "model-a", label: "Model A" }]
+    const second = [...first, { value: "model-b", label: "Model B" }]
+    mockedAuthFetch.mockResolvedValueOnce(jsonResponse({ acp: first }))
+    const { result } = renderHook(() => useModelOptions("acp", "agy-models"))
+    await act(async () => { await loadModelCatalog(false, "acp", "agy-models") })
+    expect(result.current).toEqual(first)
+    expect(mockedAuthFetch).toHaveBeenCalledWith("/api/models?instanceId=agy-models", expect.objectContaining({ signal: expect.any(AbortSignal) }))
+
+    mockedAuthFetch.mockResolvedValueOnce(jsonResponse({ acp: second }))
+    await act(async () => { await loadModelCatalog(true, "acp", "agy-models") })
+    expect(result.current).toEqual(second)
+    expect(mockedAuthFetch).toHaveBeenLastCalledWith("/api/models?instanceId=agy-models&refresh=1", expect.anything())
+
+    mockedAuthFetch.mockRejectedValueOnce(new Error("offline"))
+    await act(async () => { await expect(loadModelCatalog(true, "acp", "agy-models")).rejects.toThrow("offline") })
+    expect(result.current).toEqual(second)
+    expect(mockedAuthFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it("does not cache an empty instance catalog as a successful load", async () => {
+    mockedAuthFetch.mockResolvedValueOnce(jsonResponse({ acp: null }))
+    const { result } = renderHook(() => useModelOptions("acp", "agy-empty"))
+    await act(async () => { await loadModelCatalog(false, "acp", "agy-empty") })
+    expect(result.current).toEqual([{ value: "", label: "Provider default" }])
+    const models = [{ value: "model-a", label: "Model A" }]
+    mockedAuthFetch.mockResolvedValueOnce(jsonResponse({ acp: models }))
+    vi.advanceTimersByTime(CATALOG_RETRY_MS + 1)
+    await act(async () => { await loadModelCatalog(false, "acp", "agy-empty") })
+    expect(result.current).toEqual(models)
+  })
 })
 
 describe("loadModelCatalog", () => {

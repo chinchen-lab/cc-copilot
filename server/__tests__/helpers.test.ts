@@ -26,6 +26,7 @@ import {
   persistentSessions,
 } from "../helpers"
 import { PASSWORD_MIN_LENGTH } from "../../shared/contracts/password"
+import { MAX_MESSAGE_BODY_BYTES } from "../http"
 
 // ── isWithinDir ─────────────────────────────────────────────────────────
 
@@ -481,6 +482,75 @@ describe("bodySizeLimit", () => {
 
     bodySizeLimit(req, res, next)
     expect(next).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    "/api/send-message",
+    "/api/create-and-send",
+    "/api/share/send-message",
+    "/api/send-message/?source=chat",
+    "http://localhost/api/create-and-send",
+    "/hub/device_1/api/send-message",
+    "/hub/device_1/api/create-and-send",
+  ])("accepts multiple images totalling more than 5 MB at %s", (url) => {
+    const req = mockReq("POST", 6 * 1024 * 1024)
+    req.url = url
+    const { res } = mockRes()
+    const next = vi.fn()
+
+    bodySizeLimit(req, res, next)
+
+    expect(next).toHaveBeenCalledOnce()
+  })
+
+  it.each(["/api/send-message", "/api/create-and-send", "/api/share/send-message", "/hub/device_1/api/send-message"])(
+    "rejects a message over the upload ceiling at %s",
+    (url) => {
+      const req = mockReq("POST", MAX_MESSAGE_BODY_BYTES + 1)
+      req.url = url
+      const mock = mockRes()
+      const next = vi.fn()
+
+      bodySizeLimit(req, mock.res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(mock.statusCode).toBe(413)
+    },
+  )
+
+  it.each(["/api/config", "/api/send-message-extra", "/api/share/permission", "/hub/device_1/api/config"])(
+    "keeps the 5 MB ceiling for %s",
+    (url) => {
+      const req = mockReq("POST", 6 * 1024 * 1024)
+      req.url = url
+      const mock = mockRes()
+      const next = vi.fn()
+
+      bodySizeLimit(req, mock.res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(mock.statusCode).toBe(413)
+    },
+  )
+
+  it("allows multiple streamed images and enforces the combined message ceiling", () => {
+    const req = mockReq("POST")
+    req.url = "/api/send-message"
+    const mock = mockRes()
+    bodySizeLimit(req, mock.res, vi.fn())
+    const dataHandler = vi.fn()
+    req.on("data", dataHandler)
+
+    const chunk = Buffer.alloc(3 * 1024 * 1024)
+    req.emit("data", chunk)
+    req.emit("data", chunk)
+    expect(dataHandler).toHaveBeenCalledTimes(2)
+    expect(req.destroy).not.toHaveBeenCalled()
+
+    req.emit("data", Buffer.alloc(MAX_MESSAGE_BODY_BYTES - chunk.length * 2 + 1))
+    expect(mock.statusCode).toBe(413)
+    expect(req.destroy).toHaveBeenCalledOnce()
+    expect(dataHandler).toHaveBeenCalledTimes(2)
   })
 
   it("destroys request if streaming data exceeds 5MB", () => {

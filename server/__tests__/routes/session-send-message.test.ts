@@ -336,14 +336,14 @@ describe("/api/send-message Copilot runtime", () => {
     expect(res._getData()).toEqual({ success: true })
   })
 
-  it("accepts a pasted image larger than the default JSON body cap", async () => {
-    const imageData = "A".repeat(200_000)
+  it("accepts multiple pasted images totalling more than 5 MB", async () => {
+    const imageData = "A".repeat(3_000_000)
     const body = JSON.stringify({
       sessionId: "sess-1",
       message: "inspect this",
-      images: [{ data: imageData, mediaType: "image/png" }],
+      images: Array.from({ length: 2 }, () => ({ data: imageData, mediaType: "image/png" })),
     })
-    expect(body.length).toBeGreaterThan(64 * 1024)
+    expect(body.length).toBeGreaterThan(5 * 1024 * 1024)
 
     const handler = getHandler("/api/send-message")
     const { req, res, next, sendBody } = createMockReqRes("POST", body)
@@ -353,7 +353,7 @@ describe("/api/send-message Copilot runtime", () => {
     await vi.waitFor(() => expect(res.end).toHaveBeenCalled())
     expect(res.statusCode).toBe(200)
     expect(mockCopilotRuntime.send).toHaveBeenCalledWith("sess-1", expect.objectContaining({
-      attachments: [expect.objectContaining({ data: imageData })],
+      attachments: [expect.objectContaining({ data: imageData }), expect.objectContaining({ data: imageData })],
     }))
   })
 

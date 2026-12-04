@@ -402,6 +402,18 @@ describe("guest mutations act on the token's session", () => {
     expect(mocks.stopSDKSession).toHaveBeenCalledWith(SESSION_A)
   })
 
+  it("accepts multiple images totalling more than 5 MB through the guest adapter", async () => {
+    const images = Array.from({ length: 2 }, () => ({ data: "A".repeat(3_000_000), mediaType: "image/png" }))
+    const result = await call("/api/share/send-message", { body: { message: "inspect these", images } })
+
+    expect(result.res.statusCode).toBe(200)
+    expect(mocks.sendSDKMessage).toHaveBeenCalledTimes(1)
+    const [sessionId, message, deliveredImages] = mocks.sendSDKMessage.mock.calls[0]
+    expect([sessionId, message]).toEqual([SESSION_A, "inspect these"])
+    expect(deliveredImages.map((image: { data: string; mediaType: string }) => [image.data.length, image.mediaType]))
+      .toEqual([[3_000_000, "image/png"], [3_000_000, "image/png"]])
+  })
+
   it("interrupts the shared session, not the one in the body", async () => {
     await call("/api/share/interrupt", { body: { sessionId: SESSION_B } })
 

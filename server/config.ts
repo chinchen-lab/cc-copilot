@@ -316,7 +316,7 @@ export async function loadConfig(): Promise<AppConfig | null> {
         networkPassword,
         terminalApp: parsed.terminalApp || undefined,
         editorApp: parsed.editorApp || undefined,
-        useBuiltInEditor: !!parsed.useBuiltInEditor,
+        useBuiltInEditor: typeof parsed.useBuiltInEditor === "boolean" ? parsed.useBuiltInEditor : undefined,
         notificationsEnabled: parsed.notificationsEnabled !== false,
         desktopNotificationsEnabled: parsed.desktopNotificationsEnabled !== false,
         agentExecutable: parseExecutableChoice(parsed.agentExecutable),

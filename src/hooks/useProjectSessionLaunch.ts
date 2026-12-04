@@ -1,4 +1,4 @@
-import { splitInstanceDirName } from "../../shared/session/instances"
+import { instanceDirName, splitInstanceDirName } from "../../shared/session/instances"
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from "react"
 import { useNewSession } from "@/hooks/useNewSession"
 import { authFetch } from "@/lib/auth"
@@ -145,15 +145,22 @@ export function useProjectSessionLaunch({
     void handleStartNewSession(dirName, cwd)
   }, [defaultAgentKind, handleStartNewSession])
 
-  const handlePendingSessionAgentChange = useCallback((agentKind: AgentKind) => {
+  const handlePendingSessionProviderChange = useCallback((agentKind: AgentKind, instanceId: string) => {
     if (!pendingAgentSource) return
-    const nextDirName = projectDirNameFor(
+    const nativeDirName = projectDirNameFor(
       agentKind,
       pendingAgentSource.cwd,
-      pendingAgentSource.discoveredDirName ?? undefined,
+      instanceId === "default" ? (pendingAgentSource.discoveredDirName ?? undefined) : undefined,
     )
+    const nextDirName = instanceId === "default"
+      ? nativeDirName
+      : instanceDirName(instanceId, nativeDirName)
     beginNewSession(nextDirName, pendingAgentSource.cwd)
   }, [pendingAgentSource, beginNewSession])
+
+  const handlePendingSessionAgentChange = useCallback((agentKind: AgentKind) => {
+    handlePendingSessionProviderChange(agentKind, "default")
+  }, [handlePendingSessionProviderChange])
 
   const pendingSessionInfo = useMemo(() => {
     if (!newSession.creatingSession || !pendingDirName) return null
@@ -183,6 +190,7 @@ export function useProjectSessionLaunch({
     liveSessionsRefreshRef,
     pendingSessionInfo,
     pendingAgentKindChange: pendingAgentSource ? handlePendingSessionAgentChange : undefined,
+    pendingProviderSelect: pendingAgentSource ? handlePendingSessionProviderChange : undefined,
     handleStartNewSession,
     handleStartNewFolder,
   }

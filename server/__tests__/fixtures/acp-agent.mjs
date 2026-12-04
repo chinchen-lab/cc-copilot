@@ -7,12 +7,34 @@ let initialized = false
 const counterPath = join(process.env.HOME, ".fixture-session-counter")
 let nextSession = 0
 try { nextSession = Number(readFileSync(counterPath, "utf8")) || 0 } catch {}
-const configOptions = [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "fixture-default", options: [{ value: "fixture-default", name: "Fixture default" }, { value: "fixture-alt", name: "Fixture alternate" }] }]
+const configOptions = [
+  ...(process.argv.includes("--fixed-model") ? [] : [
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: "fixture-default", options: [{ value: "fixture-default", name: "Fixture default" }, { value: "fixture-alt", name: "Fixture alternate" }] },
+  ]),
+  ...(process.argv.includes("--with-thought-level")
+    ? [{ id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }]
+    : []),
+]
 const app = agent({ name: "cogpit-test-agent" })
-app.onRequest("initialize", async () => { await new Promise((resolve) => setTimeout(resolve, 100)); initialized = true; return { protocolVersion: process.argv.includes("--wrong-protocol") ? PROTOCOL_VERSION + 1 : PROTOCOL_VERSION, agentCapabilities: { loadSession: !process.argv.includes("--no-load"), promptCapabilities: { image: false } }, agentInfo: { name: "Synthetic ACP", version: "1" } } })
-app.onRequest("session/new", () => { if (!initialized) throw new Error("Session created before initialization"); nextSession++; writeFileSync(counterPath, String(nextSession), { mode: 0o600 }); return { sessionId: nextSession === 1 ? "same-native-id" : `native-${nextSession}`, configOptions } })
+app.onRequest("initialize", async () => { await new Promise((resolve) => setTimeout(resolve, 100)); initialized = true; return { protocolVersion: process.argv.includes("--wrong-protocol") ? PROTOCOL_VERSION + 1 : PROTOCOL_VERSION, agentCapabilities: { loadSession: !process.argv.includes("--no-load"), promptCapabilities: { image: process.argv.includes("--images") }, sessionCapabilities: process.argv.includes("--no-close") ? {} : { close: {} } }, agentInfo: { name: "Synthetic ACP", version: "1" } } })
+app.onRequest("session/new", () => {
+  if (!initialized) throw new Error("Session created before initialization")
+  nextSession++
+  writeFileSync(counterPath, String(nextSession), { mode: 0o600 })
+  let extraModel
+  try { extraModel = readFileSync(join(process.env.HOME, ".fixture-extra-model"), "utf8") } catch {}
+  const options = extraModel ? configOptions.map((option) => option.category === "model"
+    ? { ...option, currentValue: extraModel, options: [...option.options, { value: extraModel, name: extraModel }] }
+    : option) : configOptions
+  return { sessionId: nextSession === 1 ? "same-native-id" : `native-${nextSession}`, configOptions: options }
+})
+app.onRequest("session/close", ({ params }) => {
+  writeFileSync(join(process.env.HOME, ".fixture-closed-session"), params.sessionId)
+  if (process.argv.includes("--stall-close")) return new Promise(() => {})
+  return {}
+})
 app.onRequest("session/load", async ({ params, client }) => { await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED-HISTORY" } } }); return { configOptions } })
-app.onRequest("session/set_config_option", ({ params }) => ({ configOptions: configOptions.map((option) => ({ ...option, currentValue: params.value })) }))
+app.onRequest("session/set_config_option", ({ params }) => { const option = configOptions.find((option) => option.id === params.configId); if (!option) throw new Error("Unknown config option"); option.currentValue = params.value; return { configOptions } })
 app.onNotification("session/cancel", ({ params }) => { cancellations.get(params.sessionId)?.({ stopReason: "cancelled" }); cancellations.delete(params.sessionId) })
 app.onRequest("session/prompt", async ({ params, client }) => {
   const text = params.prompt.filter((value) => value.type === "text").map((value) => value.text).join("")
@@ -20,9 +42,19 @@ app.onRequest("session/prompt", async ({ params, client }) => {
   if (text === "crash") process.exit(12)
   if (text === "progress") await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "native-tool-42", status: "in_progress", title: "Fixture progress" } })
   let output = `Echo: ${text}. Home: ${process.env.HOME}`
+  if (text === "settings") output = JSON.stringify(configOptions)
   if (text === "permission") {
-    const response = await client.request("session/request_permission", { sessionId: params.sessionId, toolCall: { toolCallId: "native-tool-42", title: "Synthetic tool" }, options: [{ optionId: "native-allow-42", name: "Allow once", kind: "allow_once" }, { optionId: "native-deny-42", name: "Deny", kind: "reject_once" }] })
+    const options = process.argv.includes("--deny-only")
+      ? [{ optionId: "native-deny-42", name: "Deny", kind: "reject_once" }]
+      : [{ optionId: "native-always-42", name: "Allow always", kind: "allow_always" }, { optionId: "native-allow-42", name: "Allow once", kind: "allow_once" }, { optionId: "native-deny-42", name: "Deny", kind: "reject_once" }]
+    const response = await client.request("session/request_permission", { sessionId: params.sessionId, toolCall: { toolCallId: "native-tool-42", title: "Synthetic tool" }, options })
     output = JSON.stringify(response)
+  }
+  if (text === "chunks") {
+    for (const piece of ["Hello", ", ", "streaming", " ", "world!"]) {
+      await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: piece } } })
+    }
+    return { stopReason: "end_turn" }
   }
   await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: output } } })
   return { stopReason: "end_turn" }

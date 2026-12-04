@@ -47,11 +47,26 @@ function supportedConfig(kind: AgentKind, config: PermissionsConfig): Permission
   return { ...config, mode: supportedMode(kind, config.mode), ...(!capabilitiesFor(kind).toolPermissionRules && { allowedTools: [], disallowedTools: [] }) }
 }
 
-export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND) {
+interface SessionPermissionMode {
+  scope: string | undefined
+  mode: PermissionMode
+  applied: PermissionMode
+}
+
+export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND, sessionScope?: string) {
   const [storedConfig, setConfig] = useState<PermissionsConfig>(loadFromStorage)
   const [appliedConfig, setAppliedConfig] = useState<PermissionsConfig>(loadFromStorage)
-  const config = useMemo(() => supportedConfig(agentKind, storedConfig), [storedConfig, agentKind])
-  const applied = useMemo(() => supportedConfig(agentKind, appliedConfig), [appliedConfig, agentKind])
+  const [sessionPermission, setSessionPermission] = useState<SessionPermissionMode>()
+  const sessionScoped = capabilitiesFor(agentKind).sessionScopedPermissionMode
+  const currentSession = sessionPermission?.scope === sessionScope ? sessionPermission : undefined
+  const sessionMode = currentSession?.mode ?? "default"
+  const appliedSessionMode = currentSession?.applied ?? "default"
+  const config = useMemo(() => supportedConfig(agentKind, sessionScoped
+    ? { ...DEFAULT_PERMISSIONS, mode: sessionMode }
+    : storedConfig), [storedConfig, agentKind, sessionScoped, sessionMode])
+  const applied = useMemo(() => supportedConfig(agentKind, sessionScoped
+    ? { ...DEFAULT_PERMISSIONS, mode: appliedSessionMode }
+    : appliedConfig), [appliedConfig, agentKind, sessionScoped, appliedSessionMode])
   const isInitial = useRef(true)
 
   useEffect(() => {
@@ -68,12 +83,27 @@ export function usePermissions(agentKind: AgentKind = DEFAULT_AGENT_KIND) {
     JSON.stringify(config.disallowedTools) !== JSON.stringify(applied.disallowedTools)
 
   const setMode = useCallback((mode: PermissionMode) => {
-    setConfig((prev) => ({ ...prev, mode: supportedMode(agentKind, mode) }))
-  }, [agentKind])
+    const nextMode = supportedMode(agentKind, mode)
+    if (sessionScoped) {
+      setSessionPermission((prev) => ({
+        scope: sessionScope,
+        mode: nextMode,
+        applied: prev && prev.scope === sessionScope ? prev.applied : "default",
+      }))
+    } else {
+      setConfig((prev) => ({ ...prev, mode: nextMode }))
+    }
+  }, [agentKind, sessionScoped, sessionScope])
 
   const markApplied = useCallback(() => {
-    setAppliedConfig(config)
-  }, [config])
+    if (sessionScoped) {
+      setSessionPermission((prev) => prev && prev.scope === sessionScope
+        ? { ...prev, applied: config.mode }
+        : prev)
+    } else {
+      setAppliedConfig(config)
+    }
+  }, [config, sessionScoped, sessionScope])
 
   return {
     config,

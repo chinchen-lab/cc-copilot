@@ -33,8 +33,9 @@ cogpit-session children
 and `--name` select how it runs. Long prompts can come from stdin:
 `cogpit-session new - --wait < task.md`.
 
-Sessions default to `bypassPermissions` (ACP, which has no such mode, runs
-supervised) and to your own effort when they run your agent. Use
+Sessions default to `bypassPermissions` (ACP defaults to supervised; select
+`--mode bypassPermissions` to auto-approve its tool requests) and to your own
+effort when they run your agent. Use
 `--mode default` when approval is needed, `--effort` to pick another level.
 A skill does not grant permission beyond the user's task.
 

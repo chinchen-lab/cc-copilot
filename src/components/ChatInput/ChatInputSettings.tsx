@@ -9,7 +9,9 @@ import type { CommonSettingsControlProps, SettingOption } from "./settings/types
 
 export interface ChatInputSettingsProps {
   agentKind?: AgentKind
+  instanceId?: string
   onAgentKindChange?: (agentKind: AgentKind) => void
+  onProviderSelect?: (agentKind: AgentKind, instanceId: string) => void
   selectedModel: string
   onModelChange: (model: string) => void
   selectedEffort: string
@@ -56,7 +58,9 @@ export interface ChatInputSettingsProps {
 
 export const ChatInputSettings = memo(function ChatInputSettings({
   agentKind = DEFAULT_AGENT_KIND,
+  instanceId = "default",
   onAgentKindChange,
+  onProviderSelect,
   selectedModel,
   onModelChange,
   selectedEffort,
@@ -111,12 +115,12 @@ export const ChatInputSettings = memo(function ChatInputSettings({
     fastTier,
     autoPermissionMode: autoModeAvailable,
     normalizeEffort,
-  } = useModelCapabilities(agentKind, selectedModel)
+  } = useModelCapabilities(agentKind, selectedModel, instanceId)
 
   // Claude and Codex model families are distinguishable by id. Copilot offers
   // models from several families, so its active model always belongs here.
   const activeModelIsCodex = activeModelId?.toLowerCase().startsWith("gpt-") ?? false
-  const activeModelMatchesProvider = agentKind === "copilot"
+  const activeModelMatchesProvider = agentKind === "copilot" || agentKind === "acp"
     || activeModelIsCodex === (agentKind === "codex")
   const sessionModelId = activeModelId && activeModelMatchesProvider
     ? activeModelId
@@ -135,7 +139,9 @@ export const ChatInputSettings = memo(function ChatInputSettings({
   })
   const commonSettingsProps: CommonSettingsControlProps = {
     agentKind,
+    instanceId,
     onAgentKindChange,
+    onProviderSelect,
     selectedModel,
     resolvedDefaultName,
     modelOptions,

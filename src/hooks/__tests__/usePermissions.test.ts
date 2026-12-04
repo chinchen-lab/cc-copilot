@@ -38,15 +38,26 @@ describe("usePermissions", () => {
     expect(JSON.parse(localStorage.getItem(PERMISSIONS_STORAGE_KEY)!)).toEqual(preference)
   })
 
-  it("normalizes incompatible saved and hydrated modes for an ACP composer", () => {
+  it("keeps explicit ACP full access scoped to the current session", () => {
     localStorage.setItem(PERMISSIONS_STORAGE_KEY, JSON.stringify({ mode: "plan" }))
-    const { result } = renderHook(() => usePermissions("acp"))
+    const { result, rerender } = renderHook((scope) => usePermissions("acp", scope), { initialProps: "session-a" })
     expect(result.current.config.mode).toBe("default")
     act(() => result.current.setMode("bypassPermissions"))
-    expect(result.current.config.mode).toBe("default")
-    expect(JSON.parse(localStorage.getItem(PERMISSIONS_STORAGE_KEY)!).mode).toBe("default")
+    expect(result.current.config.mode).toBe("bypassPermissions")
+    expect(JSON.parse(localStorage.getItem(PERMISSIONS_STORAGE_KEY)!).mode).toBe("plan")
+    expect(result.current.hasPendingChanges).toBe(true)
     act(() => result.current.markApplied())
     expect(result.current.hasPendingChanges).toBe(false)
+    rerender("session-b")
+    expect(result.current.config.mode).toBe("default")
+    expect(result.current.hasPendingChanges).toBe(false)
+  })
+
+  it("starts a fresh ACP scope in Ask mode", () => {
+    const { result } = renderHook(() => usePermissions("acp", "pending:1"))
+    expect(result.current.config.mode).toBe("default")
+    expect(result.current.hasPendingChanges).toBe(false)
+    expect(localStorage.getItem(PERMISSIONS_STORAGE_KEY)).toBeNull()
   })
 
   describe("initial state", () => {

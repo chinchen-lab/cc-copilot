@@ -74,6 +74,7 @@ export function MobileWorkspace({ navigation, sessionView, project, active }: Mo
     <BuiltInPanelServicesProvider value={{
       projectFilesRoot: project.projectFilesRoot ?? project.currentCwd ?? null,
       projectFilesRequest: project.projectFilesRequest,
+      projectFilesNavigationRef: project.projectFilesNavigationRef,
       backgroundAgents: project.backgroundAgents,
       searchInputRef: sessionView.searchInputRef,
       addProjectContext: (value) => composePrompt(formatProjectPromptContext(value)),

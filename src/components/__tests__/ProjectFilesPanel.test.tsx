@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useState } from "react"
+import ReactMarkdown from "react-markdown"
 import { ProjectFilesPanel } from "@/components/ProjectFilesPanel"
+import { markdownComponents, markdownUrlTransform } from "@/components/timeline/markdown-components"
+import { useProjectWorkspace } from "@/hooks/useProjectWorkspace"
+import { __resetFileOpenerForTest, openFile, setBuiltInEditorEnabled } from "@/lib/fileOpener"
 import readme from "../../../README.md?raw"
 
 const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }))
@@ -546,6 +551,49 @@ describe("ProjectFilesPanel", () => {
   })
 
   describe("routed open requests", () => {
+    it("keeps unsaved edits until a cross-root markdown link is confirmed", async () => {
+      function Workspace() {
+        const [activeWorkspacePanel, openWorkspacePanel] = useState<string | null>(null)
+        const project = useProjectWorkspace({
+          sessionId: null, sessionCwd: "/workspace/cogpit", pendingPath: null, sessionDirName: null,
+          pendingDirName: null, dashboardProject: null, supportsFileWorkspace: true, activeWorkspacePanel,
+          openWorkspacePanel, closeWorkspacePanel: () => openWorkspacePanel(null),
+        })
+        const root = project.projectFilesRoot
+        return (
+          <>
+            <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+              {"[Outside file](file:///workspace/other/outside.ts)"}
+            </ReactMarkdown>
+            {project.showProjectFiles && root && (
+              <ProjectFilesPanel key={root} cwd={root} onClose={() => openWorkspacePanel(null)}
+                navigationRef={project.projectFilesNavigationRef} openRequest={project.projectFilesRequest} />
+            )}
+          </>
+        )
+      }
+
+      setBuiltInEditorEnabled(true)
+      try {
+        const user = userEvent.setup()
+        render(<Workspace />)
+        act(() => openFile("/workspace/cogpit/src/App.tsx"))
+        const editor = await screen.findByRole("textbox", { name: "Editing src/App.tsx" })
+        fireEvent.change(editor, { target: { value: "unsaved edits" } })
+
+        await user.click(screen.getByRole("link", { name: "Outside file" }))
+        await user.click(await screen.findByRole("button", { name: "Keep editing" }))
+        expect(editor).toHaveValue("unsaved edits")
+        expect(screen.queryByRole("textbox", { name: "Editing outside.ts" })).toBeNull()
+
+        await user.click(screen.getByRole("link", { name: "Outside file" }))
+        await user.click(await screen.findByRole("button", { name: "Discard changes" }))
+        expect(await screen.findByRole("textbox", { name: "Editing outside.ts" })).toBeInTheDocument()
+      } finally {
+        __resetFileOpenerForTest()
+      }
+    })
+
     it("opens the requested file with the caret on the requested line", async () => {
       mocks.authFetch.mockImplementation((url: string) => {
         if (url.startsWith("/api/git-status")) return Promise.resolve(jsonResponse({ isRepository: false, files: [] }))

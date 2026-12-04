@@ -36,10 +36,12 @@ export function resolveHostPath(baseDir: string, relativePath: string): string {
   return `/${segments.join("/")}`
 }
 
-/** Collapse separators to "/" (Windows only) and drop any trailing slash. */
+/** Collapse Windows separators and preserve the slash on filesystem roots. */
 function normalize(path: string): string {
-  const unified = WINDOWS_PATH.test(path) ? path.replace(/\\/g, "/") : path
+  const isWindows = WINDOWS_PATH.test(path)
+  const unified = isWindows ? path.replace(/\\/g, "/") : path
   const trimmed = unified.replace(/\/+$/, "")
+  if (isWindows && trimmed.length === 2) return `${trimmed}/`
   return trimmed || "/"
 }
 
@@ -54,6 +56,7 @@ export function parentDirectory(path: string): string {
   const normalized = normalize(path)
   const separator = normalized.lastIndexOf("/")
   if (separator < 0) return normalized
+  if (separator === 2 && WINDOWS_PATH.test(normalized)) return normalized.slice(0, 3)
   return separator === 0 ? "/" : normalized.slice(0, separator)
 }
 
@@ -65,7 +68,7 @@ export function relativePathWithin(root: string, path: string): string | null {
   const comparableRoot = comparable(root)
   const comparablePath = comparable(path)
   if (comparableRoot === comparablePath) return ""
-  const prefix = comparableRoot === "/" ? "/" : `${comparableRoot}/`
+  const prefix = comparableRoot.endsWith("/") ? comparableRoot : `${comparableRoot}/`
   if (!comparablePath.startsWith(prefix)) return null
   return normalize(path).slice(prefix.length)
 }

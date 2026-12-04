@@ -10,6 +10,8 @@ describe("parentDirectory", () => {
 
   it("handles Windows separators", () => {
     expect(parentDirectory("C:\\repo\\src\\app.ts")).toBe("C:/repo/src")
+    expect(parentDirectory("C:\\README.md")).toBe("C:/")
+    expect(parentDirectory("C:/")).toBe("C:/")
   })
 
   it("returns a bare name unchanged", () => {
@@ -36,6 +38,9 @@ describe("relativePathWithin", () => {
 
   it("compares Windows paths case-insensitively", () => {
     expect(relativePathWithin("C:\\Repo", "c:\\repo\\src\\app.ts")).toBe("src/app.ts")
+    expect(relativePathWithin("C:/", "c:\\README.md")).toBe("README.md")
+    expect(relativePathWithin("C:\\", "c:/")).toBe("")
+    expect(relativePathWithin("C:/", "d:/README.md")).toBeNull()
   })
 
   it("keeps POSIX paths case-sensitive", () => {

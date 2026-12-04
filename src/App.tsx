@@ -1,4 +1,5 @@
 import { ConversationComposer } from "@/components/ConversationComposer"
+import { splitInstanceDirName } from "../shared/session/instances"
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, startTransition, lazy, Suspense } from "react"
 import { Loader2, AlertTriangle, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -244,6 +245,7 @@ export default function App() {
     showProjectFiles,
     projectFilesRoot,
     projectFilesRequest,
+    projectFilesNavigationRef,
     launchTerminalRequest,
     pendingProject,
     handleOpenTerminal,
@@ -375,7 +377,8 @@ export default function App() {
   const backgroundAgents = useBackgroundAgents(state.session?.cwd ?? null)
 
   // Permissions management
-  const perms = usePermissions(currentAgentKind)
+  const permissionScope = state.session?.sessionId ?? `pending:${state.sessionChangeKey}`
+  const perms = usePermissions(currentAgentKind, permissionScope)
   const permsSetMode = perms.setMode
 
   // Permission requests — SDK resolves canUseTool in-place, no retry needed
@@ -483,6 +486,7 @@ export default function App() {
     liveSessionsRefreshRef,
     pendingSessionInfo,
     pendingAgentKindChange,
+    pendingProviderSelect,
     handleStartNewSession,
     handleStartNewFolder,
   } = useProjectSessionLaunch({
@@ -1135,7 +1139,9 @@ export default function App() {
     <ChatInputSettings
       mobile={isMobile}
       agentKind={currentAgentKind}
+      instanceId={splitInstanceDirName(currentDirName).instanceId}
       onAgentKindChange={isNewSession ? pendingAgentKindChange : undefined}
+      onProviderSelect={isNewSession ? pendingProviderSelect : undefined}
       selectedModel={selectedModel}
       onModelChange={setSelectedModel}
       selectedEffort={effectiveEffort}
@@ -1306,6 +1312,7 @@ export default function App() {
             worktrees: worktreeData,
             projectFilesRoot,
             projectFilesRequest,
+            projectFilesNavigationRef,
             processPanel,
             backgroundAgents,
             hasFileChanges: hostFilesEnabled && hasFileChanges,
@@ -1380,6 +1387,7 @@ export default function App() {
             showProjectFiles: hostFilesEnabled && showProjectFiles,
             projectFilesRoot,
             projectFilesRequest,
+            projectFilesNavigationRef,
             launchTerminalRequest,
             pendingProject,
             onOpenTerminal: handleOpenTerminal,

@@ -3,16 +3,20 @@ import { useState } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { loadModelCatalog } from "@/hooks/useModelOptions"
+import type { AgentKind } from "@/lib/agents"
 
 /** Ask the installed providers again, bypassing both browser and server caches. */
-export function ModelCatalogRefresh() {
+export function ModelCatalogRefresh({ agentKind, instanceId = "default" }: { agentKind?: AgentKind; instanceId?: string }) {
   const { t } = useTranslation()
   const [refreshing, setRefreshing] = useState(false)
   const [failed, setFailed] = useState(false)
   const refresh = async () => {
     setRefreshing(true)
     setFailed(false)
-    try { await loadModelCatalog(true) }
+    try {
+      if (agentKind && instanceId !== "default") await loadModelCatalog(true, agentKind, instanceId)
+      else await loadModelCatalog(true)
+    }
     catch { setFailed(true) }
     finally { setRefreshing(false) }
   }

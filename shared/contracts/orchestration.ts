@@ -78,6 +78,7 @@ export interface DelegatedTask {
 export interface ProviderInstance {
   setupCommand?: string
   retired?: boolean
+  inheritHome?: boolean
   id: string
   agent: AgentKind
   label: string

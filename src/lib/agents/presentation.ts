@@ -84,7 +84,10 @@ export interface PermissionModeOption {
  * labelled the way that CLI's policy actually behaves.
  */
 const PERMISSION_MODES: Record<AgentKind, readonly PermissionModeOption[]> = {
-  acp: [{ value: "default", label: "Ask", description: "Use the provider’s permission requests" }],
+  acp: [
+    { value: "default", label: "Ask", description: "Use the provider’s permission requests" },
+    { value: "bypassPermissions", label: "Full access", description: "Automatically approve this session’s tool permission requests" },
+  ],
   claude: [
     { value: "default", label: "Ask", description: "Ask before sensitive actions" },
     { value: "plan", label: "Plan", description: "Read and plan without changing files" },

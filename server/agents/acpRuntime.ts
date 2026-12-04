@@ -3,15 +3,16 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { dirname } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { randomUUID } from "node:crypto"
-import { publishError, publishAgentProgress } from "../lib/streamBus"
+import { publishError, publishAgentProgress, publishTextDelta, completeMessage, clear as clearStream } from "../lib/streamBus"
 import { resolveAgentCommand } from "../lib/binaryResolver"
 import * as acp from "@agentclientprotocol/sdk"
-import { descriptorFor } from "../../shared/session/agent-descriptors"
+import { descriptorFor, type ModelOption } from "../../shared/session/agent-descriptors"
 import { acpStore } from "./acpStore"
 import { pluginSkillContext } from "../plugins/skillContext"
 import { AgentRuntimeError, reportSessionId, selectAvailableDecision, resolvedApproval, type AgentRuntime, type PendingApproval, type ApprovalDecision, type SendRequest, type TurnResult } from "./runtimeTypes"
 
-interface LiveSession { nativeId: string; cwd: string; filePath: string; running: boolean; terminalWritten?: boolean; loading?: boolean; preparing?: AbortController; completion?: Promise<TurnResult>; configOptions?: acp.SessionConfigOption[] }
+interface PendingBlock { kind: "text" | "thinking"; text: string; messageId: string }
+interface LiveSession { nativeId: string; cwd: string; filePath: string; running: boolean; fullAccess?: boolean; terminalWritten?: boolean; loading?: boolean; preparing?: AbortController; completion?: Promise<TurnResult>; configOptions?: acp.SessionConfigOption[]; pendingBlock?: PendingBlock }
 interface Permission { approval: PendingApproval; options: acp.PermissionOption[]; resolve: (value: acp.RequestPermissionResponse) => void; timer: ReturnType<typeof setTimeout> }
 const descriptor = descriptorFor("acp")
 const sessions = new Map<string, LiveSession>()
@@ -21,10 +22,13 @@ let connection: acp.ClientConnection | undefined
 let child: ChildProcessWithoutNullStreams | undefined
 let ready: Promise<acp.ClientConnection> | undefined
 let initialization: acp.InitializeResponse | undefined
+let modelCatalog: ModelOption[] | undefined
+let catalogRequest: Promise<ModelOption[]> | undefined
+let stopCatalogProbe: ((cause?: unknown) => void) | undefined
 let generation = 0
 let requests = 0
-async function bounded<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
-  const timer = setTimeout(() => lose(error(504, "ACP request timed out; inspect provider history before retrying")), milliseconds)
+async function bounded<T>(promise: Promise<T>, milliseconds: number, onTimeout = lose): Promise<T> {
+  const timer = setTimeout(() => onTimeout(error(504, "ACP request timed out; inspect provider history before retrying")), milliseconds)
   try { return await promise } finally { clearTimeout(timer) }
 }
 const error = (status: number, message: string) => new AgentRuntimeError(status, "ACP_ERROR", message)
@@ -33,10 +37,34 @@ function append(sessionId: string, value: object): void {
   if (!session) return
   appendFileSync(session.filePath, JSON.stringify({ ...value, sessionId, timestamp: new Date().toISOString(), uuid: randomUUID() }) + "\n", { mode: 0o600 })
 }
+function currentModelOf(session: LiveSession): string | undefined {
+  const option = session.configOptions?.find((value) => value.category === "model" && value.type === "select")
+  return option && option.type === "select" ? option.currentValue : undefined
+}
+function flushPendingBlock(sessionId: string, session: LiveSession): void {
+  const block = session.pendingBlock
+  if (!block) return
+  session.pendingBlock = undefined
+  if (block.text) {
+    const model = currentModelOf(session)
+    append(sessionId, {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        ...(model ? { model } : {}),
+        content: [block.kind === "thinking" ? { type: "thinking", thinking: block.text } : { type: "text", text: block.text }],
+      },
+    })
+  }
+  completeMessage(sessionId, block.messageId)
+}
 function finishPrompt(sessionId: string, session: LiveSession, result: string, isError: boolean): void {
   if (sessions.get(sessionId) !== session || session.terminalWritten) return
   session.terminalWritten = true
-  append(sessionId, { type: "assistant", message: { role: "assistant", content: [], stop_reason: "end_turn" } })
+  flushPendingBlock(sessionId, session)
+  clearStream(sessionId)
+  const model = currentModelOf(session)
+  append(sessionId, { type: "assistant", message: { role: "assistant", ...(model ? { model } : {}), content: [], stop_reason: "end_turn" } })
   append(sessionId, { type: "result", subtype: isError ? "error_during_execution" : "success", result })
 }
 function lose(cause: unknown): void {
@@ -52,41 +80,76 @@ function lose(cause: unknown): void {
   child?.kill()
   child = undefined
 }
+function spawnProvider() {
+  const executable = process.env.COGPIT_PROVIDER_EXECUTABLE
+  if (!executable) throw error(400, "Configure an ACP provider instance with its executable first")
+  const args: unknown = JSON.parse(process.env.COGPIT_PROVIDER_ARGS || "[]")
+  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) throw error(400, "Invalid ACP arguments")
+  const command = resolveAgentCommand(executable, args as string[])
+  const processChild = spawn(command.command, command.args, { shell: false, ...command.spawnOptions, stdio: ["pipe", "pipe", "pipe"], env: process.env })
+  let stderr = ""
+  processChild.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8192) })
+  const app = acp.client({ name: "cogpit" })
+  const open = () => app.connect(acp.ndJsonStream(
+    Writable.toWeb(processChild.stdin) as WritableStream<Uint8Array>,
+    Readable.toWeb(processChild.stdout) as ReadableStream<Uint8Array>,
+    { maxMessageBytes: 1024 * 1024 },
+  ))
+  return { processChild, app, open, exitError: () => error(502, stderr || "ACP process disconnected") }
+}
+async function initializeProvider(connected: acp.ClientConnection, onTimeout = lose): Promise<acp.InitializeResponse> {
+  const initialized = await bounded(connected.agent.request("initialize", {
+    protocolVersion: acp.PROTOCOL_VERSION,
+    clientInfo: { name: "cogpit", version: "1" },
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  }), 15000, onTimeout)
+  if (initialized.protocolVersion !== acp.PROTOCOL_VERSION) throw error(502, `Unsupported ACP protocol ${initialized.protocolVersion}`)
+  return initialized
+}
 async function connect(): Promise<acp.ClientConnection> {
   if (ready) return ready
   if (connection && !connection.signal.aborted) return connection
-  const executable = process.env.COGPIT_PROVIDER_EXECUTABLE
-  if (!executable) throw error(400, "Configure an ACP provider instance with its executable first")
   ready = (async () => {
     const currentGeneration = ++generation
-    const args: unknown = JSON.parse(process.env.COGPIT_PROVIDER_ARGS || "[]")
-    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) throw error(400, "Invalid ACP arguments")
-    const command = resolveAgentCommand(executable, args as string[])
-    const processChild = spawn(command.command, command.args, { shell: false, ...command.spawnOptions, stdio: ["pipe", "pipe", "pipe"], env: process.env })
+    const { processChild, app, open, exitError } = spawnProvider()
     child = processChild
-    let stderr = ""
-    processChild.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8192) })
     processChild.on("error", (cause) => { if (generation === currentGeneration) lose(cause) })
-    processChild.on("exit", () => { if (generation === currentGeneration) lose(error(502, stderr || "ACP process disconnected")) })
-    const app = acp.client({ name: "cogpit" })
+    processChild.on("exit", () => { if (generation === currentGeneration) lose(exitError()) })
     app.onNotification("session/update", ({ params }) => {
       if (generation !== currentGeneration) return
       const entry = [...sessions].find(([, session]) => session.nativeId === params.sessionId)
       if (!entry) return
-      if (entry[1].loading) return
-      const [id] = entry
+      const [id, session] = entry
+      if (session.loading) return
       const update = params.update
+      if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
+        session.configOptions = update.configOptions
+      }
       if (update.sessionUpdate === "tool_call_update") publishAgentProgress(id, update.toolCallId, update.title ?? update.status ?? "Working")
       append(id, { type: "acp_update", update })
       if ((update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") && update.content.type === "text") {
-        append(id, { type: "assistant", message: { role: "assistant", content: [update.sessionUpdate === "agent_thought_chunk" ? { type: "thinking", thinking: update.content.text } : { type: "text", text: update.content.text }] } })
+        const kind = update.sessionUpdate === "agent_thought_chunk" ? "thinking" : "text"
+        if (session.pendingBlock && session.pendingBlock.kind !== kind) flushPendingBlock(id, session)
+        if (!session.pendingBlock) session.pendingBlock = { kind, text: "", messageId: randomUUID() }
+        session.pendingBlock.text += update.content.text
+        if (kind === "text") publishTextDelta(id, session.pendingBlock.messageId, update.content.text)
       }
-      if (update.sessionUpdate === "tool_call") append(id, { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: update.toolCallId, name: update.title || update.kind || "Tool", input: update.rawInput ?? {} }] } })
-      if (update.sessionUpdate === "tool_call_update" && (update.status === "completed" || update.status === "failed")) append(id, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: update.toolCallId, content: JSON.stringify(update.rawOutput ?? update.content ?? []), is_error: update.status === "failed" }] } })
+      if (update.sessionUpdate === "tool_call") {
+        flushPendingBlock(id, session)
+        append(id, { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: update.toolCallId, name: update.title || update.kind || "Tool", input: update.rawInput ?? {} }] } })
+      }
+      if (update.sessionUpdate === "tool_call_update" && (update.status === "completed" || update.status === "failed")) {
+        flushPendingBlock(id, session)
+        append(id, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: update.toolCallId, content: JSON.stringify(update.rawOutput ?? update.content ?? []), is_error: update.status === "failed" }] } })
+      }
     })
     app.onRequest("session/request_permission", ({ params, requestId, signal }) => {
       const entry = [...sessions].find(([, session]) => session.nativeId === params.sessionId)
       if (!entry || generation !== currentGeneration || permissions.size >= 64) return { outcome: { outcome: "cancelled" } }
+      if (entry[1].fullAccess) {
+        const option = params.options.find((value) => value.kind === "allow_once") ?? params.options.find((value) => value.kind === "allow_always")
+        return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : { outcome: { outcome: "cancelled" } }
+      }
       const key = `${currentGeneration}:${JSON.stringify(requestId)}`
       const decisions: ApprovalDecision[] = params.options.flatMap((option) => option.kind === "allow_once" ? ["allow" as const] : option.kind === "allow_always" ? ["allow_always" as const] : ["deny" as const])
       return new Promise<acp.RequestPermissionResponse>((resolve) => {
@@ -97,13 +160,10 @@ async function connect(): Promise<acp.ClientConnection> {
         permissions.set(key, { approval: { timestamp: Date.now(), sessionId: entry[0], requestId: key, toolUseId: params.toolCall.toolCallId, toolName: params.toolCall.title || "Tool", input: { value: params.toolCall.rawInput ?? {} }, availableDecisions: [...new Set(decisions)] }, options: params.options, resolve: (value) => { signal.removeEventListener("abort", cancel); resolve(value) }, timer })
       })
     })
-    const stream = acp.ndJsonStream(Writable.toWeb(processChild.stdin) as WritableStream<Uint8Array>, Readable.toWeb(processChild.stdout) as ReadableStream<Uint8Array>, { maxMessageBytes: 1024 * 1024 })
-    const connected = app.connect(stream)
+    const connected = open()
     connection = connected
     void connected.closed.then(() => { if (generation === currentGeneration) lose(error(502, "ACP connection closed")) })
-    const initialized = await bounded(connected.agent.request("initialize", { protocolVersion: acp.PROTOCOL_VERSION, clientInfo: { name: "cogpit", version: "1" }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } }, { cancellationSignal: AbortSignal.timeout(15000) }), 15000)
-    if (initialized.protocolVersion !== acp.PROTOCOL_VERSION) throw error(502, `Unsupported ACP protocol ${initialized.protocolVersion}`)
-    initialization = initialized
+    initialization = await initializeProvider(connected)
     return connected
   })().catch((cause) => { lose(cause); throw cause })
   return ready
@@ -122,6 +182,11 @@ async function load(id: string, request: SendRequest): Promise<LiveSession> {
   try { const loaded = await bounded(connected.agent.request("session/load", { sessionId: session.nativeId, cwd: session.cwd, mcpServers: [] }, { cancellationSignal: AbortSignal.timeout(30000) }), 30000); session.configOptions = loaded.configOptions ?? undefined; session.loading = false } catch (cause) { sessions.delete(id); throw cause }
   return session
 }
+function mapPermissionMode(mode: string): string {
+  // Full access is a per-session client policy, not a process-wide CLI flag.
+  if (mode === "bypassPermissions") return "default"
+  return mode === "acceptEdits" ? "accept-edits" : mode
+}
 async function send(id: string, request: SendRequest) {
   if (request.onlyWhileRunning) return { delivery: "busy" as const }
   if (sending.has(id)) return { delivery: "busy" as const }
@@ -133,7 +198,12 @@ async function send(id: string, request: SendRequest) {
     if (session.running) return { delivery: "busy" as const }
     if (requests >= 64) throw error(429, "ACP request limit reached")
     if (request.images?.length && !initialization?.agentCapabilities?.promptCapabilities?.image) throw error(400, "This ACP provider does not accept images")
-    if (request.effort || request.fastMode || request.ultracode || request.mcpConfig || request.contextWindowTokens || (request.permissions?.mode && !["default", "manual", "auto"].includes(request.permissions.mode)) || request.permissions?.allowedTools?.length || request.permissions?.disallowedTools?.length) throw error(400, "These settings are not supported by this ACP provider")
+    const thoughtOption = session.configOptions?.find((value) => value.category === "thought_level" && value.type === "select")
+    const modeOption = session.configOptions?.find((value) => value.category === "mode" && value.type === "select")
+    const requestedMode = request.permissions?.mode ? mapPermissionMode(request.permissions.mode) : undefined
+    const modeOffered = Boolean(requestedMode && modeOption && selectOptions(modeOption).some((value) => value.value === requestedMode))
+    const effortOffered = Boolean(request.effort && thoughtOption && selectOptions(thoughtOption).some((value) => value.value === request.effort))
+    if ((request.effort && !effortOffered) || request.fastMode || request.ultracode || request.mcpConfig || request.contextWindowTokens || (request.permissions?.mode && !modeOffered && !["default", "manual", "auto", "bypassPermissions"].includes(request.permissions.mode)) || request.permissions?.allowedTools?.length || request.permissions?.disallowedTools?.length) throw error(400, "These settings are not supported by this ACP provider")
     const abort = new AbortController()
     preparation = { session, abort }
     session.preparing = abort; session.running = true; session.terminalWritten = true
@@ -143,11 +213,26 @@ async function send(id: string, request: SendRequest) {
       const result = await bounded(connection!.agent.request("session/set_config_option", { sessionId: session.nativeId, configId: option.id, value: request.model }), 15000)
       session.configOptions = result.configOptions
     }
+    if (request.effort && effortOffered) {
+      const option = session.configOptions?.find((value) => value.category === "thought_level" && value.type === "select")
+      if (option && option.type === "select" && option.currentValue !== request.effort) {
+        const result = await bounded(connection!.agent.request("session/set_config_option", { sessionId: session.nativeId, configId: option.id, value: request.effort }), 15000)
+        session.configOptions = result.configOptions
+      }
+    }
+    if (requestedMode && modeOffered) {
+      const option = session.configOptions?.find((value) => value.category === "mode" && value.type === "select")
+      if (option && option.type === "select" && option.currentValue !== requestedMode) {
+        const result = await bounded(connection!.agent.request("session/set_config_option", { sessionId: session.nativeId, configId: option.id, value: requestedMode }), 15000)
+        session.configOptions = result.configOptions
+      }
+    }
     if (abort.signal.aborted || sessions.get(id) !== session || !connection) return { delivery: "busy" as const }
     const instructions = await pluginSkillContext(session.cwd)
     if (abort.signal.aborted || sessions.get(id) !== session || !connection) return { delivery: "busy" as const }
     if (requests >= 64) throw error(429, "ACP request limit reached")
     session.preparing = undefined; preparation = undefined
+    if (request.permissions?.mode) session.fullAccess = request.permissions.mode === "bypassPermissions"
     session.terminalWritten = false
     requests++
     append(id, { type: "user", cwd: session.cwd, message: { role: "user", content: request.message ?? "" } })
@@ -169,6 +254,58 @@ async function send(id: string, request: SendRequest) {
 function selectOptions(option: acp.SessionConfigOption): acp.SessionConfigSelectOption[] {
   if (option.type !== "select") return []
   return option.options.flatMap((value) => "group" in value ? value.options : [value])
+}
+async function probeModelCatalog(): Promise<ModelOption[]> {
+  // Catalogue discovery can stall while a provider starts or closes its
+  // temporary session. Its connection only owns the probe.
+  const { processChild, open, exitError } = spawnProvider()
+  const probe = open()
+  const stop = (cause?: unknown) => {
+    probe.close(cause)
+    if (!processChild.killed && processChild.exitCode === null && processChild.signalCode === null) processChild.kill()
+  }
+  stopCatalogProbe = stop
+  processChild.on("error", stop)
+  processChild.on("exit", () => stop(exitError()))
+  try {
+    const initialized = await initializeProvider(probe, stop)
+    const session = await bounded(probe.agent.request("session/new", { cwd: process.cwd(), mcpServers: [] }), 30000, stop)
+    const options = session.configOptions ?? []
+    const model = options.find((option) => option.category === "model" && option.type === "select")
+    const thought = options.find((option) => option.category === "thought_level" && option.type === "select")
+    const fields = {
+      inputModalities: initialized.agentCapabilities?.promptCapabilities?.image ? ["text", "image"] : ["text"],
+      supportsEffort: thought?.type === "select",
+      ...(thought?.type === "select" && {
+        defaultReasoningEffort: thought.currentValue,
+        supportedReasoningEfforts: selectOptions(thought).map((option) => ({
+          value: option.value,
+          label: option.name,
+          ...(option.description ? { description: option.description } : {}),
+        })),
+      }),
+    }
+    if (initialized.agentCapabilities?.sessionCapabilities?.close) {
+      // The catalogue is already complete. A cleanup failure only ends the probe.
+      await bounded(probe.agent.request("session/close", { sessionId: session.sessionId }), 15000, stop).catch(() => {})
+    }
+    return [
+      { value: "", label: "Provider default", resolvedModel: model?.type === "select" ? model.currentValue : undefined, ...fields },
+      ...(model ? selectOptions(model).map((option) => ({ value: option.value, label: option.name, ...fields })) : []),
+    ]
+  } finally {
+    if (stopCatalogProbe === stop) stopCatalogProbe = undefined
+    stop()
+  }
+}
+function discoverModelCatalog(): Promise<ModelOption[]> {
+  if (catalogRequest) return catalogRequest
+  const request = probeModelCatalog().then((models) => {
+    if (catalogRequest === request) modelCatalog = models
+    return models
+  }).finally(() => { if (catalogRequest === request) catalogRequest = undefined })
+  catalogRequest = request
+  return request
 }
 async function respond(sessionId: string, requestId: string, decision: ApprovalDecision): Promise<boolean> {
   const pending = permissions.get(requestId)
@@ -193,7 +330,8 @@ export const acpRuntime: AgentRuntime = {
     mkdirSync(dirname(path.filePath), { recursive: true, mode: 0o700 })
     if (process.platform !== "win32") chmodSync(dirname(path.filePath), 0o700)
     writeFileSync(path.filePath, JSON.stringify({ type: "acp_session", sessionId: id, nativeSessionId: native.sessionId, cwd: request.cwd, timestamp: new Date().toISOString() }) + "\n", { mode: 0o600 })
-    sessions.set(id, { nativeId: native.sessionId, cwd: request.cwd, filePath: path.filePath, running: false, configOptions: native.configOptions ?? undefined })
+    const liveSession: LiveSession = { nativeId: native.sessionId, cwd: request.cwd, filePath: path.filePath, running: false, fullAccess: request.permissions?.mode === "bypassPermissions", configOptions: native.configOptions ?? undefined }
+    sessions.set(id, liveSession)
     reportSessionId(request, id)
     if (request.message || request.images?.length) { const outcome = await send(id, request); void outcome.completion?.catch(() => {}) }
     return { sessionId: id, dirName, ...path, initialContent: readFileSync(path.filePath, "utf8") }
@@ -217,7 +355,17 @@ export const acpRuntime: AgentRuntime = {
   async respondToAllApprovals(id, decision) { const values = this.listPendingApprovals(id); for (const value of values) if (!selectAvailableDecision(value.availableDecisions, decision)) throw error(400, "Permission decision is unavailable"); const resolved = []; for (const value of values) if (await respond(id, value.requestId, decision)) resolved.push(resolvedApproval(value)); return resolved },
   listPendingQuestions: () => [], answerQuestion: async () => null,
   async describeRuntime() { await connect(); return initialization },
-  async listModels() { const model = [...sessions.values()].flatMap((session) => session.configOptions ?? []).find((option) => option.category === "model" && option.type === "select"); return model ? [{ value: "", label: "Provider default", supportsEffort: false }, ...selectOptions(model).map((option) => ({ value: option.value, label: option.name, supportsEffort: false }))] : null },
+  async listModels(forceRefresh = false) {
+    // The unconfigured default runtime participates in the global catalog.
+    if (!process.env.COGPIT_PROVIDER_EXECUTABLE) return null
+    return forceRefresh || !modelCatalog ? discoverModelCatalog() : modelCatalog
+  },
   liveUsageRecords: async () => [], fork: async () => { throw error(400, "ACP native fork is unsupported") },
-  async shutdown() { lose(error(503, "ACP runtime stopped")) },
+  async shutdown() {
+    const cause = error(503, "ACP runtime stopped")
+    stopCatalogProbe?.(cause)
+    catalogRequest = undefined
+    modelCatalog = undefined
+    lose(cause)
+  },
 }

@@ -20,8 +20,13 @@ export function providerInstanceEnvironment(instance: ProviderInstance, dataRoot
   const descriptor = descriptorFor(instance.agent)
   const userRoot = join(instance.homeDir, "user")
   for (const directory of [userRoot, join(userRoot, ".config"), join(userRoot, ".cache"), join(userRoot, ".local/share"), join(userRoot, "tmp")]) mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const env: NodeJS.ProcessEnv = Object.fromEntries(["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ", "COGPIT_PORT"].flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []))
-  Object.assign(env, { HOME: userRoot, USERPROFILE: userRoot, XDG_CONFIG_HOME: join(userRoot, ".config"), XDG_CACHE_HOME: join(userRoot, ".cache"), XDG_DATA_HOME: join(userRoot, ".local/share"), TMPDIR: join(userRoot, "tmp"), TEMP: join(userRoot, "tmp"), TMP: join(userRoot, "tmp"), COGPIT_AGENT_WORKER: "1", COGPIT_AGENT_INSTANCE_ID: instance.id, COGPIT_WORKER_AGENT: instance.agent, COGPIT_WORKER_DATA_ROOT: join(instance.homeDir, "cogpit"), COGPIT_WORKER_CONFIG_PATH: join(instance.homeDir, "config.json"), COGPIT_ORCHESTRATION_ROOT: dataRoot, ELECTRON_RUN_AS_NODE: "1" })
+  const baseKeys = ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ", "COGPIT_PORT"]
+  const homeKeys = instance.inheritHome ? ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "TMPDIR", "TEMP", "TMP"] : []
+  const env: NodeJS.ProcessEnv = Object.fromEntries([...baseKeys, ...homeKeys].flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []))
+  Object.assign(env, {
+    ...(instance.inheritHome ? {} : { HOME: userRoot, USERPROFILE: userRoot, XDG_CONFIG_HOME: join(userRoot, ".config"), XDG_CACHE_HOME: join(userRoot, ".cache"), XDG_DATA_HOME: join(userRoot, ".local/share"), TMPDIR: join(userRoot, "tmp"), TEMP: join(userRoot, "tmp"), TMP: join(userRoot, "tmp") }),
+    COGPIT_AGENT_WORKER: "1", COGPIT_AGENT_INSTANCE_ID: instance.id, COGPIT_WORKER_AGENT: instance.agent, COGPIT_WORKER_DATA_ROOT: join(instance.homeDir, "cogpit"), COGPIT_WORKER_CONFIG_PATH: join(instance.homeDir, "config.json"), COGPIT_ORCHESTRATION_ROOT: dataRoot, ELECTRON_RUN_AS_NODE: "1",
+  })
   if (descriptor.cli.homeEnvVar) env[descriptor.cli.homeEnvVar] = instance.homeDir
   if (descriptor.cli.bundledBySdk) env.CLAUDE_CONFIG_DIR = instance.homeDir
   env.COGPIT_BROWSER_HOME = browserHome()
@@ -151,7 +156,7 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
       const accepted = await rpc<Awaited<ReturnType<AgentRuntime["answerQuestion"]>>>("answerQuestion", [native(id), requestId, answer])
       return accepted ? { ...accepted, onDelivered: () => { void rpc("commitAnswer", [native(id), requestId]).catch(() => {}) } } : null
     },
-    describeRuntime: (force) => rpc("describeRuntime", [force]), listModels: () => rpc("listModels", []),
+    describeRuntime: (force) => rpc("describeRuntime", [force]), listModels: (force) => rpc("listModels", [force]),
     async liveUsageRecords(alreadyCounted, sessionIds) {
       const counted = [...alreadyCounted].filter(([id]) => splitInstanceSessionId(id).instanceId === instance.id).map(([id, models]) => [native(id), [...models]])
       const ids = sessionIds ? [...sessionIds].filter((id) => splitInstanceSessionId(id).instanceId === instance.id).map(native) : null

@@ -337,7 +337,7 @@ export function registerConfigRoutes(use: UseFn) {
         networkPassword: config.networkPassword ? "set" : null,
         terminalApp: config.terminalApp || null,
         editorApp: config.editorApp || null,
-        useBuiltInEditor: config.useBuiltInEditor || false,
+        useBuiltInEditor: config.useBuiltInEditor,
         notificationsEnabled: config.notificationsEnabled !== false,
         desktopNotificationsEnabled: config.desktopNotificationsEnabled !== false,
         agentExecutable: config.agentExecutable ?? DEFAULT_EXECUTABLE_CHOICE,

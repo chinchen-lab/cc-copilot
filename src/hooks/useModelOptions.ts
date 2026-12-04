@@ -62,7 +62,11 @@ async function fetchModelCatalog(forceRefresh: boolean): Promise<void> {
  * CLI upgraded underneath a running app shows its new models within
  * `CATALOG_TTL_MS`. Any provider that fails keeps its static fallback list.
  */
-export function loadModelCatalog(forceRefresh = false): Promise<void> {
+export function loadModelCatalog(forceRefresh = false, agentKind?: AgentKind, instanceId = "default"): Promise<void> {
+  if (agentKind && instanceId !== "default") {
+    const key = JSON.stringify([scopeKey(), agentKind, instanceId])
+    return instanceCatalogFor(key, agentKind, instanceId).refresh(forceRefresh)
+  }
   if (catalogScope !== scopeKey()) { resetModelCatalogFetch(); resetDynamicModelOptions(); catalogScope = scopeKey() }
   if (inFlight) {
     // A manual refresh must still bypass the server cache after an ordinary
@@ -135,27 +139,46 @@ class InstanceCatalog {
   private options: readonly ModelOption[] = INSTANCE_DEFAULT_MODELS
   private readonly listeners = new Set<() => void>()
   private controller?: AbortController
+  private request?: Promise<void>
+  private refreshingForce = false
   private nextFetchAt = 0
   constructor(readonly key: string, readonly agent: AgentKind, readonly instanceId: string, readonly scope: string) {}
   snapshot = () => this.options
   private publish = () => { for (const listener of this.listeners) listener() }
   private invalidate = () => { this.controller?.abort(); this.options = INSTANCE_DEFAULT_MODELS; this.publish(); instanceCatalogs.delete(this.key) }
-  private refresh = () => {
-    if (this.instanceId === "default" || this.controller || Date.now() < this.nextFetchAt || this.scope !== scopeKey()) return
+  refresh = (forceRefresh = false): Promise<void> => {
+    if (this.instanceId === "default" || this.scope !== scopeKey()) return Promise.resolve()
+    if (this.request) {
+      if (forceRefresh && !this.refreshingForce) return this.request.then(() => this.refresh(true))
+      return forceRefresh ? this.request : this.request.catch(() => {})
+    }
+    if (!forceRefresh && Date.now() < this.nextFetchAt) return Promise.resolve()
     const controller = new AbortController(); this.controller = controller
-    void authFetch(`/api/models?instanceId=${encodeURIComponent(this.instanceId)}`, { signal: controller.signal }).then(async (response) => {
+    this.refreshingForce = forceRefresh
+    const url = `/api/models?instanceId=${encodeURIComponent(this.instanceId)}${forceRefresh ? "&refresh=1" : ""}`
+    const request = Promise.resolve().then(() => authFetch(url, { signal: controller.signal })).then(async (response) => {
       if (!response.ok) throw new Error("Model catalog unavailable")
       const data = await response.json() as Record<string, unknown>
       if (controller.signal.aborted || this.scope !== scopeKey()) return
-      if (isModelOptionArray(data[this.agent])) { this.options = data[this.agent] as ModelOption[]; this.publish() }
+      if (!isModelOptionArray(data[this.agent])) throw new Error("Model catalog unavailable")
+      this.options = data[this.agent] as ModelOption[]; this.publish()
       this.nextFetchAt = Date.now() + CATALOG_TTL_MS
-    }).catch(() => { this.nextFetchAt = Date.now() + CATALOG_RETRY_MS }).finally(() => { if (this.controller === controller) this.controller = undefined })
+    }).catch((error) => {
+      if (!controller.signal.aborted && this.scope === scopeKey()) this.nextFetchAt = Date.now() + CATALOG_RETRY_MS
+      if (forceRefresh) throw error
+    }).finally(() => {
+      if (this.controller === controller) this.controller = undefined
+      if (this.request === request) { this.request = undefined; this.refreshingForce = false }
+    })
+    this.request = request
+    return request
   }
+  private onFocus = () => { void this.refresh() }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     if (this.listeners.size === 1 && this.instanceId !== "default") {
-      this.refresh()
-      window.addEventListener("focus", this.refresh)
+      void this.refresh()
+      window.addEventListener("focus", this.onFocus)
       window.addEventListener("cogpit-identity-changed", this.invalidate)
       window.addEventListener("cogpit-device-scope-changed", this.invalidate)
     }
@@ -163,7 +186,7 @@ class InstanceCatalog {
       this.listeners.delete(listener)
       if (!this.listeners.size) {
         this.controller?.abort()
-        window.removeEventListener("focus", this.refresh)
+        window.removeEventListener("focus", this.onFocus)
         window.removeEventListener("cogpit-identity-changed", this.invalidate)
         window.removeEventListener("cogpit-device-scope-changed", this.invalidate)
         instanceCatalogs.delete(this.key)

@@ -18,7 +18,7 @@ describe("storedSettings", () => {
       networkAccess: true,
       terminalApp: undefined,
       editorApp: "Zed",
-      useBuiltInEditor: false,
+      useBuiltInEditor: undefined,
       notificationsEnabled: true,
       desktopNotificationsEnabled: true,
       agentExecutable: undefined,
@@ -30,6 +30,12 @@ describe("storedSettings", () => {
       .toMatchObject({ notificationsEnabled: false, desktopNotificationsEnabled: false })
     expect(storedSettings({ notificationsEnabled: true, desktopNotificationsEnabled: false }))
       .toMatchObject({ notificationsEnabled: true, desktopNotificationsEnabled: false })
+  })
+
+  it("preserves automatic editor routing and an explicit opt-out", () => {
+    expect(storedSettings({}).useBuiltInEditor).toBeUndefined()
+    expect(storedSettings({}, SAVED).useBuiltInEditor).toBe(false)
+    expect(storedSettings({ useBuiltInEditor: false }, { ...SAVED, useBuiltInEditor: true }).useBuiltInEditor).toBe(false)
   })
 })
 

@@ -104,6 +104,8 @@ export interface AgentCapabilities {
   /** Whether an unattended "auto" permission mode can be offered. */
   readonly autoPermissionMode: "never" | "per-model" | "always"
   readonly toolPermissionRules: boolean
+  /** A new session starts in Ask mode and does not inherit the device's permission preference. */
+  readonly sessionScopedPermissionMode?: true
   /** Whether composer settings take effect immediately or on the next turn. */
   readonly settingsApply: "live" | "next-turn"
   /**
@@ -1023,7 +1025,7 @@ const acp: AgentDescriptor = {
   launchArgs: { permissions: () => [], model: () => [], effort: () => [], fastTier: () => [] },
   cli: { ...copilot.cli, packageName: "", homebrew: null, wingetId: null, selfUpdate: null, requiresConfiguration: true, homeDirName: ".cogpit-acp", homeEnvVar: "COGPIT_ACP_HOME", homeIsDiscoverable: true, installMarker: "projects" },
   config: { ...copilot.config, rootDirName: ".cogpit-acp", instructions: [], settings: [], skillsDir: null },
-  capabilities: { ...copilot.capabilities, slashCommands: false, undo: false, redo: false, nativeRewind: false, nativeFork: false, midTurnSteering: false, activeNotifications: false, externalProcesses: false, autoPermissionMode: "never", toolPermissionRules: false, namedSessions: false },
+  capabilities: { ...copilot.capabilities, slashCommands: false, undo: false, redo: false, nativeRewind: false, nativeFork: false, midTurnSteering: false, activeNotifications: false, externalProcesses: false, autoPermissionMode: "never", toolPermissionRules: false, sessionScopedPermissionMode: true, namedSessions: false, tokenStreaming: true, imageInput: false },
 }
 
 // ── Registry ────────────────────────────────────────────────────────────────

@@ -238,6 +238,7 @@ function makeProps(
       showProjectFiles: false,
       projectFilesRoot: undefined,
       projectFilesRequest: null,
+      projectFilesNavigationRef: { current: null },
       launchTerminalRequest: 0,
       pendingProject: { path: null, dirName: null },
       onOpenTerminal: vi.fn(),

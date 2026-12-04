@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Duplex } from "node:stream"
 import { timingSafeEqual, randomBytes } from "node:crypto"
 import { getConfig } from "./config"
-import { requestTargetPath, sendJson, MAX_REQUEST_BODY_BYTES, type NextFn } from "./http"
+import { requestTargetPath, requestBodyLimit, sendJson, type NextFn } from "./http"
 import {
   SESSION_ABSOLUTE_TTL_MS,
   SESSION_IDLE_TTL_MS,
@@ -847,8 +847,9 @@ export function bodySizeLimit(req: IncomingMessage, res: ServerResponse, next: N
   if (req.method !== "POST" && req.method !== "PUT" && req.method !== "PATCH") return next()
 
   let size = 0
+  const maxBytes = requestBodyLimit(req.url ?? "/")
   const contentLength = parseInt(req.headers["content-length"] || "", 10)
-  if (contentLength > MAX_REQUEST_BODY_BYTES) {
+  if (contentLength > maxBytes) {
     res.statusCode = 413
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify({ error: "Request body too large" }))
@@ -860,7 +861,7 @@ export function bodySizeLimit(req: IncomingMessage, res: ServerResponse, next: N
     if (event === "data") {
       const wrapped = (chunk: Buffer | string) => {
         size += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length
-        if (size > MAX_REQUEST_BODY_BYTES) {
+        if (size > maxBytes) {
           res.statusCode = 413
           res.setHeader("Content-Type", "application/json")
           res.end(JSON.stringify({ error: "Request body too large" }))

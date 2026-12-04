@@ -62,19 +62,19 @@ export function PermissionPrompt({
         )}
       </AlertTitle>
 
-      <div className="col-start-2 mt-2 flex min-w-0 items-center gap-2">
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+      <div className="col-start-2 mt-2 flex min-w-0 flex-col gap-2">
+        <span className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">
           {request.toolName}
         </span>
         {request.summary && (
-          <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs text-foreground">
+          <code className="max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs break-words text-foreground [overflow-wrap:anywhere]">
             {request.summary}
           </code>
         )}
       </div>
 
       {onRespond && (answerable ? (
-        <div className="col-start-2 mt-3 flex items-center gap-2">
+        <div className="col-start-2 mt-3 flex flex-wrap items-center gap-2">
           {available.map(({ decision, label, variant }) => (
             <Button
               key={`${request.requestId}:${decision}`}

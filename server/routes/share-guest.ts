@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Readable } from "node:stream"
 import { agentKindForDirName } from "../../shared/session/agent-descriptors"
-import { MAX_REQUEST_BODY_BYTES, sendJson, withJsonBody, type Middleware, type UseFn } from "../http"
+import { MAX_MESSAGE_BODY_BYTES, sendJson, withJsonBody, type Middleware, type UseFn } from "../http"
 import { getRequestShareToken, validateShareToken } from "../security"
 import { getShareWithHash, type ShareRecord } from "../share/registry"
 import { markShareGuestRequest } from "../share/requestGuest"
@@ -175,7 +175,7 @@ export function registerShareGuestRoutes(use: UseFn) {
       message: body.message,
       images: body.images,
     },
-  }), MAX_REQUEST_BODY_BYTES)
+  }), MAX_MESSAGE_BODY_BYTES)
 
   guestPost(use, "/api/share/stop", (share) => ({
     handler: stop,

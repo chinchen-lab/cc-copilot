@@ -5,7 +5,7 @@ import type { useProcessPanel } from "@/hooks/useProcessPanel"
 import type { useSessionActions } from "@/hooks/useSessionActions"
 import type { ChatInputHandle } from "@/components/ChatInput"
 import type { DesktopPanels, DesktopWorktrees, SessionStartNavigation } from "./desktopTypes"
-import type { BuiltInEditorRequest } from "@/lib/fileOpener"
+import type { BuiltInEditorRequest, ProjectFilesNavigationGuard } from "@/lib/fileOpener"
 
 export type MobileSessionActions = Pick<
   ReturnType<typeof useSessionActions>,
@@ -55,6 +55,7 @@ export interface MobileProject {
   worktrees: DesktopWorktrees
   projectFilesRoot: string | undefined
   projectFilesRequest: BuiltInEditorRequest | null
+  projectFilesNavigationRef: RefObject<ProjectFilesNavigationGuard | null>
   processPanel: Pick<
     ReturnType<typeof useProcessPanel>,
     "handleToggleServer" | "handleServersChanged"

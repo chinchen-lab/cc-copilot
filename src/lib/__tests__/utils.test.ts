@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { cn, copyToClipboard, getEffortOptions, getModelOptions, normalizeEffortForAgent } from "../utils"
+import { cn, copyToClipboard, getEffortOptions, getModelOptions, normalizeEffortForAgent, supportsImageInput } from "../utils"
 
 const claude = getModelOptions("claude")
 const codex = getModelOptions("codex")
@@ -73,6 +73,15 @@ describe("normalizeEffortForAgent", () => {
 
   it("drops Ultra when the selected model does not support it", () => {
     expect(normalizeEffortForAgent("codex", codex, "ultra", "gpt-5.6-luna")).toBe("medium")
+  })
+})
+
+describe("supportsImageInput", () => {
+  it("waits for the configured provider to advertise image support", () => {
+    const providerDefault = { value: "", label: "Provider default" }
+    expect(supportsImageInput("acp", [providerDefault])).toBe(false)
+    expect(supportsImageInput("acp", [{ ...providerDefault, inputModalities: ["text"] }])).toBe(false)
+    expect(supportsImageInput("acp", [{ ...providerDefault, inputModalities: ["text", "image"] }])).toBe(true)
   })
 })
 

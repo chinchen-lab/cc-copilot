@@ -23,6 +23,18 @@ function request(
 }
 
 describe("PermissionRequestBar", () => {
+  it("keeps decisions separate from a long ACP title, command and explanation", () => {
+    const onRespond = vi.fn()
+    const title = "請確認是否允許執行以下操作。".repeat(200)
+    const command = "echo permission-request\n".repeat(300)
+    render(<PermissionRequestBar requests={[request({ toolName: title, input: { command }, description: title + "原因" })]} onRespond={onRespond} />)
+    expect(screen.getByText(title)).toBeInTheDocument()
+    const actions = screen.getByRole("group", { name: "Permission actions" })
+    expect(actions).not.toContainElement(screen.getByText(title))
+    fireEvent.click(screen.getByRole("button", { name: /^AllowA$/ }))
+    expect(onRespond).toHaveBeenCalledWith("approval-1", "allow")
+  })
+
   it("shows a request without decisions to a reader who cannot answer", () => {
     render(<PermissionRequestBar requests={[request(), request({ requestId: "second" })]} />)
 

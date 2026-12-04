@@ -94,12 +94,43 @@ describe("markdown file links", () => {
     expect(markdownUrlTransform("file:///Users/me/project/src/app.ts#L12-L20", "href")).toBe(
       "file:///Users/me/project/src/app.ts#L12-L20",
     )
-    expect(markdownUrlTransform("C:/repo/src/app.ts:42", "href")).toBe("C:/repo/src/app.ts:42")
-    expect(markdownUrlTransform("README.md:10", "href")).toBe("README.md:10")
+    expect(markdownUrlTransform("C:/repo/src/app.ts:42", "href")).toBe("file:///C:/repo/src/app.ts#L42")
+    expect(markdownUrlTransform("README.md:10", "href")).toBe("./README.md:10")
     expect(markdownUrlTransform("javascript:alert(1)", "href")).toBe("")
     expect(markdownUrlTransform("data:text/html,hi", "href")).toBe("")
     expect(markdownUrlTransform("foo.bar:alert(1)", "href")).toBe("")
+    expect(markdownUrlTransform("example:guide.txt:12", "href")).toBe("")
     expect(markdownUrlTransform("https://example.com/docs", "href")).toBe("https://example.com/docs")
+  })
+
+  it("prevents unknown URI schemes from reaching browser navigation without a base directory", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    try {
+      render(
+        <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+          {"[Guide](example:guide.txt:12)"}
+        </ReactMarkdown>,
+      )
+      fireEvent.click(screen.getByText("Guide"))
+      expect(open).not.toHaveBeenCalled()
+      expect(screen.queryByRole("link", { name: "Guide" })).not.toBeInTheDocument()
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it.each(["Dockerfile", "建置說明"])("opens an extensionless file reference to %s", (filename) => {
+    render(
+      <MarkdownLinkBaseDirContext.Provider value="/repo">
+        <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+          {`[Build](${filename}:12)`}
+        </ReactMarkdown>
+      </MarkdownLinkBaseDirContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole("link", { name: "Build" }))
+    expect(jsonFetch).toHaveBeenCalledWith("/api/open-in-editor", {
+      path: `/repo/${filename}`, mode: "file", line: 12, column: undefined,
+    })
   })
 
   it("opens file:// links directly in the right-side file workspace on self-hosted standalone", () => {
@@ -160,22 +191,25 @@ describe("markdown file links", () => {
     rememberServerMode("standalone")
 
     const origin = window.location.origin
-    const sameOriginFileUrl = `${origin}/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts#L18`
+    const cwd = "/Users/chingcheng/Desktop/special-ed-source"
+    const sameOriginFileUrl = `${origin}${cwd}/src/features/metro/MetroAudio.ts#L18`
 
-    expect(parseLocalFileHref(sameOriginFileUrl)).toEqual({
+    expect(parseLocalFileHref(sameOriginFileUrl, cwd)).toEqual({
       path: "/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts",
       line: 18,
       column: undefined,
     })
-    expect(parseLocalFileHref(`${origin}/api/config`)).toBeNull()
-    expect(parseLocalFileHref(`${origin}/shared/sess-1`)).toBeNull()
-    expect(parseLocalFileHref(`${origin}/-Users-foo/sess-1`)).toBeNull()
+    expect(parseLocalFileHref(`${origin}/api/config#L1`, "/")).toBeNull()
+    expect(parseLocalFileHref(`${origin}/shared/sess-1#L1`, "/")).toBeNull()
+    expect(parseLocalFileHref(`${origin}/-Users-foo/sess-1#L1`, "/")).toBeNull()
     expect(parseLocalFileHref("https://other-host.example/Users/me/file.ts")).toBeNull()
 
     render(
-      <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
-        {`[MetroAudio](/Users/chingcheng/Desktop/special-ed-source/src/features/metro/MetroAudio.ts) and [FullUrl](${sameOriginFileUrl})`}
-      </ReactMarkdown>,
+      <MarkdownLinkBaseDirContext.Provider value={cwd}>
+        <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+          {`[MetroAudio](${cwd}/src/features/metro/MetroAudio.ts) and [FullUrl](${sameOriginFileUrl})`}
+        </ReactMarkdown>
+      </MarkdownLinkBaseDirContext.Provider>,
     )
 
     const rootRelativeLink = screen.getByRole("link", { name: "MetroAudio" })
@@ -210,17 +244,24 @@ describe("markdown file links", () => {
     })
   })
 
-  it("continues opening web links in the browser", () => {
+  it.each([
+    "https://example.com/docs",
+    `${window.location.origin}/docs/getting-started`,
+    `${window.location.origin}/docs/example.ts#L18`,
+    `${window.location.origin}/repo/docs/getting-started`,
+  ])("continues opening the web link %s in the browser", (href) => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null)
     render(
-      <ReactMarkdown components={markdownComponents}>
-        {"[Open docs](https://example.com/docs)"}
-      </ReactMarkdown>,
+      <MarkdownLinkBaseDirContext.Provider value="/repo">
+        <ReactMarkdown components={markdownComponents} urlTransform={markdownUrlTransform}>
+          {`[Open docs](${href})`}
+        </ReactMarkdown>
+      </MarkdownLinkBaseDirContext.Provider>,
     )
 
     fireEvent.click(screen.getByRole("link", { name: "Open docs" }))
 
-    expect(open).toHaveBeenCalledWith("https://example.com/docs", "_blank", "noopener,noreferrer")
+    expect(open).toHaveBeenCalledWith(href, "_blank", "noopener,noreferrer")
     expect(jsonFetch).not.toHaveBeenCalled()
     open.mockRestore()
   })

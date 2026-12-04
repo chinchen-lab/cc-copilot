@@ -1,5 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react"
 import { AlertTriangle, ArrowLeft, FileCode2, FolderTree, GitBranch, MessageSquarePlus, RefreshCw, Save, Search, X } from "lucide-react"
 import ReactMarkdown from "react-markdown"
 import { Badge } from "@/components/ui/badge"
@@ -48,7 +48,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { authFetch } from "@/lib/auth"
-import type { BuiltInEditorRequest } from "@/lib/fileOpener"
+import type { BuiltInEditorRequest, ProjectFilesNavigationGuard } from "@/lib/fileOpener"
 import { fileTypeIcon } from "@/lib/fileTypeColors"
 import { matchesKeybinding } from "@/lib/keybindings"
 import { cn } from "@/lib/utils"
@@ -69,6 +69,7 @@ interface ProjectFilesPanelProps {
   onAddToPrompt?: (context: ProjectPromptContext) => void
   /** An "open this file" instruction routed here by {@link openFile}. */
   openRequest?: BuiltInEditorRequest | null
+  navigationRef?: Ref<ProjectFilesNavigationGuard>
 }
 
 interface ProjectFileData {
@@ -106,9 +107,10 @@ interface OpenTarget {
   line?: number
 }
 
-type PendingDiscard =
-  | { type: "file"; target: OpenTarget }
-  | { type: "close" }
+interface PendingDiscard {
+  destination?: string
+  proceed: () => void
+}
 
 /** Porcelain status letters, keyed by the most significant of the two columns. */
 const GIT_STATUS_STYLES: Record<string, { label: string; className: string }> = {
@@ -171,6 +173,7 @@ export function ProjectFilesPanel({
   onClose,
   onAddToPrompt,
   openRequest,
+  navigationRef,
 }: ProjectFilesPanelProps) {
   const { t } = useTranslation()
   const ignoredToggleId = useId()
@@ -210,6 +213,14 @@ export function ProjectFilesPanel({
   const [reviewComment, setReviewComment] = useState("")
   const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null)
   const dirty = selectedPath !== null && content !== savedContent
+  useImperativeHandle(navigationRef, () => (target, proceed) => {
+    if (dirty && target.root !== cwd) {
+      const destination = target.file ? resolveHostPath(target.root, target.file) : target.root
+      setPendingDiscard({ destination, proceed })
+      return
+    }
+    proceed()
+  }, [cwd, dirty])
   const changedFiles = useMemo(() => new Map(
     (gitStatus?.files ?? []).flatMap((file) => [
       [file.path, file] as const,
@@ -402,7 +413,7 @@ export function ProjectFilesPanel({
   /** Route a file through the unsaved-changes guard before opening it. */
   const requestOpen = useCallback((target: OpenTarget) => {
     if (dirty) {
-      setPendingDiscard({ type: "file", target })
+      setPendingDiscard({ destination: target.path, proceed: () => openFile(target) })
       return
     }
     openFile(target)
@@ -496,7 +507,7 @@ export function ProjectFilesPanel({
 
   const closePanel = useCallback(() => {
     if (dirty) {
-      setPendingDiscard({ type: "close" })
+      setPendingDiscard({ proceed: onClose })
       return
     }
     onClose()
@@ -504,14 +515,9 @@ export function ProjectFilesPanel({
 
   const confirmDiscard = useCallback(() => {
     if (!pendingDiscard) return
-    const action = pendingDiscard
     setPendingDiscard(null)
-    if (action.type === "file") {
-      openFile(action.target)
-      return
-    }
-    onClose()
-  }, [onClose, openFile, pendingDiscard])
+    pendingDiscard.proceed()
+  }, [pendingDiscard])
 
   const handleEditorKeyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Tab") return
@@ -997,8 +1003,8 @@ export function ProjectFilesPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Discard unsaved changes?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingDiscard?.type === "file"
-                ? t("Your edits to {0} will be lost when you open {1}.", { "0": selectedName ?? "this file", "1": pendingDiscard.target.path })
+              {pendingDiscard?.destination
+                ? t("Your edits to {0} will be lost when you open {1}.", { "0": selectedName ?? "this file", "1": pendingDiscard.destination })
                 : t("Your edits to {0} will be lost when you close the file workspace.", { "0": selectedName ?? "this file" })}
             </AlertDialogDescription>
           </AlertDialogHeader>

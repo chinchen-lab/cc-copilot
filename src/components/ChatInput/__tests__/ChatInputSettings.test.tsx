@@ -3,11 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event"
 import { ChatInputSettings } from "../ChatInputSettings"
 import { resetDynamicModelOptions, setDynamicModelOptions } from "@/lib/utils"
+import { _resetProviderInstancesForTest } from "@/hooks/useProviderInstances"
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   resetDynamicModelOptions()
+  _resetProviderInstancesForTest()
 })
 
 function openModelPicker(name: RegExp | string) {
@@ -16,6 +18,59 @@ function openModelPicker(name: RegExp | string) {
 }
 
 describe("ChatInputSettings", () => {
+  it.each([false, true])("offers full access for ACP, mobile=%s", async (mobile) => {
+    const user = userEvent.setup()
+    const onPermissionModeChange = vi.fn()
+    render(<ChatInputSettings mobile={mobile} agentKind="acp" selectedModel="" onModelChange={vi.fn()}
+      selectedEffort="" onEffortChange={vi.fn()} permissionMode="default" onPermissionModeChange={onPermissionModeChange} isNewSession />)
+    if (mobile) {
+      await user.click(screen.getByRole("button", { name: "Session controls" }))
+      const accessPolicy = await screen.findByRole("combobox", { name: "Access policy" })
+      accessPolicy.focus()
+      await user.keyboard("{ArrowDown}")
+      await user.click(await screen.findByRole("option", { name: "Full access" }))
+    } else {
+      await user.click(screen.getByRole("button", { name: "Permissions: Ask" }))
+      await user.click(screen.getByRole("radio", { name: /Full access/ }))
+    }
+    expect(onPermissionModeChange).toHaveBeenCalledWith("bypassPermissions")
+  })
+
+  it.each([false, true])("selects and refreshes models from the configured ACP instance, mobile=%s", async (mobile) => {
+    const user = userEvent.setup()
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      const models = [{ value: "", label: "Provider default" }, { value: "model-a", label: "Model A" }]
+      if (url.includes("refresh=1")) models.push({ value: "model-b", label: "Model B" })
+      const body = url === "/api/provider-instances"
+        ? { instances: [{ id: "agy-select", agent: "acp", label: "Antigravity (agy)" }], administer: true }
+        : { acp: models }
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })
+    })
+    const onModelChange = vi.fn()
+    try {
+      render(<ChatInputSettings mobile={mobile} agentKind="acp" instanceId="agy-select"
+        selectedModel="" onModelChange={onModelChange} selectedEffort="" onEffortChange={vi.fn()} isNewSession />)
+      if (mobile) {
+        await user.click(screen.getByRole("button", { name: "Session controls" }))
+        await user.click(screen.getByRole("combobox", { name: "Model" }))
+        await user.click(await screen.findByRole("option", { name: "Model A" }))
+      } else {
+        openModelPicker(/^ACP/)
+        await user.click(await screen.findByRole("radio", { name: "Model A" }))
+      }
+      expect(onModelChange).toHaveBeenCalledWith("model-a")
+      await user.click(screen.getByRole("button", { name: "Refresh models" }))
+      if (mobile) {
+        await user.click(screen.getByRole("combobox", { name: "Model" }))
+        expect(await screen.findByRole("option", { name: "Model B" })).toBeInTheDocument()
+      } else {
+        expect(await screen.findByRole("radio", { name: "Model B" })).toBeInTheDocument()
+      }
+      expect(fetchSpy.mock.calls.some(([input]) => String(input) === "/api/models?instanceId=agy-select&refresh=1")).toBe(true)
+    } finally { fetchSpy.mockRestore() }
+  })
+
   it.each([false, true])("edits context tokens beside model settings, mobile=%s", async (mobile) => {
     const onChange = vi.fn()
     render(<ChatInputSettings mobile={mobile} agentKind="codex" selectedModel="" onModelChange={vi.fn()}
@@ -616,5 +671,40 @@ describe("ChatInputSettings", () => {
     fireEvent.change(within(panel).getByRole("searchbox", { name: "Filter servers" }), { target: { value: "server-8" } })
     expect(within(panel).getAllByRole("checkbox")).toHaveLength(1)
     expect(within(panel).getByRole("checkbox", { name: "server-8" })).toBeInTheDocument()
+  })
+
+  it("offers configured ACP provider instances in the provider picker and hides unconfigured ACP default", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url === "/api/provider-instances") {
+        return new Response(JSON.stringify({
+          instances: [{ id: "agy-1", agent: "acp", label: "Antigravity (agy)", homeDir: "/tmp/p", createdAt: 1 }],
+          administer: true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } })
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } })
+    })
+    const onProviderSelect = vi.fn()
+    try {
+      render(
+        <ChatInputSettings
+          agentKind="claude"
+          instanceId="default"
+          onProviderSelect={onProviderSelect}
+          selectedModel=""
+          onModelChange={vi.fn()}
+          selectedEffort="high"
+          onEffortChange={vi.fn()}
+          isNewSession
+        />,
+      )
+      const panel = openModelPicker(/^Claude · Default · High$/)
+      expect(within(panel).queryByRole("radio", { name: "ACP" })).not.toBeInTheDocument()
+      const agyOption = await within(panel).findByRole("radio", { name: "Antigravity (agy)" })
+      fireEvent.click(agyOption)
+      expect(onProviderSelect).toHaveBeenCalledWith("acp", "agy-1")
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })

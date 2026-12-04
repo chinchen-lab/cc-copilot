@@ -7,6 +7,7 @@ import { ProjectSwitcherList, useProjectList } from "@/components/ProjectSwitche
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
+import { instanceDirName, splitInstanceDirName } from "../../../shared/session/instances"
 import { agentKindForDirName, projectDirNameFor, type AgentKind } from "@/lib/agents"
 import { projectName } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -59,9 +60,16 @@ export function HomeComposer({ recent, start }: { recent: readonly HomeProject[]
   const chooseFolder = (cwd: string) => choose(projectDirNameFor(start.defaultAgentKind, cwd), cwd)
   /** The same folder under another agent; a folder the app cannot name has no agent to switch. */
   const cwd = project?.cwd
-  const switchAgent = project && cwd
-    ? (kind: AgentKind) => setPicked({ ...project, dirName: projectDirNameFor(kind, cwd) })
+  const switchProvider = project && cwd
+    ? (kind: AgentKind, instanceId: string) => {
+        const nativeDirName = projectDirNameFor(kind, cwd)
+        setPicked({
+          ...project,
+          dirName: instanceId === "default" ? nativeDirName : instanceDirName(instanceId, nativeDirName),
+        })
+      }
     : undefined
+  const switchAgent = switchProvider ? (kind: AgentKind) => switchProvider(kind, "default") : undefined
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
     if (!project || !message) return
@@ -126,7 +134,9 @@ export function HomeComposer({ recent, start }: { recent: readonly HomeProject[]
               <ChatInputSettings
                 isNewSession
                 agentKind={agentKindForDirName(project.dirName)}
+                instanceId={splitInstanceDirName(project.dirName).instanceId}
                 onAgentKindChange={switchAgent}
+                onProviderSelect={switchProvider}
                 selectedModel={start.model.selectedModel}
                 onModelChange={start.model.onModelChange}
                 selectedEffort={start.model.selectedEffort}

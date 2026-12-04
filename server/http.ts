@@ -13,11 +13,21 @@ export type UseFn = (path: string, handler: Middleware) => void
 const DEFAULT_MAX_REQUEST_BODY_BYTES = 64 * 1024
 
 /**
- * Ceiling enforced by the global bodySizeLimit middleware, and the cap a route
- * must opt into to accept a pasted image — DEFAULT_MAX_REQUEST_BODY_BYTES is
- * sized for small JSON.
+ * Default ceiling enforced by bodySizeLimit. Routes reading larger JSON must
+ * also opt into their body cap — DEFAULT_MAX_REQUEST_BODY_BYTES is small JSON.
  */
 export const MAX_REQUEST_BODY_BYTES = 5 * 1024 * 1024
+
+/** Multiple compressed images share one JSON body; bound their combined upload. */
+export const MAX_MESSAGE_BODY_BYTES = 50 * 1024 * 1024
+
+/** Only message uploads need the larger ceiling; other API limits stay unchanged. */
+export function requestBodyLimit(rawTarget: string): number {
+  const path = requestTargetPath(rawTarget)
+  return path && /^(?:\/hub\/[^/]+)?\/api\/(?:send-message|create-and-send|share\/send-message)\/?$/i.test(path)
+    ? MAX_MESSAGE_BODY_BYTES
+    : MAX_REQUEST_BODY_BYTES
+}
 
 export class HttpBodyError extends Error {
   constructor(

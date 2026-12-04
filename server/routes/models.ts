@@ -51,14 +51,15 @@ export function registerModelRoutes(use: UseFn) {
   // static list for that agent.
   use("/api/models", async (req, res, next) => {
     if (req.method !== "GET") return next()
-    const instanceId = new URL(req.url || "/", "http://localhost").searchParams.get("instanceId")
+    const params = new URL(req.url || "/", "http://localhost").searchParams
+    const instanceId = params.get("instanceId")
+    const forceRefresh = params.get("refresh") === "1"
     if (instanceId && instanceId !== "default") {
       const runtime = allRuntimes().find((value) => value.instanceId === instanceId)
       if (!runtime) { res.statusCode = 404; res.end(JSON.stringify({ error: "Provider instance not found" })); return }
-      try { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ ...emptyCatalog(), [runtime.kind]: await runtimeFor(runtime.kind, instanceId).listModels() })) } catch { res.statusCode = 502; res.end(JSON.stringify({ error: "Provider catalog unavailable" })) }
+      try { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ ...emptyCatalog(), [runtime.kind]: await runtimeFor(runtime.kind, instanceId).listModels(forceRefresh) })) } catch { res.statusCode = 502; res.end(JSON.stringify({ error: "Provider catalog unavailable" })) }
       return
     }
-    const forceRefresh = (req.url || "").includes("refresh=1")
     const catalog = await getModelCatalog(forceRefresh)
     res.statusCode = 200
     res.setHeader("Content-Type", "application/json")

@@ -21,7 +21,7 @@ export function storedSettings(settings: ClientSettings, current?: AppConfig | n
     networkAccess: !!settings.networkAccess,
     terminalApp: settings.terminalApp || undefined,
     editorApp: settings.editorApp || undefined,
-    useBuiltInEditor: !!settings.useBuiltInEditor,
+    useBuiltInEditor: typeof settings.useBuiltInEditor === "boolean" ? settings.useBuiltInEditor : current?.useBuiltInEditor,
     notificationsEnabled: (settings.notificationsEnabled ?? current?.notificationsEnabled) !== false,
     desktopNotificationsEnabled: (settings.desktopNotificationsEnabled ?? current?.desktopNotificationsEnabled) !== false,
     agentExecutable: parseExecutableChoice(settings.agentExecutable),

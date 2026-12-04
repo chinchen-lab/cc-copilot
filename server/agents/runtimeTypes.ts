@@ -274,7 +274,7 @@ export interface AgentRuntime {
    * Models the CLI offers right now, or null when it cannot be asked (missing,
    * offline, erroring) so the caller keeps whatever list it last had.
    */
-  listModels(): Promise<ModelOption[] | null>
+  listModels(forceRefresh?: boolean): Promise<ModelOption[] | null>
   /**
    * Usage from sessions this runtime holds open that has not reached their
    * transcripts yet, from those in `sessionIds` alone when it is given. A

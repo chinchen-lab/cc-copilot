@@ -121,39 +121,39 @@ export function PermissionRequestBar({ requests, responding, onRespond, onRespon
   const isMulti = remaining > 1
 
   return (
-    <div className="motion-slide-down-in border-b border-warning/20 bg-warning/5">
-      <div className="flex items-center gap-3 px-4 py-2.5">
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-md bg-warning/10 text-warning">
+    <div className="motion-slide-down-in flex max-h-[min(24rem,50dvh)] min-w-0 flex-col border-b border-warning/20 bg-warning/5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 items-start gap-2">
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning">
             <Shield className="size-4" />
           </div>
-          <div className="flex items-center gap-1.5">
-            <Icon className="size-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-foreground">{meta.label}</span>
+          <div className="flex min-w-0 flex-1 items-start gap-1.5">
+            <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 whitespace-pre-wrap text-sm font-medium break-words text-foreground [overflow-wrap:anywhere]">{meta.label}</span>
           </div>
+          {isMulti && (
+            <Badge variant="outline" className="shrink-0 tabular-nums">
+              +{remaining - 1} {t(" more")}
+            </Badge>
+          )}
         </div>
 
         {detail && (
-          <div className="min-w-0 flex-1">
-            <code className="block truncate rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs text-muted-foreground">
+          <div className="mt-2 min-w-0">
+            <code className="block whitespace-pre-wrap rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">
               {detail}
             </code>
           </div>
         )}
 
         {rationale && rationale !== detail && (
-          <p className="hidden max-w-64 truncate text-xs text-muted-foreground xl:block" title={rationale}>
+          <p className="mt-2 whitespace-pre-wrap text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">
             {rationale}
           </p>
         )}
-
-        {isMulti && (
-          <Badge variant="outline" className="shrink-0 tabular-nums">
-            +{remaining - 1} {t(" more")}
-          </Badge>
-        )}
-
-        <div className="flex shrink-0 items-center gap-1.5">
+      </div>
+      {answerable && (
+        <div role="group" aria-label={t("Permission actions")} className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-warning/10 px-3 py-2 sm:px-4">
           {canDeny && (
             <Button
               key={current.requestId}
@@ -216,7 +216,7 @@ export function PermissionRequestBar({ requests, responding, onRespond, onRespon
             </span>
           )}
         </div>
-      </div>
+      )}
     </div>
   )
 }

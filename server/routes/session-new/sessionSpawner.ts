@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { AGENT_KINDS, type AgentKind } from "../../../shared/session/agent-descriptors"
 import type { ImageAttachment, StartSessionRequest } from "../../agents/runtimes"
-import { MAX_REQUEST_BODY_BYTES, sendJson, withJsonBody, type UseFn } from "../../http"
+import { MAX_MESSAGE_BODY_BYTES, sendJson, withJsonBody, type UseFn } from "../../http"
 import { ErrorCodes, RouteError, sendError } from "../../lib/routeError"
 import { createSession, type CreateSessionInput } from "../../lib/sessionCreate"
 import { authorizeSession, getRequestPrincipal, markDecided, startTurn } from "../../edition"
@@ -121,6 +121,6 @@ export function registerCreateAndSendRoute(use: UseFn) {
           scope: getRequestPrincipal(req)?.userId ?? "local",
         },
       })
-    }, { maxBytes: MAX_REQUEST_BODY_BYTES })
+    }, { maxBytes: MAX_MESSAGE_BODY_BYTES })
   })
 }

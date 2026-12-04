@@ -6,6 +6,7 @@ import {
   resolveBuiltInEditorTarget,
   type BuiltInEditorRequest,
   type FileOpenTarget,
+  type ProjectFilesNavigationGuard,
   type ProjectRef,
 } from "@/lib/fileOpener"
 import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
@@ -55,6 +56,7 @@ export function useProjectWorkspace({
   const [rightWorkspace, setRightWorkspace] = useState<RightWorkspace | null>(null)
   const [launchTerminalRequest, setLaunchTerminalRequest] = useState(0)
   const requestTokenRef = useRef(0)
+  const projectFilesNavigationRef = useRef<ProjectFilesNavigationGuard>(null)
 
   const currentCwd = sessionCwd ?? pendingPath ?? undefined
   const showPreview = Boolean(
@@ -138,17 +140,21 @@ export function useProjectWorkspace({
     if (!supportsFileWorkspace) return false
     const resolved = resolveBuiltInEditorTarget(target, currentCwd)
     if (!resolved) return false
-    requestTokenRef.current += 1
-    const token = requestTokenRef.current
-    startTransition(() => setRightWorkspace({
-      kind: "project-files",
-      root: resolved.root,
-      anchorCwd: currentCwd ?? null,
-      request: resolved.file
-        ? { file: resolved.file, mode: resolved.mode, line: resolved.line, token }
-        : null,
-    }))
-    openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles)
+    const open = () => {
+      const token = ++requestTokenRef.current
+      startTransition(() => setRightWorkspace({
+        kind: "project-files",
+        root: resolved.root,
+        anchorCwd: currentCwd ?? null,
+        request: resolved.file
+          ? { file: resolved.file, mode: resolved.mode, line: resolved.line, token }
+          : null,
+      }))
+      openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles)
+    }
+    const guard = projectFilesNavigationRef.current
+    if (guard) guard(resolved, open)
+    else open()
     return true
   }, [currentCwd, openWorkspacePanel, supportsFileWorkspace])
 
@@ -167,6 +173,7 @@ export function useProjectWorkspace({
     ),
     projectFilesRoot: projectFiles?.root,
     projectFilesRequest: projectFiles?.request ?? null,
+    projectFilesNavigationRef,
     launchTerminalRequest,
     pendingProject,
     handleOpenTerminal,

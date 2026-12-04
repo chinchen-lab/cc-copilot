@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
+import { _resetProviderInstancesForTest } from "@/hooks/useProviderInstances"
 import { NO_CAPABILITIES } from "../../../../shared/contracts/identity"
 import { LANGUAGE_KEY, setLanguage } from "@/lib/i18n/language"
+import { rememberServerMode } from "@/lib/serverMode"
 
-afterEach(() => { act(() => setLanguage("en")); localStorage.removeItem(LANGUAGE_KEY); __resetCapabilitiesForTest(); window.history.replaceState(null, "", "/") })
+afterEach(() => { act(() => setLanguage("en")); localStorage.removeItem(LANGUAGE_KEY); __resetCapabilitiesForTest(); _resetProviderInstancesForTest(); window.history.replaceState(null, "", "/") })
 
 const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch }))
@@ -21,7 +23,7 @@ const SAVED_CONFIG = {
   networkPassword: null,
   terminalApp: "",
   editorApp: "cursor",
-  useBuiltInEditor: false,
+  useBuiltInEditor: false as boolean | undefined,
   notificationsEnabled: undefined as boolean | undefined,
   desktopNotificationsEnabled: undefined as boolean | undefined,
 }
@@ -49,6 +51,9 @@ function mockConfig(overrides: Partial<typeof SAVED_CONFIG> = {}, accounts: unkn
     if (url === "/api/shares") return Promise.resolve({ ok: true, json: async () => [] })
     if (url === "/api/agent-executable/claude") {
       return Promise.resolve({ ok: true, json: async () => EXECUTABLE_REPORT })
+    }
+    if (url === "/api/provider-instances") {
+      return Promise.resolve({ ok: true, json: async () => ({ instances: [], administer: true }) })
     }
     throw new Error(`Unexpected request: ${url}`)
   })
@@ -123,6 +128,24 @@ describe("ConfigDialog editor routing", () => {
     expect(screen.getByRole("checkbox", { name: /Open files in CC-Copilot/ })).toBeChecked()
     // Nothing changed yet, so there is nothing to save.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+  })
+
+  it("shows the standalone default and saves an explicit opt-out", async () => {
+    const user = userEvent.setup()
+    rememberServerMode("standalone")
+    try {
+      mockConfig({ useBuiltInEditor: undefined })
+      const { onSaved } = renderDialog()
+      const checkbox = screen.getByRole("checkbox", { name: /Open files in CC-Copilot/ })
+      await waitFor(() => expect(checkbox).toBeChecked())
+      await user.click(checkbox)
+      await user.click(screen.getByRole("button", { name: "Save" }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalled())
+      const save = mocks.authFetch.mock.calls.find(([, init]) => init?.method === "POST")
+      expect(JSON.parse(save?.[1]?.body as string)).toMatchObject({ useBuiltInEditor: false })
+    } finally {
+      rememberServerMode(null)
+    }
   })
 })
 
@@ -323,6 +346,7 @@ describe("ConfigDialog language preference", () => {
     fireEvent.change(input, { target: { value: "my-editor --wait" } })
     fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "zh-TW" } })
     expect(screen.getByRole("combobox", { name: "語言" })).toHaveValue("zh-TW")
+    expect(screen.getByRole("tab", { name: "ACP 代理" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "儲存" })).toBeInTheDocument()
     expect(input).toHaveValue("my-editor --wait")
     expect(onSaved).not.toHaveBeenCalled()
@@ -417,5 +441,43 @@ describe("ConfigDialog categories", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "zh-TW" } })
     expect(screen.getByRole("combobox", { name: "語言" })).toHaveValue("zh-TW")
     expect(screen.getByRole("slider", { name: "文字大小" })).toBeEnabled()
+  })
+
+  it("creates an ACP agent instance from the Antigravity preset", async () => {
+    const user = userEvent.setup()
+    let instances: Array<Record<string, unknown>> = []
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent-accounts/claude") return Promise.resolve({ ok: true, json: async () => ({ status: "missing" }) })
+      if (url === "/api/config") return Promise.resolve({ ok: true, json: async () => SAVED_CONFIG })
+      if (url === "/api/shares") return Promise.resolve({ ok: true, json: async () => [] })
+      if (url === "/api/agent-executable/claude") return Promise.resolve({ ok: true, json: async () => EXECUTABLE_REPORT })
+      if (url === "/api/provider-instances" && init?.method === "POST") {
+        const body = JSON.parse(init.body as string) as Record<string, unknown>
+        const created = { id: "agy-1", agent: body.agent, label: body.label, executable: body.executable, args: body.args, inheritHome: body.inheritHome, homeDir: "/tmp/p", createdAt: 1 }
+        instances = [created]
+        return Promise.resolve({ ok: true, json: async () => ({ instance: created }) })
+      }
+      if (url === "/api/provider-instances") return Promise.resolve({ ok: true, json: async () => ({ instances, administer: true }) })
+      throw new Error(`Unexpected request: ${url}`)
+    })
+
+    renderDialog()
+    await user.click(screen.getByRole("tab", { name: "ACP agents" }))
+    await user.click(screen.getByRole("button", { name: "Preset: agy (Antigravity)" }))
+    await user.click(screen.getByRole("button", { name: "Add ACP agent" }))
+
+    await waitFor(() => {
+      const post = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/provider-instances" && call[1]?.method === "POST")
+      expect(post).toBeTruthy()
+      expect(JSON.parse(post?.[1]?.body as string)).toEqual({
+        action: "create",
+        agent: "acp",
+        label: "Antigravity (agy)",
+        executable: "agy",
+        args: ["acp"],
+        inheritHome: true,
+      })
+    })
+    expect(await screen.findByText("Antigravity (agy)")).toBeInTheDocument()
   })
 })

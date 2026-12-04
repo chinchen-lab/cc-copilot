@@ -16,7 +16,9 @@ interface DesktopChatInputSettingsProps extends CommonSettingsControlProps {
 /** The composer's bottom row: session controls on the left, the model picker beside Send. */
 export function DesktopChatInputSettings({
   agentKind,
+  instanceId = "default",
   onAgentKindChange,
+  onProviderSelect,
   selectedModel,
   resolvedDefaultName,
   modelOptions,
@@ -96,7 +98,9 @@ export function DesktopChatInputSettings({
 
       <ModelPicker
         agentKind={agentKind}
+        instanceId={instanceId}
         onAgentKindChange={onAgentKindChange}
+        onProviderSelect={onProviderSelect}
         selectedModel={selectedModel}
         resolvedDefaultName={resolvedDefaultName}
         modelOptions={modelOptions}

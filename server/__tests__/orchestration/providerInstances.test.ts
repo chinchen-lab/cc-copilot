@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { readFile, writeFile } from "node:fs/promises"
 import { resolve, join } from "node:path"
-import { createProviderInstance } from "../../agents/instanceConfigurations"
+import { createProviderInstance, providerSetupCommand } from "../../agents/instanceConfigurations"
 import { createInstanceRuntime, providerInstanceEnvironment } from "../../agents/instanceRuntime"
 import { createInstanceStore } from "../../agents/instanceStores"
 import { descriptorFor } from "../../../shared/session/agent-descriptors"
@@ -25,6 +25,102 @@ async function instance(label: string, args: string[] = []) {
 }
 async function until(predicate: () => boolean, timeout = 10000) { const deadline = Date.now() + timeout; while (!predicate()) { if (Date.now() > deadline) throw new Error("Provider state did not arrive"); await new Promise((resolve) => setTimeout(resolve, 20)) } }
 describe("provider instances and ACP", () => {
+  it("auto-approves full-access sessions while keeping Ask sessions and later turns supervised", async () => {
+    const account = await instance("Session permissions")
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const request = { cwd, dirName: descriptorFor("acp").dirName.encode(cwd) }
+    const full = await account.runtime.start({ ...request, permissions: { mode: "bypassPermissions" } })
+    const ask = await account.runtime.start(request)
+    const [automatic, supervised] = await Promise.all([
+      account.runtime.send(full.sessionId, { message: "permission" }),
+      account.runtime.send(ask.sessionId, { message: "permission" }),
+    ])
+    expect(await automatic.completion).toMatchObject({ isError: false })
+    await until(() => account.runtime.listPendingApprovals(ask.sessionId).length === 1)
+    expect(account.runtime.listPendingApprovals(full.sessionId)).toEqual([])
+    expect(await readFile(full.filePath, "utf8")).toContain("native-allow-42")
+    expect(await readFile(full.filePath, "utf8")).not.toContain("native-always-42")
+    const pending = account.runtime.listPendingApprovals(ask.sessionId)[0]!
+    await account.runtime.respondToApproval(ask.sessionId, pending.requestId, "deny")
+    await supervised.completion
+
+    const reverted = await account.runtime.send(full.sessionId, { message: "permission", permissions: { mode: "default" } })
+    await until(() => account.runtime.listPendingApprovals(full.sessionId).length === 1)
+    const next = account.runtime.listPendingApprovals(full.sessionId)[0]!
+    await account.runtime.respondToApproval(full.sessionId, next.requestId, "deny")
+    await reverted.completion
+    expect(await readFile(full.filePath, "utf8")).toContain("native-deny-42")
+
+    const upgraded = await account.runtime.send(ask.sessionId, { message: "permission", permissions: { mode: "bypassPermissions" } })
+    expect(await upgraded.completion).toMatchObject({ isError: false })
+    expect(account.runtime.listPendingApprovals()).toEqual([])
+  }, 20000)
+
+  it("does not invent an approval option when a full-access provider offers only rejection", async () => {
+    const account = await instance("No allowable decision", ["--deny-only"])
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const started = await account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd), permissions: { mode: "bypassPermissions" } })
+    const sent = await account.runtime.send(started.sessionId, { message: "permission" })
+    await sent.completion
+    expect(await readFile(started.filePath, "utf8")).toContain("cancelled")
+    expect(account.runtime.listPendingApprovals()).toEqual([])
+  }, 20000)
+
+  it.each([{ args: [] }, { args: ["--no-close"] }])("discovers models before the first conversation without adding a transcript ($args)", async ({ args }) => {
+    const account = await instance("Model discovery", [...args, "--with-thought-level"])
+    const [models, concurrent] = await Promise.all([account.runtime.listModels(), account.runtime.listModels()])
+    expect(models).toEqual(concurrent)
+    expect(models?.map((option) => option.value)).toEqual(["", "fixture-default", "fixture-alt"])
+    expect(models?.[0]).toMatchObject({ resolvedModel: "fixture-default", defaultReasoningEffort: "high" })
+    expect(account.runtime.listActive()).toEqual([])
+    expect(await account.store.listSessionFiles()).toEqual([])
+    const userHome = join(account.configuration.homeDir, "user")
+    expect(await readFile(join(userHome, ".fixture-session-counter"), "utf8")).toBe("1")
+    if (!args.length) expect(await readFile(join(userHome, ".fixture-closed-session"), "utf8")).toBe("same-native-id")
+    await account.runtime.listModels()
+    expect(await readFile(join(userHome, ".fixture-session-counter"), "utf8")).toBe("1")
+    await account.runtime.listModels(true)
+    expect(await readFile(join(userHome, ".fixture-session-counter"), "utf8")).toBe("2")
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const started = await account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd) })
+    const sent = await account.runtime.send(started.sessionId, { message: "settings", model: "fixture-alt", effort: "low" })
+    expect(await sent.completion).toMatchObject({ isError: false })
+    const content = parseSession(await readFile(started.filePath, "utf8")).turns.flatMap((turn) => turn.assistantText).join("")
+    expect(JSON.parse(content)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "model", currentValue: "fixture-alt" }),
+      expect.objectContaining({ id: "thought_level", currentValue: "low" }),
+    ]))
+    await writeFile(join(userHome, ".fixture-extra-model"), "fixture-new-default")
+    expect((await account.runtime.listModels())?.[0]).toMatchObject({ resolvedModel: "fixture-default" })
+    const refreshed = await account.runtime.listModels(true)
+    expect(refreshed?.[0]).toMatchObject({ resolvedModel: "fixture-new-default", defaultReasoningEffort: "high" })
+    expect(refreshed?.map((option) => option.value)).toContain("fixture-new-default")
+    expect(account.runtime.hasSession(started.sessionId)).toBe(true)
+  }, 20000)
+
+  it("keeps a running turn alive when the catalogue probe times out closing", async () => {
+    const account = await instance("Slow catalogue cleanup", ["--stall-close"])
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const started = await account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd) })
+    const turn = await account.runtime.send(started.sessionId, { message: "wait" })
+    try {
+      const models = await account.runtime.listModels(true)
+      expect(models?.[0]).toMatchObject({ resolvedModel: "fixture-default" })
+      expect(account.runtime.activity(started.sessionId).running).toBe(true)
+    } finally {
+      await account.runtime.interrupt(started.sessionId)
+      await turn.completion
+    }
+    expect(account.runtime.hasSession(started.sessionId)).toBe(true)
+  }, 35000)
+
+  it.each([false, true])("reports image capability for a provider with no model picker (images=%s)", async (image) => {
+    const account = await instance("Fixed model", image ? ["--fixed-model", "--images"] : ["--fixed-model"])
+    expect(await account.runtime.listModels()).toMatchObject([
+      { value: "", inputModalities: image ? ["text", "image"] : ["text"] },
+    ])
+  }, 20000)
+
   it.each(["interrupt", "stop"] as const)("does not submit a prompt when %s arrives during plugin skill loading", async action => {
     const account = await instance("Canceled preparation")
     const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
@@ -168,4 +264,38 @@ describe("provider instances and ACP", () => {
     expect(restored.match(/"subtype":"error_during_execution"/g)).toHaveLength(1)
     expect(deriveSessionStatus(parseSession(restored).rawMessages).status).toBe("completed")
   }, 20000)
+
+  it("coalesces streamed text chunks into one assistant block, forwards live deltas, and honors thought_level when offered", async () => {
+    const account = await instance("Streaming", ["--with-thought-level"])
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const started = await account.runtime.start({ cwd, dirName: descriptorFor("acp").dirName.encode(cwd) })
+    const events: StreamBusEvent[] = []
+    const unsubscribe = subscribe(started.sessionId, (event) => events.push(event))
+    try {
+      const models = await account.runtime.listModels()
+      expect(models?.[0]?.supportsEffort).toBe(true)
+      expect(models?.[0]?.supportedReasoningEfforts?.map((option) => option.value)).toEqual(["low", "high"])
+      const sent = await account.runtime.send(started.sessionId, { message: "chunks", effort: "low" })
+      expect(await sent.completion).toMatchObject({ isError: false })
+      const parsed = parseSession(await readFile(started.filePath, "utf8"))
+      expect(parsed.turns[0]?.assistantText).toEqual(["Hello, streaming world!"])
+      expect(events.some((event) => event.type === "stream_delta")).toBe(true)
+    } finally { unsubscribe() }
+  }, 20000)
+
+  it("supports inheritHome on ACP instances while keeping transcript home isolated", async () => {
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const configuration = await createProviderInstance({
+      agent: "acp",
+      label: "Host ACP",
+      executable: "bun",
+      args: [resolve("server/__tests__/fixtures/acp-agent.mjs")],
+      inheritHome: true,
+    })
+    expect(configuration.inheritHome).toBe(true)
+    expect(providerSetupCommand(configuration)).toBe("")
+    const env = providerInstanceEnvironment(configuration, cwd)
+    expect(env.HOME).toBe(process.env.HOME)
+    expect(env.COGPIT_ACP_HOME).toBe(configuration.homeDir)
+  })
 })

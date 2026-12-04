@@ -142,6 +142,7 @@ describe("WorkspaceActivityBar", () => {
       services: {
         projectFilesRoot: "/repo",
         projectFilesRequest: null,
+        projectFilesNavigationRef: { current: null },
         backgroundAgents: [],
         searchInputRef: { current: null },
         addProjectContext: vi.fn(),
@@ -176,7 +177,7 @@ describe("WorkspaceActivityBar", () => {
           panels={panels} context={context} activePanel={panels[0]}
           expanded={expanded} onToggleExpanded={() => setExpanded(!expanded)}
           services={{
-            projectFilesRoot: "/repo", projectFilesRequest: null, backgroundAgents: [],
+            projectFilesRoot: "/repo", projectFilesRequest: null, projectFilesNavigationRef: { current: null }, backgroundAgents: [],
             searchInputRef: { current: null }, addProjectContext: vi.fn(), jumpToTurn: vi.fn(),
             toggleServer: vi.fn(), serversChanged: vi.fn(), loadSession: vi.fn(),
             worktrees: { worktrees: [], loading: false, refetch: vi.fn() },

@@ -9,7 +9,7 @@ import { imagesRefusal } from "./imageAttachments"
 import { admitSessionCommand } from "../lib/durableSend"
 import {
   HttpBodyError,
-  MAX_REQUEST_BODY_BYTES,
+  MAX_MESSAGE_BODY_BYTES,
   readJsonBody,
   sendJson,
   type UseFn,
@@ -42,7 +42,7 @@ export function registerSessionSendRoutes(use: UseFn) {
       let parsed: SendBody
       try {
         parsed = await readJsonBody<SendBody>(req, {
-          maxBytes: MAX_REQUEST_BODY_BYTES,
+          maxBytes: MAX_MESSAGE_BODY_BYTES,
         })
         sessionId = parsed.sessionId as string
         if (!sessionId || (!parsed.message && (!parsed.images || parsed.images.length === 0))) {
