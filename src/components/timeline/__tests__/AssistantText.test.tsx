@@ -42,6 +42,12 @@ describe("AssistantText", () => {
     expect(screen.getByText("max")).toBeInTheDocument()
   })
 
+  it("shows dot-versioned Copilot model ids with their minor version", () => {
+    render(<AssistantText text="hi" model="claude-opus-5.5" />)
+
+    expect(screen.getByText("Opus 5.5")).toBeInTheDocument()
+  })
+
   it("hides the whole header row in compact mode", () => {
     render(<AssistantText text="hi" model="claude-opus-5" effort="xhigh" compact />)
 

@@ -37,7 +37,21 @@ describe("shortenModel", () => {
     expect(shortenModel("claude-opus-4-8")).toBe("Opus 4.8")
     expect(shortenModel("claude-opus-4-6-20250115")).toBe("Opus 4.6")
     expect(shortenModel("claude-opus-5")).toBe("Opus 5")
+    expect(shortenModel("claude-opus-5-20260501")).toBe("Opus 5")
     expect(shortenModel("claude-opus-future")).toBe("Opus")
+  })
+
+  it("keeps dot-, space-, and underscore-separated minor versions (e.g. Copilot and custom model ids)", () => {
+    expect(shortenModel("claude-opus-5.5")).toBe("Opus 5.5")
+    expect(shortenModel("claude-opus-5.5[1m]")).toBe("Opus 5.5 1M")
+    expect(shortenModel("claude-opus-5.5-fast")).toBe("Opus 5.5")
+    expect(shortenModel("anthropic/claude-opus-5.5")).toBe("Opus 5.5")
+    expect(shortenModel("Claude Opus 5.5")).toBe("Opus 5.5")
+    expect(shortenModel("claude-opus-5_5")).toBe("Opus 5.5")
+    expect(shortenModel("claude-opus-4.6")).toBe("Opus 4.6")
+    expect(shortenModel("claude-sonnet-4.5")).toBe("Sonnet 4.5")
+    expect(shortenModel("claude-haiku-4.5")).toBe("Haiku 4.5")
+    expect(shortenModel("claude-fable-5.1")).toBe("Fable 5.1")
   })
 
   it("handles sonnet and haiku ids the same way", () => {

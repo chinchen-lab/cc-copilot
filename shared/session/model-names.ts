@@ -15,7 +15,7 @@ export function shortenModel(model: string): string {
   const id = lower.replace(/\[[^\]]*\]$/, "")
 
   for (const family of MODEL_FAMILIES) {
-    const match = id.match(new RegExp(`${family}(?:-(\\d+)(?:-(\\d{1,2}))?(?!\\d))?`))
+    const match = id.match(new RegExp(`${family}(?:[-_ ]?(\\d+)(?:[-._](\\d{1,2}))?(?!\\d))?`))
     if (!match) continue
     const version = match[1] ? ` ${match[1]}${match[2] ? `.${match[2]}` : ""}` : ""
     return `${capitalize(family)}${version}${context}`
