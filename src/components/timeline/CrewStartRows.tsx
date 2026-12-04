@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown"
 import type { ToolCall } from "../../../shared/session/types"
 import { getCommandText } from "../../../shared/session/toolSummary"
 import { useSessionPeek, type SessionPeek } from "@/hooks/useSessionPeek"
+import { useTranslation } from "@/hooks/useTranslation"
 import { parseAgentKind, DEFAULT_AGENT_KIND } from "@/lib/agents"
 import { crewStarts, startDetails, startedIds, startMessage, type CrewInvocation } from "@/lib/crewCommands"
 import { previewLine } from "@/lib/textPreview"
@@ -60,18 +61,19 @@ function crewStartState(toolCall: ToolCall, failed: boolean, peek: SessionPeek, 
 }
 
 function CrewStartRow({ toolCall, invocation, sessionId, isAgentActive, expandToolPayloads }: CrewStartProps & { invocation: CrewInvocation; sessionId: string | undefined }) {
+  const { t } = useTranslation()
   const peek = useSessionPeek(sessionId ?? null)
   const brief = useMemo(() => startMessage(invocation, getCommandText(toolCall.input)), [invocation, toolCall.input])
   const details = startDetails(invocation)
   const failed = toolCall.result !== null && !sessionId && toolCallFailed(toolCall)
   const state = crewStartState(toolCall, failed, peek, isAgentActive)
   const kind = peek.kind ?? parseAgentKind(invocation.flags.agent, DEFAULT_AGENT_KIND)
-  const title = peek.title ?? invocation.flags.name ?? "New session"
+  const title = peek.title ?? invocation.flags.name ?? t("New session")
   return (
     <SessionRow
       kind={kind}
       state={state}
-      statusLabel={failed ? "Couldn't start" : peek.activity ?? undefined}
+      statusLabel={failed ? t("Couldn't start") : peek.activity ?? undefined}
       title={title}
       preview={previewLine(brief || peek.firstMessage || "") || details.join(" · ")}
       time={toolCall.timestamp}
@@ -79,8 +81,8 @@ function CrewStartRow({ toolCall, invocation, sessionId, isAgentActive, expandTo
       detail={(
         <div className="flex flex-col gap-1.5 border-l border-border/60 pl-3">
           {details.length > 0 && <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>}
-          {brief ? <Markdown text={brief} className="max-h-80" /> : <p className="text-xs text-muted-foreground">The brief was read from a file.</p>}
-          <DetailFold label="Command">
+          {brief ? <Markdown text={brief} className="max-h-80" /> : <p className="text-xs text-muted-foreground">{t("The brief was read from a file.")}</p>}
+          <DetailFold label={t("Command")}>
             <ToolCallCard toolCall={toolCall} expandToolPayloads={expandToolPayloads} isAgentActive={isAgentActive} />
           </DetailFold>
         </div>

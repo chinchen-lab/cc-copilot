@@ -32,6 +32,7 @@ import { useAppContext } from "@/contexts/AppContext"
 import { useCapability } from "@/hooks/useCapability"
 import { useCogpitUpdate } from "@/hooks/useCogpitUpdate"
 import { useCan } from "@/hooks/useCapability"
+import { useTranslation } from "@/hooks/useTranslation"
 import { shortcutLabel } from "@/lib/keybindings"
 import { useSimpleView } from "@/lib/simpleView"
 import { copyToClipboard } from "@/lib/utils"
@@ -62,6 +63,7 @@ export function AppMenu({
   monitorOpen,
   onMonitorOpenChange,
 }: AppMenuProps) {
+  const { t } = useTranslation()
   const can = useCan()
   const { config: { networkUrl } } = useAppContext()
   const canViewUsage = useCapability("viewUsage")
@@ -72,7 +74,7 @@ export function AppMenu({
   function handleCopyNetworkUrl(): void {
     if (!networkUrl) return
     void copyToClipboard(networkUrl).then((ok) => {
-      if (ok) toast.success("Copied network URL")
+      if (ok) toast.success(t("Copied network URL"))
     })
   }
 
@@ -80,7 +82,7 @@ export function AppMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon-sm" aria-label="Settings and more" title="Settings and more" className="rounded-md" />}
+          render={<Button variant="ghost" size="icon-sm" aria-label={t("Settings and more")} title={t("Settings and more")} className="rounded-md" />}
         >
           <Settings data-icon="inline-start" />
         </DropdownMenuTrigger>
@@ -88,24 +90,24 @@ export function AppMenu({
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onOpenCommandPalette}>
               <Search />
-              Search and commands
+              {t("Search and commands")}
               <span className="ml-auto pl-2 font-mono text-[11px] text-muted-foreground">
                 {shortcutLabel("commandPalette")}
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onOpenSettings}>
               <Settings />
-              Settings
+              {t("Settings")}
             </DropdownMenuItem>
             {can("configWrite") && (
               <>
                 <DropdownMenuItem onClick={onOpenPlugins}>
                   <Puzzle />
-                  Plugins
+                  {t("Plugins")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onOpenAgentFiles}>
                   <SlidersHorizontal />
-                  Agent files
+                  {t("Agent files")}
                 </DropdownMenuItem>
               </>
             )}
@@ -114,25 +116,25 @@ export function AppMenu({
           <DropdownMenuGroup>
             <DropdownMenuItem role="menuitemcheckbox" aria-checked={simple} onClick={() => setSimple(!simple)}>
               <Sparkle />
-              Simple view
+              {t("Simple view")}
               {simple && <Check className="ml-auto" />}
             </DropdownMenuItem>
             {canViewUsage && (
               <DropdownMenuItem onClick={() => setUsageOpen(true)}>
                 <ChartColumn />
-                Usage &amp; cost…
+                {t("Usage & cost…")}
               </DropdownMenuItem>
             )}
             {!simple && (
               <DropdownMenuItem onClick={() => onMonitorOpenChange(true)}>
                 <Activity />
-                Server monitor…
+                {t("Server monitor…")}
               </DropdownMenuItem>
             )}
             {networkUrl && (
               <DropdownMenuItem onClick={handleCopyNetworkUrl}>
                 <Globe className="text-success" />
-                Copy network URL
+                {t("Copy network URL")}
                 <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">
                   {networkUrl}
                 </span>
@@ -141,23 +143,23 @@ export function AppMenu({
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Help &amp; docs</DropdownMenuLabel>
+            <DropdownMenuLabel>{t("Help & docs")}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer")}>
               <BookOpen />
-              Documentation
+              {t("Documentation")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onOpenKeyboardShortcuts}>
               <Keyboard />
-              Keyboard shortcuts
+              {t("Keyboard shortcuts")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => window.open(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer")}>
               <Bug />
-              Report an issue
+              {t("Report an issue")}
             </DropdownMenuItem>
             {update.status === "available" && (
               <DropdownMenuItem onClick={() => window.open(update.url, "_blank", "noopener,noreferrer")}>
                 <ArrowUpRight />
-                Cogpit v{update.version} release notes
+                {t("Cogpit v{0} release notes", { 0: update.version })}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -167,7 +169,7 @@ export function AppMenu({
               <DropdownMenuGroup>
                 <DropdownMenuItem variant="destructive" onClick={onKillAll} disabled={killing}>
                   <Skull />
-                  {killing ? "Stopping processes…" : "Stop all agent processes"}
+                  {killing ? t("Stopping processes…") : t("Stop all agent processes")}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </>

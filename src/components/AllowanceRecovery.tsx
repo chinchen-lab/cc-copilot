@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { RateLimitBanner } from "@/components/RateLimitBanner"
+import { useTranslation } from "@/hooks/useTranslation"
 import { authFetch } from "@/lib/auth"
 import { jsonEqual } from "@/lib/jsonEqual"
 import type { RateLimitBlock } from "../../shared/session/rateLimit"
@@ -18,17 +19,18 @@ interface Props {
   canResume: boolean
 }
 
-function runText(run: NonNullable<RecoveryStatus["run"]>): string {
-  if (run.state === "held" || run.command?.state === "held") return run.reason ?? run.command?.error ?? "Recovery is held. Review the session and reauthorize to continue."
-  if (run.state === "scheduled") return `Resume is scheduled for ${new Date(run.dueAt).toLocaleString()}.`
-  if (run.state === "admitting") return "Preparing the authorized continuation…"
-  if (run.state === "admitted") return run.command && ["dispatching", "delivered"].includes(run.command.state) ? "Continuation has started. Use Stop to end the session." : "Continuation is in the session queue."
-  if (run.state === "completed") return "The authorized continuation was delivered."
-  return run.reason ?? `Recovery ${run.state}.`
+function runText(run: NonNullable<RecoveryStatus["run"]>, t: (source: string, params?: Record<string, unknown>) => string): string {
+  if (run.state === "held" || run.command?.state === "held") return run.reason ?? run.command?.error ?? t("Recovery is held. Review the session and reauthorize to continue.")
+  if (run.state === "scheduled") return t("Resume is scheduled for {0}.", { 0: new Date(run.dueAt).toLocaleString() })
+  if (run.state === "admitting") return t("Preparing the authorized continuation…")
+  if (run.state === "admitted") return run.command && ["dispatching", "delivered"].includes(run.command.state) ? t("Continuation has started. Use Stop to end the session.") : t("Continuation is in the session queue.")
+  if (run.state === "completed") return t("The authorized continuation was delivered.")
+  return run.reason ?? t("Recovery {0}.", { 0: run.state })
 }
 
 /** Server state survives tab closure and restarts; no client timer dispatches work. */
 export function AllowanceRecovery({ sessionId, block, canResume, className, ...banner }: Props) {
+  const { t } = useTranslation()
   const [snapshot, setSnapshot] = useState<{ sessionId: string; data: RecoveryStatus } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -123,19 +125,19 @@ export function AllowanceRecovery({ sessionId, block, canResume, className, ...b
   return (
     <div className={className}>
       <RateLimitBanner block={visibleBlock} {...banner}>
-        <div className="flex flex-col items-start gap-2" aria-label="Usage limit recovery" aria-busy={busy}>
+        <div className="flex flex-col items-start gap-2" aria-label={t("Usage limit recovery")} aria-busy={busy}>
           {data?.offer && canResume && !active && (
             <>
-              <span>Send once after reset: “{data.message}” New work, pending input, archiving or changed access cancels recovery.</span>
-              {data.support === "none" && <span>This server requires you to return and reauthorize after reset.</span>}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("enable") }}>Resume when limit resets</Button>
+              <span>{t("Send once after reset: “{0}” New work, pending input, archiving or changed access cancels recovery.", { 0: data.message })}</span>
+              {data.support === "none" && <span>{t("This server requires you to return and reauthorize after reset.")}</span>}
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("enable") }}>{t("Resume when limit resets")}</Button>
             </>
           )}
-          {run && <span>{runText(run)}</span>}
+          {run && <span>{runText(run, t)}</span>}
           {active && canResume && cancellable && (
             <div className="flex flex-wrap gap-2">
-              {held && <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("reauthorize") }}>Reauthorize continuation</Button>}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("cancel") }}>Cancel scheduled resume</Button>
+              {held && <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("reauthorize") }}>{t("Reauthorize continuation")}</Button>}
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => { void action("cancel") }}>{t("Cancel scheduled resume")}</Button>
             </div>
           )}
           {error && <span role="alert">{error}</span>}

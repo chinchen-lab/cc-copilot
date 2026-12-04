@@ -11,6 +11,7 @@ import { useAppContext } from "@/contexts/AppContext"
 import { useSessionControls } from "@/contexts/SessionContext"
 import { useSessionInventoryOptional } from "@/contexts/SessionInventoryContext"
 import { useEditionUi } from "@/edition/hooks"
+import { useTranslation } from "@/hooks/useTranslation"
 import { agentKindForDirName } from "@/lib/agents"
 
 interface AppDockProps {
@@ -47,6 +48,7 @@ export function AppDock({
   onLogout,
   onOpenMainView,
 }: AppDockProps) {
+  const { t } = useTranslation()
   const { config: { defaultAgentKind } } = useAppContext()
   const { sessionSource } = useSessionControls()
   const inventory = useSessionInventoryOptional()
@@ -71,7 +73,7 @@ export function AppDock({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Terminal"
+                aria-label={t("Terminal")}
                 onClick={onToggleTerminal}
                 className="rounded-md"
               />
@@ -79,7 +81,7 @@ export function AppDock({
           >
             <TerminalSquare data-icon="inline-start" />
           </TooltipTrigger>
-          <TooltipContent side="left">Terminal ({terminalShortcut})</TooltipContent>
+          <TooltipContent side="left">{t("Terminal")} ({terminalShortcut})</TooltipContent>
         </Tooltip>
       )}
       <AppMenu

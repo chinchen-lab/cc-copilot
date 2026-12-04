@@ -107,7 +107,7 @@ export function WorktreePanel({
       }
       onRefetch()
     } catch (err) {
-      toast.error(`Failed to delete worktree: ${err instanceof Error ? err.message : "Unknown error"}`)
+      toast.error(t("Failed to delete worktree: {0}", { 0: err instanceof Error ? err.message : t("Unknown error") }))
     } finally {
       setDeleting(null)
     }
@@ -154,14 +154,14 @@ export function WorktreePanel({
         if (data.url) {
           window.open(data.url, "_blank", "noopener,noreferrer")
         } else {
-          toast.warning("PR created but no URL was returned")
+          toast.warning(t("PR created but no URL was returned"))
         }
       } else {
-        const error = await res.json().catch(() => ({ error: "Unknown error" }))
-        toast.error(`Failed to create PR: ${error.error || "Unknown error"}`)
+        const error = await res.json().catch(() => ({ error: t("Unknown error") }))
+        toast.error(t("Failed to create PR: {0}", { 0: error.error || t("Unknown error") }))
       }
     } catch (err) {
-      toast.error(`Error creating PR: ${err instanceof Error ? err.message : "Unknown error"}`)
+      toast.error(t("Error creating PR: {0}", { 0: err instanceof Error ? err.message : t("Unknown error") }))
     } finally {
       setCreatingPr(null)
     }
@@ -179,13 +179,13 @@ export function WorktreePanel({
       if (listRes.ok) {
         const { stale } = await listRes.json() as { stale: Array<{ name: string }> }
         if (stale.length === 0) {
-          toast.info("No stale worktrees found")
+          toast.info(t("No stale worktrees found"))
         } else {
           setCleanupCandidates(stale.map((item) => item.name))
         }
       }
     } catch (err) {
-      toast.error(`Cleanup failed: ${err instanceof Error ? err.message : "Unknown error"}`)
+      toast.error(t("Cleanup failed: {0}", { 0: err instanceof Error ? err.message : t("Unknown error") }))
     } finally {
       setCleaningUp(false)
     }
@@ -204,7 +204,7 @@ export function WorktreePanel({
       })
       onRefetch()
     } catch (err) {
-      toast.error(`Cleanup failed: ${err instanceof Error ? err.message : "Unknown error"}`)
+      toast.error(t("Cleanup failed: {0}", { 0: err instanceof Error ? err.message : t("Unknown error") }))
     } finally {
       setCleaningUp(false)
     }

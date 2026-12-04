@@ -9,6 +9,7 @@ import { createRuntimePanelActivation, type RuntimePanelActivation } from "./run
 import { pluginPanelContext, usePluginPresentation } from "./runtimeContext"
 import { useRuntimeProject } from "./useRuntimeProject"
 import { useBrowserSafeMode } from "./browserSafeMode"
+import { useTranslation } from "@/hooks/useTranslation"
 
 interface ContributionsContext extends RuntimePluginState { client: RuntimePluginClient; project: PluginProjectSummary | null; workspacePath: string | null }
 const Contributions = createContext<ContributionsContext | null>(null)
@@ -58,6 +59,7 @@ function ViewportBlock({ runtime, plugin, block, source, fallback }: {
 function ActiveBlock({ runtime, plugin, block, source, height, resize, fallback }: {
   runtime: ContributionsContext; plugin: InstalledPlugin; block: { id: string; title: string }; source: string; height: number; resize: (height: number) => void; fallback: ReactNode
 }) {
+  const { t } = useTranslation()
   const presentation = usePluginPresentation()
   const [loaded, setLoaded] = useState<{ payload: ArrayBuffer; leaseId: string; activation: RuntimePanelActivation } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -71,8 +73,8 @@ function ActiveBlock({ runtime, plugin, block, source, height, resize, fallback 
     return () => activation.dispose()
   }, [runtime.client, runtime.project, runtime.workspacePath, plugin.id, plugin.selectedDigest, epoch, resize])
   const context: PluginContext = { ...pluginPanelContext(plugin.manifest, runtime.project, true, presentation), surface: { type: "chat-block", id: block.id, source } }
-  if (error) return <>{fallback}<p role="alert" className="text-sm text-destructive">{block.title} could not load. {error}</p></>
-  if (!loaded) return <div role="status" className="rounded-lg border bg-card p-3 text-sm">Loading {block.title}…</div>
+  if (error) return <>{fallback}<p role="alert" className="text-sm text-destructive">{t("{0} could not load.", { 0: block.title })} {error}</p></>
+  if (!loaded) return <div role="status" className="rounded-lg border bg-card p-3 text-sm">{t("Loading {0}…", { 0: block.title })}</div>
   return <div style={{ height }}><PluginFrame payload={loaded.payload} digest={plugin.selectedDigest} activationKey={`${epoch}:${loaded.leaseId}`}
     context={context} active title={block.title} execute={loaded.activation.execute} onError={loaded.activation.fail} /></div>
 }

@@ -194,31 +194,34 @@ export function ToolResultPanel({
   const visible = expanded ? formatted : preview.text
   const truncated = preview.truncated || Boolean(resultRef)
   // A copy says when it holds less than the whole output, never passing a part off as all of it.
-  const [copyNotice, setCopyNotice] = useState<string | null>(null)
+  const [copyWarning, setCopyWarning] = useState<{ copied: number; total: number } | { error: string | null } | null>(null)
+  const copyNotice = copyWarning && ("copied" in copyWarning
+    ? t("Copied the first {0} of {1} characters: the output is too large to copy whole.", { 0: copyWarning.copied.toLocaleString(), 1: copyWarning.total.toLocaleString() })
+    : t("Copied the saved preview only. {0}", { 0: copyWarning.error ?? t("The full output could not be loaded.") }))
   const copyFull = async () => {
-    setCopyNotice(null)
+    setCopyWarning(null)
     if (!resultRef) return copyResult(result)
     try {
       const full = await fetchFullBody(resultRef)
       copyResult(full.text)
-      if (!full.complete) setCopyNotice(`Copied the first ${full.text.length.toLocaleString()} of ${full.total.toLocaleString()} characters: the output is too large to copy whole.`)
+      if (!full.complete) setCopyWarning({ copied: full.text.length, total: full.total })
     } catch (error) {
       copyResult(text)
-      setCopyNotice(`Copied the saved preview only. ${error instanceof Error ? error.message : "The full output could not be loaded."}`)
+      setCopyWarning({ error: error instanceof Error ? error.message : null })
     }
   }
 
   return (
     <section className="mt-3 min-w-0" aria-label={t("Result")}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className={cn("text-xs text-muted-foreground", isError && "text-destructive")}>{isError ? "Error" : t("Result")}</span>
+        <span className={cn("text-xs text-muted-foreground", isError && "text-destructive")}>{isError ? t("Error") : t("Result")}</span>
         {result.trim() && (
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             onClick={() => { void copyFull() }}
-            aria-label={copied ? "Result copied" : "Copy result"}
+            aria-label={copied ? t("Result copied") : t("Copy result")}
           >
             {copied ? <Check data-icon="icon" /> : <Copy data-icon="icon" />}
           </Button>
@@ -250,8 +253,13 @@ export function ToolResultPanel({
           aria-controls={resultId}
         >
           {expanded ? t("Show less")
-            : resultRef ? `Show full output (${resultRef.lines.toLocaleString()} ${resultRef.lines === 1 ? "line" : "lines"}, ${formatResultSize(resultRef.bytes)})`
-            : preview.hiddenLines > 0 ? `+${preview.hiddenLines} ${preview.hiddenLines === 1 ? "line" : "lines"}` : t("Show more")}
+            : resultRef
+              ? (resultRef.lines === 1
+                ? t("Show full output ({0} line, {1})", { 0: resultRef.lines.toLocaleString(), 1: formatResultSize(resultRef.bytes) })
+                : t("Show full output ({0} lines, {1})", { 0: resultRef.lines.toLocaleString(), 1: formatResultSize(resultRef.bytes) }))
+              : preview.hiddenLines > 0
+                ? (preview.hiddenLines === 1 ? t("+{0} line", { 0: preview.hiddenLines }) : t("+{0} lines", { 0: preview.hiddenLines }))
+                : t("Show more")}
         </Button>
       )}
     </section>
@@ -260,20 +268,21 @@ export function ToolResultPanel({
 
 /** Where an expanded elided body is: loading, partly loaded, or unavailable and why. */
 function ElidedBodyStatus({ body, stub }: { body: ReturnType<typeof useToolResultBody>; stub: ElidedResult }): React.ReactElement | null {
-  if (body.status === "loading") return <p role="status" className="mt-1 text-xs text-muted-foreground">Loading full output ({formatResultSize(stub.bytes)})…</p>
+  const { t } = useTranslation()
+  if (body.status === "loading") return <p role="status" className="mt-1 text-xs text-muted-foreground">{t("Loading full output ({0})…", { 0: formatResultSize(stub.bytes) })}</p>
   if (body.status === "unavailable") {
     return (
       <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Showing the saved preview. {body.message}</span>
-        {(body.reason === "error") && <Button type="button" variant="ghost" size="xs" onClick={body.retry}>Retry</Button>}
+        <span>{t("Showing the saved preview.")} {body.message}</span>
+        {(body.reason === "error") && <Button type="button" variant="ghost" size="xs" onClick={body.retry}>{t("Retry")}</Button>}
       </div>
     )
   }
   if (body.status === "ready" && !body.complete) {
     return (
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
-        <span>Showing {body.text.length.toLocaleString()} of {body.total.toLocaleString()} characters.</span>
-        <Button type="button" variant="ghost" size="xs" onClick={body.loadMore} disabled={body.loadingMore}>{body.loadingMore ? "Loading…" : "Load more"}</Button>
+        <span>{t("Showing {0} of {1} characters.", { 0: body.text.length.toLocaleString(), 1: body.total.toLocaleString() })}</span>
+        <Button type="button" variant="ghost" size="xs" onClick={body.loadMore} disabled={body.loadingMore}>{body.loadingMore ? t("Loading…") : t("Load more")}</Button>
       </div>
     )
   }

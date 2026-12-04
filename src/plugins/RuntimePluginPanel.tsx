@@ -13,6 +13,7 @@ import { ReviewSessionDialog } from "./ReviewSessionDialog"
 import { WorktreeSetupConfirmDialog, type WorktreeSetupProposal } from "./WorktreeSetupConfirmDialog"
 import type { ReviewStartRequest } from "@cogpit/plugin-contracts"
 import { usePaneLifetime } from "@/contexts/DevicePaneContext"
+import { useTranslation } from "@/hooks/useTranslation"
 
 export interface RuntimePluginPanelProps extends WorkspacePanelProps {
   client: RuntimePanelClient
@@ -25,13 +26,14 @@ export interface RuntimePluginPanelProps extends WorkspacePanelProps {
 }
 
 export function RuntimePluginPanel(props: RuntimePluginPanelProps) {
+  const { t } = useTranslation()
   const safeMode = useBrowserSafeMode()
   const epoch = JSON.stringify([props.activation, props.registryRevision, props.plugin.id, props.plugin.selectedDigest])
   if (!props.activation || !props.plugin.enabled || safeMode) return null
   return <div className="flex h-full min-h-0 flex-col">
     <div className="flex items-center justify-end gap-1 border-b px-2 py-1">
-      {props.openSettings && props.plugin.manifest.permissions.connections.length > 0 && <Button size="sm" variant="ghost" onClick={() => props.openSettings?.(props.plugin.id)}>Connections</Button>}
-      <Button size="icon-sm" variant="ghost" aria-label={`Close ${props.title ?? props.plugin.manifest.name}`} onClick={props.closePanel}><X className="size-4" /></Button>
+      {props.openSettings && props.plugin.manifest.permissions.connections.length > 0 && <Button size="sm" variant="ghost" onClick={() => props.openSettings?.(props.plugin.id)}>{t("Connections")}</Button>}
+      <Button size="icon-sm" variant="ghost" aria-label={t("Close {0}", { 0: props.title ?? props.plugin.manifest.name })} onClick={props.closePanel}><X className="size-4" /></Button>
     </div>
     <div className="min-h-0 flex-1"><RuntimePluginPanelCache key={epoch} {...props} /></div>
   </div>
@@ -56,6 +58,7 @@ function RuntimePluginPanelCache(props: RuntimePluginPanelProps) {
 }
 
 function RuntimePluginPanelSession({ client, plugin, project, active, title, epoch, context }: RuntimePluginPanelProps & { epoch: string }) {
+  const { t } = useTranslation()
   const presentation = usePluginPresentation()
   const { openExternal, dialog } = usePluginExternalLink(plugin.manifest.name)
   const [contextEpoch] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""))
@@ -158,7 +161,7 @@ function RuntimePluginPanelSession({ client, plugin, project, active, title, epo
   }, inputs) // eslint-disable-line react-hooks/exhaustive-deps -- inputs lists every value the activation reads
   const marker = <span ref={anchor} hidden />
   if (error) return <>{marker}<p role="alert" className="p-4 text-sm text-destructive">{error}</p></>
-  if (!loaded) return <>{marker}<p role="status" className="p-4 text-sm text-muted-foreground">Loading plugin…</p></>
+  if (!loaded) return <>{marker}<p role="status" className="p-4 text-sm text-muted-foreground">{t("Loading plugin…")}</p></>
   return <>{marker}<PluginFrame payload={loaded.payload} digest={digest} activationKey={`${epoch}:${loaded.leaseId}`}
     context={pluginPanelContext(plugin.manifest, project, active, presentation, currentHandle)} active={active} draftsToken={draftsToken} title={title ?? plugin.manifest.name}
     execute={loaded.runtime.execute} onError={loaded.runtime.fail} />{dialog}

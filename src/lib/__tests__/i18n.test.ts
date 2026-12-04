@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { translate } from "../i18n"
+import { zhTW } from "../i18n/zh-TW"
+import { agentZhTW } from "../agents/uiMessages"
 import { applyLanguage, getLanguage, LANGUAGE_KEY, readSavedLanguage, setLanguage, subscribeLanguage } from "../i18n/language"
 
 afterEach(() => {
@@ -9,6 +11,15 @@ afterEach(() => {
 })
 
 describe("interface language", () => {
+  it("preserves every interpolation placeholder in both translation dictionaries", () => {
+    const slots = (value: string) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
+    for (const dictionary of [zhTW, agentZhTW]) {
+      for (const [source, translated] of Object.entries(dictionary)) {
+        expect(slots(translated), source).toEqual(slots(source))
+      }
+    }
+  })
+
   it("defaults to English and only restores supported saved languages", () => {
     localStorage.removeItem(LANGUAGE_KEY)
     expect(readSavedLanguage()).toBe("en")
@@ -62,5 +73,34 @@ describe("interface language", () => {
     expect(translate("Light", undefined, "zh-TW")).toBe("輕量")
     expect(translate("Light", undefined, "zh-TW", "theme")).toBe("淺色")
     expect(translate("Light", undefined, "en", "theme")).toBe("Light")
+  })
+
+  it("translates app menu and merged upstream UI labels in zh-TW", () => {
+    for (const [source, translated] of [
+      ["Search and commands", "搜尋與指令"],
+      ["Settings", "設定"],
+      ["Plugins", "外掛"],
+      ["Agent files", "代理檔案"],
+      ["Simple view", "簡易檢視"],
+      ["Usage & cost…", "用量與費用…"],
+      ["Server monitor…", "伺服器監視器…"],
+      ["Copy network URL", "複製網路網址"],
+      ["Help & docs", "說明與文件"],
+      ["Documentation", "說明文件"],
+      ["Keyboard shortcuts", "鍵盤快捷鍵"],
+      ["Report an issue", "回報問題"],
+      ["Stop all agent processes", "停止所有代理程序"],
+      ["Library", "收藏庫"],
+      ["Status", "狀態"],
+      ["Automations", "自動化任務"],
+      ["Agent setup", "代理設定"],
+      ["Search by meaning", "語意搜尋"],
+      ["Slack links", "Slack 連結"],
+    ]) {
+      expect(translate(source, undefined, "zh-TW")).toBe(translated)
+      expect(translate(source, undefined, "en")).toBe(source)
+    }
+    expect(translate("Looking for {0} in your local Claude, Codex, and Copilot history.", { 0: "abc" }, "zh-TW"))
+      .toBe("正在本機 Claude、Codex 與 Copilot 歷史記錄中尋找 abc。")
   })
 })

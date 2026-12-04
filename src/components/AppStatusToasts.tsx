@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/sonner"
 import { useEditionUiUnavailable } from "@/edition/hooks"
+import { useTranslation } from "@/hooks/useTranslation"
 import { themeMode, type ThemeId } from "@/lib/themes"
 import { descriptorFor } from "@/lib/agents"
 import { agentNotInstalledIn } from "../../shared/session/agentFailures"
@@ -23,6 +24,7 @@ export function AppStatusToasts({
   connectionLost,
   theme,
 }: AppStatusToastsProps) {
+  const { t } = useTranslation()
   useEffect(() => {
     if (!activeError) {
       toast.dismiss("app-error")
@@ -38,9 +40,9 @@ export function AppStatusToasts({
       description: rest.join("\n") || undefined,
       duration: Infinity,
       onDismiss: clearActiveError,
-      ...(installPage ? { action: { label: "How to install", onClick: () => window.open(installPage, "_blank", "noopener,noreferrer") } } : {}),
+      ...(installPage ? { action: { label: t("How to install"), onClick: () => window.open(installPage, "_blank", "noopener,noreferrer") } } : {}),
     })
-  }, [activeError, clearActiveError])
+  }, [activeError, clearActiveError, t])
 
   useEffect(() => {
     if (!modelFallbackNotice) {
@@ -59,18 +61,18 @@ export function AppStatusToasts({
       toast.dismiss("session-connection")
       return
     }
-    toast.warning("Connection lost", {
+    toast.warning(t("Connection lost"), {
       id: "session-connection",
-      description: "Reconnecting to the live session…",
+      description: t("Reconnecting to the live session…"),
       duration: Infinity,
     })
-  }, [connectionLost])
+  }, [connectionLost, t])
 
   const editionUiUnavailable = useEditionUiUnavailable()
   useEffect(() => {
     if (!editionUiUnavailable) return
-    toast.info("This server offers features this build of CC-Copilot doesn’t include.", { id: "edition-ui-unavailable" })
-  }, [editionUiUnavailable])
+    toast.info(t("This server offers features this build of CC-Copilot doesn’t include."), { id: "edition-ui-unavailable" })
+  }, [editionUiUnavailable, t])
 
   return (
     <Toaster

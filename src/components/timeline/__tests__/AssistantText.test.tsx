@@ -1,7 +1,10 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AssistantText } from "@/components/timeline/AssistantText"
+import { setLanguage } from "@/lib/i18n/language"
+
+afterEach(() => setLanguage("en"))
 
 const mocks = vi.hoisted(() => ({ copyToClipboard: vi.fn() }))
 vi.mock("@/lib/utils", async (importOriginal) => ({
@@ -89,6 +92,22 @@ describe("AssistantText", () => {
 })
 
 describe("AssistantText quoting", () => {
+  it("updates action labels on language changes while copying and quoting the original reply", async () => {
+    const user = userEvent.setup()
+    const onQuote = vi.fn()
+    const text = "Settings **{0}** /work/project https://example.com"
+    render(<AssistantText text={text} model={null} onQuote={onQuote} />)
+    act(() => setLanguage("zh-TW"))
+
+    await user.click(screen.getByRole("button", { name: "在回覆中引用（選取範圍或整則回覆）" }))
+    expect(onQuote).toHaveBeenLastCalledWith(text)
+    await user.click(screen.getByRole("button", { name: "複製回覆" }))
+    expect(mocks.copyToClipboard).toHaveBeenLastCalledWith(text)
+
+    act(() => setLanguage("en"))
+    expect(screen.getByRole("button", { name: /Quote in reply/ })).toBeInTheDocument()
+  })
+
   it("quotes the selected part of the reply, or the whole reply without a selection", async () => {
     const user = userEvent.setup()
     const onQuote = vi.fn()

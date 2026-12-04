@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 import type { PluginExecutionResult, PluginContext, PluginRequest } from "@cogpit/plugin-contracts"
 import { createRuntimeFrame, type RuntimeFrameController } from "./runtimeFrame"
 import { usePaneLifetime } from "@/contexts/DevicePaneContext"
+import { useTranslation } from "@/hooks/useTranslation"
 
 export interface PluginFrameProps {
   payload: ArrayBuffer
@@ -26,6 +27,7 @@ interface KeptFrame {
 }
 
 export function PluginFrame(props: PluginFrameProps) {
+  const { t } = useTranslation()
   const frame = useRef<HTMLIFrameElement>(null)
   const controller = useRef<RuntimeFrameController | null>(null)
   const kept = useRef<KeptFrame | null>(null)
@@ -79,10 +81,10 @@ export function PluginFrame(props: PluginFrameProps) {
   const state = status.key === key ? status : { error: null, ready: false }
   useLayoutEffect(() => { if (props.draftsToken && state.ready) controller.current?.notifyDrafts(props.draftsToken) }, [props.draftsToken, state.ready])
   return (
-    <section className="relative h-full min-h-0 w-full" aria-label={props.title ?? "Plugin panel"}>
-      {!state.ready && !state.error && <p role="status" className="p-4 text-sm text-muted-foreground">Loading plugin…</p>}
+    <section className="relative h-full min-h-0 w-full" aria-label={props.title ?? t("Plugin panel")}>
+      {!state.ready && !state.error && <p role="status" className="p-4 text-sm text-muted-foreground">{t("Loading plugin…")}</p>}
       {state.error && <p role="alert" className="p-4 text-sm text-destructive">{state.error}</p>}
-      <iframe ref={frame} title={props.title ?? "Plugin panel"} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      <iframe ref={frame} title={props.title ?? t("Plugin panel")} sandbox="allow-scripts" referrerPolicy="no-referrer"
         className="h-full w-full border-0" hidden={!state.ready || !!state.error || props.active === false} />
     </section>
   )

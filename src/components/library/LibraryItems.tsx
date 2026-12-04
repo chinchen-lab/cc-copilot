@@ -11,6 +11,7 @@ import { ImageViewer, type ImageViewerItem } from "@/components/timeline/ImageVi
 import { LocalVideo } from "@/components/timeline/LocalVideo"
 import { resolveMediaSrc } from "@/components/timeline/localMedia"
 import { useCapability } from "@/hooks/useCapability"
+import { useTranslation } from "@/hooks/useTranslation"
 import { openFile } from "@/lib/fileOpener"
 import { formatRelativeTime, projectName } from "@/lib/format"
 import { copyToClipboard, cn } from "@/lib/utils"
@@ -52,26 +53,29 @@ function documentPath(item: LibraryItem): string | null {
   return item.present ? item.target : item.keptPath
 }
 
-function sharedActions(item: LibraryItem, context: ItemContext, extra: ItemAction[]): ItemAction[] {
+type TranslateFn = (source: string, params?: Record<string, unknown>) => string
+
+function sharedActions(item: LibraryItem, context: ItemContext, extra: ItemAction[], t: TranslateFn): ItemAction[] {
   return [
     ...extra,
-    { label: "Go to message", icon: MessageSquareText, run: () => context.goToMessage(item) },
-    { label: item.kind === "link" ? "Copy link" : "Copy path", icon: Copy, run: () => void copyToClipboard(item.target).then((copied) => { if (copied) toast.success("Copied") }) },
-    { label: "Remove from library", icon: Trash2, run: () => context.remove(item), destructive: true },
+    { label: t("Go to message"), icon: MessageSquareText, run: () => context.goToMessage(item) },
+    { label: item.kind === "link" ? t("Copy link") : t("Copy path"), icon: Copy, run: () => void copyToClipboard(item.target).then((copied) => { if (copied) toast.success(t("Copied")) }) },
+    { label: t("Remove from library"), icon: Trash2, run: () => context.remove(item), destructive: true },
   ]
 }
 
 /** Where an item came from, as much as the scope does not already say. */
 function Provenance({ item, context }: { item: LibraryItem; context: ItemContext }) {
+  const { t } = useTranslation()
   const session = context.scope === "session" ? null : context.sessions[item.sessionId]
   const parts = [
     context.scope === "all" ? projectName(item.project) : null,
-    session ? session.title || "Untitled session" : null,
+    session ? session.title || t("Untitled session") : null,
   ].filter((part): part is string => Boolean(part))
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
       {parts.length > 0 && <span className="min-w-0 truncate">{parts.join(" · ")}</span>}
-      {item.mentions > 1 && <span className="shrink-0 tabular-nums" title={`Shared ${item.mentions} times`}>×{item.mentions}</span>}
+      {item.mentions > 1 && <span className="shrink-0 tabular-nums" title={t("Shared {0} times", { 0: item.mentions })}>×{item.mentions}</span>}
       {item.sharedAt && (
         <time className="ml-auto shrink-0 tabular-nums" dateTime={item.sharedAt} title={new Date(item.sharedAt).toLocaleString()}>
           {formatRelativeTime(item.sharedAt)}
@@ -82,6 +86,7 @@ function Provenance({ item, context }: { item: LibraryItem; context: ItemContext
 }
 
 function ActionsMenu({ label, actions, className }: { label: string; actions: ItemAction[]; className?: string }) {
+  const { t } = useTranslation()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -90,7 +95,7 @@ function ActionsMenu({ label, actions, className }: { label: string; actions: It
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label={`Actions for ${label}`}
+            aria-label={t("Actions for {0}", { 0: label })}
             className={cn("bg-popover text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground data-popup-open:opacity-100", className)}
           />
         )}
@@ -139,6 +144,7 @@ function WithActions({ label, actions, children, menuClassName }: { label: strin
 
 /** Images and videos as a grid; images open together in the viewer, a video in a player. */
 export function MediaGrid({ items, context }: { items: LibraryItem[]; context: ItemContext }) {
+  const { t } = useTranslation()
   const canAccessHostFiles = useCapability("hostFiles")
   const [viewing, setViewing] = useState<number | null>(null)
   const [playing, setPlaying] = useState<LibraryItem | null>(null)
@@ -159,13 +165,13 @@ export function MediaGrid({ items, context }: { items: LibraryItem[]; context: I
           let open: (() => void) | undefined
           if (path) open = item.kind === "video" ? () => setPlaying(item) : () => setViewing(gallery.findIndex((entry) => entry.item.id === item.id))
           return (
-            <WithActions key={item.id} label={label} actions={sharedActions(item, context, [])} menuClassName="top-1 right-1">
+            <WithActions key={item.id} label={label} actions={sharedActions(item, context, [], t)} menuClassName="top-1 right-1">
               <button
                 type="button"
                 onClick={open}
                 disabled={!open}
                 title={item.target}
-                aria-label={`${item.kind === "video" ? "Play" : "Open"} ${label}`}
+                aria-label={item.kind === "video" ? t("Play {0}", { 0: label }) : t("Open {0}", { 0: label })}
                 className="flex w-full flex-col overflow-hidden rounded-lg border border-border/70 bg-card text-left outline-none transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
               >
                 <MediaThumbnail item={item} path={path} label={label} />
@@ -196,14 +202,15 @@ export function MediaGrid({ items, context }: { items: LibraryItem[]; context: I
 }
 
 function MediaThumbnail({ item, path, label }: { item: LibraryItem; path: string | null; label: string }) {
+  const { t } = useTranslation()
   const [failed, setFailed] = useState(false)
   const src = path ? resolveMediaSrc(path) : undefined
   if (!src || failed) {
     return (
-      <span className="grid aspect-[4/3] w-full place-items-center bg-muted/40 text-muted-foreground" role="img" aria-label={`${label} is no longer on this computer`}>
+      <span className="grid aspect-[4/3] w-full place-items-center bg-muted/40 text-muted-foreground" role="img" aria-label={t("{0} is no longer on this computer", { 0: label })}>
         <span className="flex flex-col items-center gap-1 text-[11px]">
           <ImageOff className="size-4" aria-hidden="true" />
-          Unavailable
+          {t("Unavailable")}
         </span>
       </span>
     )
@@ -221,7 +228,7 @@ function MediaThumbnail({ item, path, label }: { item: LibraryItem; path: string
         <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={() => setFailed(true)} />
       )}
       {item.keptPath && !item.present && (
-        <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white" title="The original is gone; this is the library's copy">Saved copy</span>
+        <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white" title={t("The original is gone; this is the library's copy")}>{t("Saved copy")}</span>
       )}
     </span>
   )
@@ -268,6 +275,7 @@ function linkParts(url: string): { host: string; rest: string } {
 }
 
 export function LinkList({ items, context }: { items: LibraryItem[]; context: ItemContext }) {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-1.5" data-testid="library-links">
       {items.map((item) => {
@@ -282,7 +290,7 @@ export function LinkList({ items, context }: { items: LibraryItem[]; context: It
             item={item}
             context={context}
             onOpen={open}
-            actions={sharedActions(item, context, [{ label: "Open link", icon: ExternalLink, run: open }])}
+            actions={sharedActions(item, context, [{ label: t("Open link"), icon: ExternalLink, run: open }], t)}
           />
         )
       })}
@@ -290,31 +298,32 @@ export function LinkList({ items, context }: { items: LibraryItem[]; context: It
   )
 }
 
-function fileDetail(item: LibraryItem): string {
+function fileDetail(item: LibraryItem, t: TranslateFn): string {
   if (item.present) return folderOf(item.target)
-  if (item.keptPath) return "Saved copy · the original is gone"
-  return `No longer at ${folderOf(item.target)}`
+  if (item.keptPath) return t("Saved copy · the original is gone")
+  return t("No longer at {0}", { 0: folderOf(item.target) })
 }
 
 export function FileList({ items, context }: { items: LibraryItem[]; context: ItemContext }) {
+  const { t } = useTranslation()
   const canAccessHostFiles = useCapability("hostFiles")
   return (
     <div className="flex flex-col gap-1.5" data-testid="library-files">
       {items.map((item) => {
         const path = canAccessHostFiles ? documentPath(item) : null
         const extra: ItemAction[] = []
-        if (canAccessHostFiles && item.present) extra.push({ label: "Open", icon: FolderOpen, run: () => openFile(item.target) })
-        if (canAccessHostFiles && item.keptPath) extra.push({ label: "Open saved copy", icon: HardDrive, run: () => openFile(item.keptPath!) })
+        if (canAccessHostFiles && item.present) extra.push({ label: t("Open"), icon: FolderOpen, run: () => openFile(item.target) })
+        if (canAccessHostFiles && item.keptPath) extra.push({ label: t("Open saved copy"), icon: HardDrive, run: () => openFile(item.keptPath!) })
         return (
           <Row
             key={item.id}
             icon={FileText}
             title={displayName(item)}
-            detail={fileDetail(item)}
+            detail={fileDetail(item, t)}
             item={item}
             context={context}
             onOpen={path ? () => openFile(path) : undefined}
-            actions={sharedActions(item, context, extra)}
+            actions={sharedActions(item, context, extra, t)}
           />
         )
       })}

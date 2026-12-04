@@ -1,5 +1,6 @@
 import { ListChecks } from "lucide-react"
 import { useSessionBoards } from "@/hooks/useSessionBoards"
+import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 import { filledSections, needsYouCount, needsYouLabel } from "./boardView"
 import type { ListedBoard } from "../../../shared/contracts/board"
@@ -17,16 +18,17 @@ export function useStatusLinkBoard(sessionId: string): ListedBoard | null {
  * panel on it without opening the conversation.
  */
 export function SessionStatusLine({ board }: { board: ListedBoard }) {
+  const { t } = useTranslation()
   const statusPanel = useStatusPanel()
   if (!statusPanel) return null
-  const title = board.title ?? filledSections(board)[0]?.title ?? "Status"
+  const title = board.title ?? filledSections(board)[0]?.title ?? t("Status")
   const needsYou = needsYouCount(board)
   return (
     <button
       type="button"
       data-session-status={board.sessionId}
       onClick={() => statusPanel.open(board.sessionId)}
-      aria-label={`Show status: ${title}`}
+      aria-label={t("Show status: {0}", { 0: title })}
       className="-mt-1 mb-2 ml-[26px] mr-3 flex min-w-0 items-center gap-1.5 rounded-sm text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ListChecks aria-hidden="true" className={cn("size-3 shrink-0", needsYou > 0 && "text-warning")} />
@@ -39,6 +41,7 @@ export function SessionStatusLine({ board }: { board: ListedBoard }) {
 
 /** A crew member's status as a small button beside its row. Nothing until it keeps one. */
 export function MemberStatusButton({ sessionId, name }: { sessionId: string; name: string }) {
+  const { t } = useTranslation()
   const statusPanel = useStatusPanel()
   const board = useStatusLinkBoard(sessionId)
   if (!statusPanel || !board) return null
@@ -48,8 +51,8 @@ export function MemberStatusButton({ sessionId, name }: { sessionId: string; nam
       type="button"
       data-member-status={sessionId}
       onClick={() => statusPanel.open(sessionId)}
-      aria-label={`Show the status of ${name}`}
-      title={board.title ?? "Status"}
+      aria-label={t("Show the status of {0}", { 0: name })}
+      title={board.title ?? t("Status")}
       className="flex shrink-0 items-center gap-1 rounded-md px-1 py-1 text-[11px] tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ListChecks aria-hidden="true" className={cn("size-3", needsYou > 0 && "text-warning")} />

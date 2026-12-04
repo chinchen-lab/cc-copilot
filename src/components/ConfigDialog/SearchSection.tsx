@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { Textarea } from "@/components/ui/textarea"
 import { useMemoryEmbeddings } from "@/hooks/useMemoryEmbeddings"
+import { useTranslation } from "@/hooks/useTranslation"
 import {
   suggestedQueryPrefix,
   type EmbeddingSettingsInput,
@@ -21,13 +22,13 @@ import { SectionTrigger } from "./SectionTrigger"
 /** How often progress and failures are read again while the section is open on a configured endpoint. */
 const PROGRESS_POLL_MS = 5_000
 
-function summarize(report: EmbeddingSettingsReport | null): string {
-  if (!report) return "Unavailable"
-  if (report.error) return "Not working"
-  if (!report.active) return "Off"
+function summarize(report: EmbeddingSettingsReport | null, t: (source: string, params?: Record<string, unknown>) => string): string {
+  if (!report) return t("Unavailable")
+  if (report.error) return t("Not working")
+  if (!report.active) return t("Off")
   const { progress } = report
-  if (progress && progress.embedded < progress.passages) return `Indexing ${Math.floor((progress.embedded / progress.passages) * 100)}%`
-  return "On"
+  if (progress && progress.embedded < progress.passages) return t("Indexing {0}%", { 0: Math.floor((progress.embedded / progress.passages) * 100) })
+  return t("On")
 }
 
 /** Server messages start lower-case because the CLI prints them after a label. */
@@ -36,22 +37,24 @@ function sentence(message: string): string {
 }
 
 function ProgressLine({ progress }: { progress: NonNullable<EmbeddingSettingsReport["progress"]> }) {
+  const { t } = useTranslation()
   const { passages, embedded } = progress
-  if (passages === 0) return <p className="text-xs text-muted-foreground">No session text is stored yet.</p>
-  const label = `${embedded.toLocaleString()} of ${passages.toLocaleString()} passages indexed`
+  if (passages === 0) return <p className="text-xs text-muted-foreground">{t("No session text is stored yet.")}</p>
+  const label = t("{0} of {1} passages indexed", { 0: embedded.toLocaleString(), 1: passages.toLocaleString() })
   if (embedded >= passages) return <p className="text-xs text-muted-foreground">{label}</p>
   return (
-    <Progress value={(embedded / passages) * 100} aria-label="Passages indexed">
+    <Progress value={(embedded / passages) * 100} aria-label={t("Passages indexed")}>
       <p className="text-xs text-muted-foreground">{label}</p>
     </Progress>
   )
 }
 
 function TestLine({ result }: { result: EmbeddingTestResult }) {
+  const { t } = useTranslation()
   return result.ok ? (
     <p className="flex items-center gap-2 text-xs text-success" role="status">
       <CheckCircle className="size-3.5 shrink-0" />
-      The endpoint answered in {result.ms.toLocaleString()} ms
+      {t("The endpoint answered in {0} ms", { 0: result.ms.toLocaleString() })}
     </p>
   ) : (
     <p className="flex items-start gap-2 text-xs text-destructive" role="alert">
@@ -72,6 +75,7 @@ interface EndpointFormProps {
 }
 
 function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnOff }: EndpointFormProps) {
+  const { t } = useTranslation()
   const [url, setUrl] = useState(saved?.url ?? "")
   const [model, setModel] = useState(saved?.model ?? "")
   const [apiKey, setApiKey] = useState("")
@@ -135,26 +139,26 @@ function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnO
       }}
     >
       <Field>
-        <FieldLabel htmlFor="embedding-url">Endpoint address</FieldLabel>
+        <FieldLabel htmlFor="embedding-url">{t("Endpoint address")}</FieldLabel>
         <Input id="embedding-url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/v1/embeddings" disabled={disabled} autoComplete="off" />
       </Field>
       <Field>
-        <FieldLabel htmlFor="embedding-model">Model</FieldLabel>
+        <FieldLabel htmlFor="embedding-model">{t("Model")}</FieldLabel>
         <Input id="embedding-model" value={model} onChange={(event) => changeModel(event.target.value)} placeholder="Qwen3-Embedding-0.6B" disabled={disabled} autoComplete="off" />
       </Field>
       <Field>
-        <FieldLabel htmlFor="embedding-api-key">API key</FieldLabel>
+        <FieldLabel htmlFor="embedding-api-key">{t("API key")}</FieldLabel>
         <Input
           id="embedding-api-key"
           type="password"
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
-          placeholder={removingKey ? "The saved key will be removed" : savedKeyApplies ? "Saved. Leave blank to keep it." : "Leave blank if the endpoint needs none"}
+          placeholder={removingKey ? t("The saved key will be removed") : savedKeyApplies ? t("Saved. Leave blank to keep it.") : t("Leave blank if the endpoint needs none")}
           disabled={disabled}
           autoComplete="off"
         />
         {saved?.hasApiKey && !savedKeyApplies && (
-          <FieldDescription>The saved key belongs to the old address, so it will not be sent to this one.</FieldDescription>
+          <FieldDescription>{t("The saved key belongs to the old address, so it will not be sent to this one.")}</FieldDescription>
         )}
         {savedKeyApplies && !disabled && apiKey === "" && (
           // A field stretches its children; the wrapper keeps the link its own width.
@@ -169,25 +173,25 @@ function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnO
                 edited()
               }}
             >
-              {removesKey ? "Keep the saved key" : "Remove the saved key"}
+              {removesKey ? t("Keep the saved key") : t("Remove the saved key")}
             </Button>
           </div>
         )}
       </Field>
 
       <Button type="button" variant="link" size="sm" className="h-auto self-start px-0" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
-        {advanced ? "Hide advanced settings" : "Advanced settings"}
+        {advanced ? t("Hide advanced settings") : t("Advanced settings")}
       </Button>
       {advanced && (
         <>
           <Field>
-            <FieldLabel htmlFor="embedding-dimensions">Dimensions kept</FieldLabel>
-            <FieldDescription>How much of each vector is stored. Changing this or the model indexes everything again.</FieldDescription>
+            <FieldLabel htmlFor="embedding-dimensions">{t("Dimensions kept")}</FieldLabel>
+            <FieldDescription>{t("How much of each vector is stored. Changing this or the model indexes everything again.")}</FieldDescription>
             <Input id="embedding-dimensions" type="number" min={8} max={8192} step={1} value={dimensions} onChange={(event) => setDimensions(event.target.value)} disabled={disabled} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="embedding-query-prefix">Query instruction</FieldLabel>
-            <FieldDescription>Text put in front of each search, for models that expect an instruction. Leave blank for the rest.</FieldDescription>
+            <FieldLabel htmlFor="embedding-query-prefix">{t("Query instruction")}</FieldLabel>
+            <FieldDescription>{t("Text put in front of each search, for models that expect an instruction. Leave blank for the rest.")}</FieldDescription>
             <Textarea
               id="embedding-query-prefix"
               value={queryPrefix}
@@ -200,8 +204,8 @@ function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnO
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="embedding-min-score">Minimum similarity</FieldLabel>
-            <FieldDescription>From 0 to 1. Raise it if unrelated sessions show up, lower it if too few do.</FieldDescription>
+            <FieldLabel htmlFor="embedding-min-score">{t("Minimum similarity")}</FieldLabel>
+            <FieldDescription>{t("From 0 to 1. Raise it if unrelated sessions show up, lower it if too few do.")}</FieldDescription>
             <Input id="embedding-min-score" type="number" min={0} max={1} step={0.01} value={minScore} onChange={(event) => setMinScore(event.target.value)} disabled={disabled} />
           </Field>
         </>
@@ -213,7 +217,7 @@ function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnO
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" disabled={!valid || !changed || busy !== null}>
             {busy === "save" && <Loader2 data-icon="inline-start" className="size-3.5 animate-spin" />}
-            Save endpoint
+            {t("Save endpoint")}
           </Button>
           <Button
             type="button"
@@ -228,11 +232,11 @@ function EndpointForm({ saved, defaults, disabled, busy, onSave, onTest, onTurnO
             }}
           >
             {busy === "test" && <Loader2 data-icon="inline-start" className="size-3.5 animate-spin" />}
-            Test
+            {t("Test")}
           </Button>
           {saved && (
             <Button type="button" size="sm" variant="ghost" className="ml-auto" disabled={busy !== null} onClick={onTurnOff}>
-              Turn off
+              {t("Turn off")}
             </Button>
           )}
         </div>
@@ -250,6 +254,7 @@ interface SearchSectionProps {
  * write-only: the server keeps it and never sends it back.
  */
 export function SearchSection({ disabled }: SearchSectionProps) {
+  const { t } = useTranslation()
   const { state, busy, error, refresh, save, turnOff, test } = useMemoryEmbeddings()
   const [open, setOpen] = useState(false)
   // A saved change remounts the form, so it starts again from what the server kept.
@@ -273,13 +278,12 @@ export function SearchSection({ disabled }: SearchSectionProps) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-2">
-      <SectionTrigger icon={Sparkles} title="Search by meaning" summary={summarize(report)} open={open} />
+      <SectionTrigger icon={Sparkles} title={t("Search by meaning")} summary={summarize(report, t)} open={open} />
 
       <CollapsibleContent>
         <div className="flex flex-col gap-3">
           <FieldDescription>
-            Finds sessions that mean what you searched for, even when they use other words. Cogpit sends session
-            text to this address to index it, so use a server you trust. Any OpenAI-compatible embeddings endpoint works.
+            {t("Finds sessions that mean what you searched for, even when they use other words. Cogpit sends session text to this address to index it, so use a server you trust. Any OpenAI-compatible embeddings endpoint works.")}
           </FieldDescription>
 
           {state.status === "error" && <p className="text-xs text-destructive" role="alert">{state.error}</p>}
@@ -290,7 +294,7 @@ export function SearchSection({ disabled }: SearchSectionProps) {
               {report.error && <p className="text-xs text-destructive" role="alert">{sentence(report.error)}</p>}
               {report.overrides.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  This server was started with {report.overrides.join(", ")} set, which replaces what is saved here until it restarts without them.
+                  {t("This server was started with {0} set, which replaces what is saved here until it restarts without them.", { 0: report.overrides.join(", ") })}
                 </p>
               )}
               <EndpointForm

@@ -94,6 +94,7 @@ function AwaitingAgentsStatus({
   status: SessionStatusInfo
   startTimestamp?: string
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(true)
   const agents = status.backgroundAgents ?? []
   const running = agents.filter((agent) => !agent.done).length
@@ -112,12 +113,12 @@ function AwaitingAgentsStatus({
         <Bot className="size-3.5 shrink-0 text-info" />
         <span className="truncate text-xs text-foreground">
           {running < agents.length
-            ? `Waiting on ${running} of ${agents.length} agents`
-            : `Waiting on ${running} agent${running === 1 ? "" : "s"}`}
+            ? t("Waiting on {0} of {1} agents", { 0: running, 1: agents.length })
+            : running === 1 ? t("Waiting on {0} agent", { 0: running }) : t("Waiting on {0} agents", { 0: running })}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {(status.pendingQueue ?? 0) > 0 && (
-            <span className="text-xs text-muted-foreground">+{status.pendingQueue} queued</span>
+            <span className="text-xs text-muted-foreground">{t("+{0} queued", { 0: status.pendingQueue })}</span>
           )}
           {waitingSince && <LiveElapsed startTimestamp={waitingSince} />}
           <ChevronDown
@@ -150,6 +151,7 @@ function BatchProgress({ agents }: { agents: BackgroundAgent[] }) {
 }
 
 function BackgroundAgentRow({ agent }: { agent: BackgroundAgent }) {
+  const { t } = useTranslation()
   const summary = useAgentProgress(agent.done ? undefined : agent.toolUseId)
 
   return (
@@ -162,12 +164,12 @@ function BackgroundAgentRow({ agent }: { agent: BackgroundAgent }) {
           className={cn("truncate text-xs", agent.done ? "text-muted-foreground" : "text-foreground")}
           title={agent.description || undefined}
         >
-          {agent.description || "Agent"}
+          {agent.description || t("Agent")}
         </span>
         {summary && <span className="truncate text-xs text-muted-foreground" title={summary}>{summary}</span>}
       </span>
       {agent.done
-        ? <span className="shrink-0 text-xs text-muted-foreground">Done</span>
+        ? <span className="shrink-0 text-xs text-muted-foreground">{t("Done")}</span>
         : agent.startedAt && <LiveElapsed startTimestamp={agent.startedAt} className="shrink-0" />}
     </li>
   )
@@ -208,7 +210,7 @@ function CompletedAgentStatus({
           "text-xs",
           status.terminalReason ? "text-warning" : "text-muted-foreground",
         )}>
-          {status.terminalReason ? getTerminalReasonLabel(status.terminalReason) : "Waiting for your input"}
+          {status.terminalReason ? getTerminalReasonLabel(status.terminalReason) : t("Waiting for your input")}
         </span>
         {durationLabel && (
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -219,7 +221,7 @@ function CompletedAgentStatus({
     )
   }
 
-  const label = getStatusLabel(status.status, status.toolName, status.terminalReason) ?? "Done"
+  const label = getStatusLabel(status.status, status.toolName, status.terminalReason) ?? t("Done")
   return (
     <div className="flex items-center gap-2.5 py-3 px-4">
       <AgentStatusLine
@@ -237,6 +239,7 @@ function CompletedAgentStatus({
 }
 
 export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
+  const { t } = useTranslation()
   const { session, sessionSource, isLive, sseState, isCompacting, pendingInteraction } = useSessionContext()
 
   // Suppress stale "completed" when isLive transitions false→true (new turn starting).
@@ -330,8 +333,8 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
         <CircleHelp className="size-5 shrink-0 text-info" />
         <span className="text-xs font-medium text-info">
           {pendingInteraction.type === "plan"
-            ? "Waiting for plan approval"
-            : "Waiting for your answer"}
+            ? t("Waiting for plan approval")
+            : t("Waiting for your answer")}
         </span>
       </div>
     )

@@ -74,8 +74,8 @@ export const AssistantText = memo(function AssistantText({
           size="icon-sm"
           className="text-muted-foreground hover:text-foreground"
           onClick={() => onQuote(selectionWithin(contentRef.current) ?? text)}
-          aria-label="Quote in reply (the selected part, or the whole response)"
-          title="Quote in reply"
+          aria-label={t("Quote in reply (the selected part, or the whole response)")}
+          title={t("Quote in reply")}
         >
           <MessageSquareQuote data-icon="inline-start" />
         </Button>
@@ -98,7 +98,7 @@ export const AssistantText = memo(function AssistantText({
           className="flex items-center gap-1 text-xs text-muted-foreground mt-1 min-h-7 transition-opacity pointer-fine:mt-0 pointer-fine:min-h-0 pointer-fine:absolute pointer-fine:right-0 pointer-fine:top-full pointer-fine:z-10 pointer-fine:rounded-md pointer-fine:bg-background/90 pointer-fine:pl-2 pointer-fine:pointer-events-none pointer-fine:opacity-0 pointer-fine:shadow-sm pointer-fine:ring-1 pointer-fine:ring-border/60 pointer-fine:backdrop-blur pointer-fine:group-hover/text:pointer-events-auto pointer-fine:group-hover/text:opacity-100 pointer-fine:focus-within:pointer-events-auto pointer-fine:focus-within:opacity-100"
         >
           {meta.length > 0 && (
-            <span className="pr-1 tabular-nums" title={effort ? `Reasoning effort: ${effort}` : undefined}>{meta.join(" · ")}</span>
+            <span className="pr-1 tabular-nums" title={effort ? t("Reasoning effort: {0}", { 0: effort }) : undefined}>{meta.join(" · ")}</span>
           )}
           <span className="flex items-center gap-0.5">{actions}</span>
         </div>

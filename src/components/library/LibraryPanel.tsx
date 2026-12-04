@@ -17,6 +17,7 @@ import { useViewPanel } from "@/components/views/ViewPanelContext"
 import { useViews } from "@/components/views/useViews"
 import { useSessionControlsOptional } from "@/contexts/SessionContext"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { WorkspacePanelProps } from "@/plugin-api"
 import { findSessionLocation, revealSessionPath, sessionPath } from "@/lib/revealSession"
 import { LIBRARY_SCOPES, type LibraryItem, type LibraryScope, type LibraryTab } from "../../../shared/library/types"
@@ -35,7 +36,6 @@ const TABS: ReadonlyArray<{ value: PanelTab; label: string; icon: LucideIcon }> 
 ]
 
 const SCOPE_LABELS: Record<LibraryScope, string> = { session: "Session", project: "Project", all: "All" }
-const SCOPE_PHRASES: Record<LibraryScope, string> = { session: "in this session", project: "in this project", all: "yet" }
 
 const EMPTY: Record<LibraryTab, { title: string; description: string }> = {
   media: { title: "No images or videos", description: "Screenshots and recordings an agent shows in a reply are kept here, with a copy that outlives the temp folder." },
@@ -71,6 +71,7 @@ export function LibraryPanel({ context, active, closePanel }: WorkspacePanelProp
 }
 
 function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePanelProps, "context" | "active" | "closePanel"> & { views: ReturnType<typeof useViews> }) {
+  const { t } = useTranslation()
   const [storedScope, setScope] = useLocalStorage<LibraryScope>("library-scope", "session")
   const [storedTab, setTab] = useLocalStorage<PanelTab>("library-tab", "media")
   const [text, setText] = useState("")
@@ -109,19 +110,25 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
     remove: setRemoving,
   }
 
+  const scopeEmptyDescription = (s: LibraryScope, filtered: boolean) => {
+    if (s === "session") return filtered ? t("No view was built or shown in this session that matches the filter.") : t("No view was built or shown in this session.")
+    if (s === "project") return filtered ? t("No view was built or shown in this project that matches the filter.") : t("No view was built or shown in this project.")
+    return filtered ? t("No view was built or shown yet that matches the filter.") : t("No view was built or shown yet.")
+  }
+
   return (
-    <aside aria-label="Library" data-testid="library-panel" className="flex size-full min-h-0 flex-col bg-canvas">
+    <aside aria-label={t("Library")} data-testid="library-panel" className="flex size-full min-h-0 flex-col bg-canvas">
       <div className="flex h-10 shrink-0 items-center gap-2 px-3">
         <Library aria-hidden="true" className="size-4 text-muted-foreground" />
-        <h2 className="text-sm font-medium">Library</h2>
+        <h2 className="text-sm font-medium">{t("Library")}</h2>
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label="Close library">
+        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close library")}>
           <X data-icon="inline-start" />
         </Button>
       </div>
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
         <ToggleGroup
-          aria-label="Show what was shared in"
+          aria-label={t("Show what was shared in")}
           value={[scope]}
           onValueChange={(values) => {
             const next = values[0] as LibraryScope | undefined
@@ -134,30 +141,33 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
         >
           {LIBRARY_SCOPES.map((value) => {
             const unusable = (value === "session" && !sessionId) || (value === "project" && !projectPath)
+            const scopeTitle = unusable
+              ? (value === "session" ? t("No session is open") : t("No project is open"))
+              : (value === "all" ? t("What agents shared in every session") : value === "session" ? t("What agents shared in this session") : t("What agents shared in this project"))
             return (
               <ToggleGroupItem
                 key={value}
                 value={value}
                 disabled={unusable}
                 className="flex-1"
-                title={unusable ? `No ${value} is open` : `What agents shared ${value === "all" ? "in every session" : `in this ${value}`}`}
+                title={scopeTitle}
               >
-                {SCOPE_LABELS[value]}
+                {t(SCOPE_LABELS[value])}
               </ToggleGroupItem>
             )
           })}
         </ToggleGroup>
         <InputGroup>
           <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
-          <InputGroupInput value={text} onChange={(event) => setText(event.target.value)} placeholder="Filter" aria-label="Filter the library" />
+          <InputGroupInput value={text} onChange={(event) => setText(event.target.value)} placeholder={t("Filter")} aria-label={t("Filter the library")} />
         </InputGroup>
       </div>
       <Tabs value={tab} onValueChange={(value) => setTab(value as PanelTab)} className="min-h-0 flex-1 gap-0">
         <TabsList variant="line" className="mx-3 w-[calc(100%-1.5rem)]">
           {TABS.map(({ value, label, icon: Icon }) => (
-            <TabsTrigger key={value} value={value} className="gap-1 px-1.5" aria-label={label}>
+            <TabsTrigger key={value} value={value} className="gap-1 px-1.5" aria-label={t(label)}>
               <Icon aria-hidden="true" />
-              <span>{label}</span>
+              <span>{t(label)}</span>
               {counts[value] !== null && counts[value] > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{counts[value]}</span>}
             </TabsTrigger>
           ))}
@@ -167,7 +177,7 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
           <ViewBrowser
             list={views}
             include={includeView}
-            empty={scope === "all" && !filterText ? undefined : { title: "No views here", description: `No view was built or shown ${SCOPE_PHRASES[scope]}${filterText ? " that matches the filter" : ""}.` }}
+            empty={scope === "all" && !filterText ? undefined : { title: t("No views here"), description: scopeEmptyDescription(scope, Boolean(filterText)) }}
           />
         ) : (
           <ScrollArea className="min-h-0 flex-1">
@@ -175,36 +185,36 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
               {library.error && (
                 <Alert variant="destructive">
                   <AlertTriangle />
-                  <AlertTitle>Could not load the library</AlertTitle>
+                  <AlertTitle>{t("Could not load the library")}</AlertTitle>
                   <AlertDescription className="truncate">{library.error}</AlertDescription>
-                  <AlertAction><Button variant="outline" size="xs" onClick={library.refresh}>Retry</Button></AlertAction>
+                  <AlertAction><Button variant="outline" size="xs" onClick={library.refresh}>{t("Retry")}</Button></AlertAction>
                 </Alert>
               )}
               {!library.data && !library.error && (
-                <div className="flex flex-col gap-2 px-2 py-4" aria-label="Loading the library">
+                <div className="flex flex-col gap-2 px-2 py-4" aria-label={t("Loading the library")}>
                   {SKELETON_ROWS.map((row) => <Skeleton key={row} className="h-12 w-full" />)}
                 </div>
               )}
               {library.data && !library.data.available && (
-                <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">The library is not available on this computer.</p>
+                <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">{t("The library is not available on this computer.")}</p>
               )}
               {library.data?.available && library.data.items.length === 0 && (
                 <Empty className="min-h-56 px-4 py-8">
                   <EmptyHeader>
                     <EmptyMedia variant="icon"><TabIcon /></EmptyMedia>
-                    <EmptyTitle>{filterText ? "Nothing matches" : EMPTY[tab].title}</EmptyTitle>
-                    <EmptyDescription>{filterText ? "Try other words, or a wider scope." : EMPTY[tab].description}</EmptyDescription>
+                    <EmptyTitle>{filterText ? t("Nothing matches") : t(EMPTY[tab].title)}</EmptyTitle>
+                    <EmptyDescription>{filterText ? t("Try other words, or a wider scope.") : t(EMPTY[tab].description)}</EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               )}
               {ItemList && library.data && library.data.items.length > 0 && <ItemList items={library.data.items} context={itemContext} />}
               {library.data?.next && (
                 <Button variant="ghost" size="sm" className="self-center text-muted-foreground" disabled={library.loadingMore} onClick={() => void library.loadMore()}>
-                  {library.loadingMore ? "Loading…" : "Show older"}
+                  {library.loadingMore ? t("Loading…") : t("Show older")}
                 </Button>
               )}
               {library.data && library.data.pendingFiles > 0 && (
-                <p role="status" className="px-2 py-1 text-center text-[11px] text-muted-foreground">Reading conversations… more may appear.</p>
+                <p role="status" className="px-2 py-1 text-center text-[11px] text-muted-foreground">{t("Reading conversations… more may appear.")}</p>
               )}
             </div>
           </ScrollArea>
@@ -214,9 +224,9 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
         <ConfirmActionDialog
           open
           onOpenChange={(open) => { if (!open) setRemoving(null) }}
-          title="Remove from the library?"
-          description={<>“<span className="font-medium text-foreground break-all">{removing.label ?? removing.target}</span>” leaves the library, with every mention you can change and the copy it kept. The conversation keeps it.</>}
-          confirmLabel="Remove"
+          title={t("Remove from the library?")}
+          description={<>“<span className="font-medium text-foreground break-all">{removing.label ?? removing.target}</span>” {t("leaves the library, with every mention you can change and the copy it kept. The conversation keeps it.")}</>}
+          confirmLabel={t("Remove")}
           destructive
           onConfirm={async () => {
             const failure = await library.remove(removing.id)
@@ -232,11 +242,12 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
 
 /** Opens an item's session at the reply that shared it, or just the session when that reply is gone. */
 function useGoToMessage(): (item: LibraryItem) => Promise<void> {
+  const { t } = useTranslation()
   const openQuoteSource = useSessionControlsOptional()?.actions.handleOpenQuoteSource
   return async (item) => {
     const location = await findSessionLocation(item.sessionId)
     if (!location) {
-      toast.error("That session is no longer on this computer")
+      toast.error(t("That session is no longer on this computer"))
       return
     }
     if (!openQuoteSource) {
@@ -244,6 +255,6 @@ function useGoToMessage(): (item: LibraryItem) => Promise<void> {
       return
     }
     const found = await openQuoteSource({ ...location, sessionId: item.sessionId, turnId: item.turnId ?? "" }, item.target, item.turn)
-    if (!found) toast("The session is open, but that reply is no longer in it")
+    if (!found) toast(t("The session is open, but that reply is no longer in it"))
   }
 }

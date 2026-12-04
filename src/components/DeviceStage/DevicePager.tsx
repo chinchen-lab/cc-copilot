@@ -1,6 +1,7 @@
 import { forwardRef } from "react"
 import { Laptop, Server } from "lucide-react"
 import type { Machine } from "@/contexts/DevicePaneContext"
+import { useTranslation } from "@/hooks/useTranslation"
 import { LOCAL_DEVICE_ID } from "@/lib/device"
 import { cn } from "@/lib/utils"
 
@@ -46,6 +47,7 @@ export const DevicePager = forwardRef<HTMLDivElement, DevicePagerProps>(function
   { machines, from, to, visible },
   ref,
 ) {
+  const { t } = useTranslation()
   const fromMachine = machines.find((machine) => machine.id === from)
   const toMachine = machines.find((machine) => machine.id === to)
   return (
@@ -81,7 +83,7 @@ export const DevicePager = forwardRef<HTMLDivElement, DevicePagerProps>(function
           )
         })}
       </span>
-      <span role="status" className="sr-only">{visible ? `Now on ${toMachine?.name ?? ""}` : ""}</span>
+      <span role="status" className="sr-only">{visible ? t("Now on {0}", { 0: toMachine?.name ?? "" }) : ""}</span>
     </div>
   )
 })

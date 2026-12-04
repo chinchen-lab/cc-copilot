@@ -196,7 +196,7 @@ export const BrowserNavBar = memo(function BrowserNavBar({
         </form>
 
         {onAnnotate && (
-          <Button variant="ghost" size="icon-sm" aria-label="Annotate this frame for the message" title="Annotate for the message" disabled={!page} onClick={onAnnotate}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("Annotate this frame for the message")} title={t("Annotate for the message")} disabled={!page} onClick={onAnnotate}>
             <SquareDashedMousePointer data-icon="inline-start" />
           </Button>
         )}

@@ -6,6 +6,7 @@ import { turnKeysOf } from "@/lib/timelineScroll/turnKeys"
 import type { TimelineScrollController } from "@/lib/timelineScroll/controller"
 import { useAppContext } from "@/contexts/AppContext"
 import { useSessionContext } from "@/contexts/SessionContext"
+import { useTranslation } from "@/hooks/useTranslation"
 import { SessionImageGalleryProvider } from "./timeline/SessionImageGallery"
 import {
   Empty,
@@ -31,6 +32,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   isLoadingOlder = false,
   onLoadMore,
 }: ConversationTimelineProps) {
+  const { t } = useTranslation()
   const { state: { searchQuery } } = useAppContext()
   const { session, sessionChangeKey } = useSessionContext()
 
@@ -61,11 +63,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             <EmptyMedia variant="icon">
               {searchQuery ? <SearchX /> : <MessageSquareText />}
             </EmptyMedia>
-            <EmptyTitle>{searchQuery ? "No matching turns" : "No conversation yet"}</EmptyTitle>
+            <EmptyTitle>{searchQuery ? t("No matching turns") : t("No conversation yet")}</EmptyTitle>
             <EmptyDescription>
               {searchQuery
-                ? "Try a different search term."
-                : "Messages and tool activity will appear here."}
+                ? t("Try a different search term.")
+                : t("Messages and tool activity will appear here.")}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

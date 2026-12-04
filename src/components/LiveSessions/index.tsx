@@ -354,7 +354,7 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
       if (!response.ok) throw new Error("Could not stop session")
       scheduleTimeout(fetchData, 1500)
     } catch {
-      toast.error("Could not stop session")
+      toast.error(t("Could not stop session"))
     }
     scheduleTimeout(() => {
       setKillingPids(prev => {
@@ -363,7 +363,7 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
         return next
       })
     }, 2000)
-  }, [fetchData, scheduleTimeout])
+  }, [fetchData, scheduleTimeout, t])
 
   // The open session is being looked at, so its card never reads as just finished.
   useEffect(() => {

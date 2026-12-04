@@ -7,11 +7,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useCogpitUpdate } from "@/hooks/useCogpitUpdate"
 import { useProviderUpdates } from "@/hooks/useProviderUpdates"
 import { useCan } from "@/hooks/useCapability"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { ProviderUpdateInfo } from "@/lib/providerUpdates"
 import { cn } from "@/lib/utils"
 
-function versionChange(info: ProviderUpdateInfo): string {
-  const from = info.currentVersion ? `v${info.currentVersion}` : "an older build"
+function versionChange(info: ProviderUpdateInfo, t: (source: string) => string): string {
+  const from = info.currentVersion ? `v${info.currentVersion}` : t("an older build")
   return `${from} → v${info.latestVersion}`
 }
 
@@ -47,6 +48,7 @@ interface UpdatesMenuProps {
  * offered their updates.
  */
 export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
+  const { t } = useTranslation()
   const can = useCan()
   const { update: cogpit, restarting, install } = useCogpitUpdate()
   const { pending, updating, outcome, update, dismiss, clearOutcome } = useProviderUpdates()
@@ -56,16 +58,16 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
 
   useEffect(() => {
     if (outcome?.status !== "succeeded") return
-    toast.success(outcome.message, { description: "New sessions will use the updated CLI." })
+    toast.success(outcome.message, { description: t("New sessions will use the updated CLI.") })
     clearOutcome()
-  }, [outcome, clearOutcome])
+  }, [outcome, clearOutcome, t])
 
   const cogpitWaiting = cogpit.status === "ready" || cogpit.status === "failed"
   const count = providers.length + (cogpitWaiting ? 1 : 0) + (failure ? 1 : 0)
   if (count === 0) return null
 
   const urgent = cogpit.status === "failed" || failure !== null
-  const label = count === 1 ? "1 update" : `${count} updates`
+  const label = count === 1 ? t("1 update") : t("{0} updates", { 0: count })
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -89,19 +91,19 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
       </PopoverTrigger>
       <PopoverContent side={side} align="end" className="w-80 p-0">
         <div className="border-b px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Updates
+          {t("Updates")}
         </div>
         <ul className="flex flex-col divide-y">
           {cogpit.status === "ready" && (
             <UpdateRow
-              title={`Cogpit v${cogpit.version} is ready`}
+              title={t("Cogpit v{0} is ready", { 0: cogpit.version })}
               detail={cogpit.asksForPassword
-                ? "Restart and enter your password to install it."
-                : "Restart to finish updating, or it installs the next time you quit."}
+                ? t("Restart and enter your password to install it.")
+                : t("Restart to finish updating, or it installs the next time you quit.")}
             >
               <Button variant="outline" size="xs" disabled={restarting} onClick={install}>
                 <RotateCw data-icon="inline-start" />
-                Restart now
+                {t("Restart now")}
               </Button>
             </UpdateRow>
           )}
@@ -109,7 +111,7 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
           {cogpit.status === "failed" && (
             <UpdateRow
               tone="destructive"
-              title={`Cogpit v${cogpit.version} could not be installed`}
+              title={t("Cogpit v{0} could not be installed", { 0: cogpit.version })}
               detail={cogpit.message}
             >
               <Button
@@ -119,24 +121,24 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
                 nativeButton={false}
               >
                 <Download data-icon="inline-start" />
-                Download
+                {t("Download")}
               </Button>
             </UpdateRow>
           )}
 
           {failure && (
-            <UpdateRow tone="destructive" title="Update did not complete" detail={failure.message}>
-              <Button variant="ghost" size="xs" onClick={clearOutcome}>Dismiss</Button>
+            <UpdateRow tone="destructive" title={t("Update did not complete")} detail={failure.message}>
+              <Button variant="ghost" size="xs" onClick={clearOutcome}>{t("Dismiss")}</Button>
             </UpdateRow>
           )}
 
           {providers.map((info) => (
             <UpdateRow
               key={info.provider}
-              title={`${info.displayName} ${versionChange(info)}`}
+              title={`${info.displayName} ${versionChange(info, t)}`}
               detail={info.updateCommand
-                ? `Cogpit can run \`${info.updateCommand}\` for you.`
-                : "Update it with whatever installed it. Cogpit could not tell."}
+                ? t("Cogpit can run `{0}` for you.", { 0: info.updateCommand })
+                : t("Update it with whatever installed it. Cogpit could not tell.")}
             >
               {info.updateCommand && (
                 <Button
@@ -144,10 +146,10 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
                   size="xs"
                   disabled={updating !== null}
                   onClick={() => void update(info.provider)}
-                  aria-label={`Update ${info.displayName}`}
+                  aria-label={t("Update {0}", { 0: info.displayName })}
                 >
                   <ArrowUpCircle data-icon="inline-start" />
-                  {updating === info.provider ? "Updating…" : "Update"}
+                  {updating === info.provider ? t("Updating…") : t("Update")}
                 </Button>
               )}
               <Button
@@ -155,10 +157,10 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
                 size="xs"
                 disabled={updating !== null}
                 onClick={() => dismiss(info)}
-                aria-label={`Skip this ${info.displayName} version`}
+                aria-label={t("Skip this {0} version", { 0: info.displayName })}
                 className="text-muted-foreground"
               >
-                Skip this version
+                {t("Skip this version")}
               </Button>
             </UpdateRow>
           ))}

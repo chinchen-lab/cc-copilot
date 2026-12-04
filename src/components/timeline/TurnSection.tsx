@@ -481,12 +481,13 @@ function TurnPrompt({
 
 /** A prompt that arrived while the turn was running, which is the reader's only when they sent it. */
 const QueuedPrompt = memo(function QueuedPrompt({ content, timestamp, messageKey }: { content: string; timestamp: string; messageKey: string }) {
+  const { t } = useTranslation()
   const source = useMemo(() => promptSource(content), [content])
   if (source.kind === "silent") return null
   if (!isReaderPrompt(source, 0)) return <GeneratedPrompt source={source} content={content} timestamp={timestamp} />
   return (
     <div className="flex flex-col gap-1">
-      <span className="ml-auto text-xs text-muted-foreground">Sent while it was working</span>
+      <span className="ml-auto text-xs text-muted-foreground">{t("Sent while it was working")}</span>
       <ReaderBubble messageKey={messageKey}>
         <UserMessage content={content} timestamp={timestamp} compact />
       </ReaderBubble>

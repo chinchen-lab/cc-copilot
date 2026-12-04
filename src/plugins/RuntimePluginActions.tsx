@@ -5,6 +5,7 @@ import { useOpenSession, useSessionChatContextOptional, useSessionControlsOption
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/Spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useTranslation } from "@/hooks/useTranslation"
 import { clientRuntimeDescriptor } from "./runtimeClient"
 import { useRuntimeContributions } from "./RuntimePluginContributions"
 
@@ -29,6 +30,7 @@ export function RuntimePluginActions() {
 }
 
 function PluginActions({ composer }: { composer: ComposerPlugins }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const request = useRef({ epoch: 0, locked: false })
@@ -43,8 +45,8 @@ function PluginActions({ composer }: { composer: ComposerPlugins }) {
     state.locked = true
     const id = ++state.epoch
     setBusy(action.key); setError(null)
-    try { if (!await chat.sendMessage(action.prompt) && state.epoch === id) setError("The request could not be sent. Try again when the session is ready.") }
-    catch { if (state.epoch === id) setError("The request could not be sent.") }
+    try { if (!await chat.sendMessage(action.prompt) && state.epoch === id) setError(t("The request could not be sent. Try again when the session is ready.")) }
+    catch { if (state.epoch === id) setError(t("The request could not be sent.")) }
     finally { if (state.epoch === id) { state.locked = false; setBusy(null) } }
   }
   return <div className="flex flex-wrap items-center gap-1">
@@ -56,7 +58,7 @@ function PluginActions({ composer }: { composer: ComposerPlugins }) {
           </TooltipTrigger>
           <TooltipContent>{action.title}</TooltipContent>
         </Tooltip>
-      : <Button key={action.key} type="button" size="xs" variant="ghost" className="text-muted-foreground hover:text-foreground" disabled={disabled} aria-busy={busy === action.key} onClick={() => { void invoke(action) }}>{busy === action.key ? "Sending…" : action.title}</Button>)}
+      : <Button key={action.key} type="button" size="xs" variant="ghost" className="text-muted-foreground hover:text-foreground" disabled={disabled} aria-busy={busy === action.key} onClick={() => { void invoke(action) }}>{busy === action.key ? t("Sending…") : action.title}</Button>)}
     {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
   </div>
 }

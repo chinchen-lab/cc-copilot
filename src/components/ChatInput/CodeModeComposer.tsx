@@ -1,6 +1,7 @@
 import { SquareTerminal } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useTranslation } from "@/hooks/useTranslation"
 import { descriptorFor, type AgentKind } from "@/lib/agents"
 import { codeModeAvailable, resumeInCodeMode, showCodeModeTerminal, useCanRunCodeMode } from "@/lib/agents/codeMode"
 
@@ -18,6 +19,7 @@ interface CodeModeComposerProps {
  * or opens one where the terminal panel can.
  */
 export function CodeModeComposer({ sessionId, agentKind, cwd, running }: CodeModeComposerProps) {
+  const { t } = useTranslation()
   const canRun = useCanRunCodeMode() && codeModeAvailable(agentKind, sessionId)
   const { displayName } = descriptorFor(agentKind)
 
@@ -27,15 +29,15 @@ export function CodeModeComposer({ sessionId, agentKind, cwd, running }: CodeMod
         <SquareTerminal className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <p className="min-w-0 flex-1 text-muted-foreground">
           {running
-            ? `${displayName} is running this session in the terminal. Type there; the chat follows along.`
-            : `This session was started for Code Mode, which only runs in ${displayName}'s own terminal.`}
-          {!canRun && " Continue it from the terminal panel on a computer."}
+            ? t("{0} is running this session in the terminal. Type there; the chat follows along.", { 0: displayName })
+            : t("This session was started for Code Mode, which only runs in {0}'s own terminal.", { 0: displayName })}
+          {!canRun && t(" Continue it from the terminal panel on a computer.")}
         </p>
         {canRun && running && (
-          <Button size="sm" variant="outline" onClick={() => showCodeModeTerminal(sessionId)}>Show terminal</Button>
+          <Button size="sm" variant="outline" onClick={() => showCodeModeTerminal(sessionId)}>{t("Show terminal")}</Button>
         )}
         {canRun && !running && cwd && (
-          <Button size="sm" onClick={() => resumeInCodeMode(agentKind, sessionId, cwd)}>Continue in terminal</Button>
+          <Button size="sm" onClick={() => resumeInCodeMode(agentKind, sessionId, cwd)}>{t("Continue in terminal")}</Button>
         )}
       </div>
     </div>

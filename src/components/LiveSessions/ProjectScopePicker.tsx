@@ -169,7 +169,7 @@ export function ProjectScopePicker({
                   <span className="text-xs tabular-nums text-muted-foreground">{totalSessions}</span>
                 </CommandItem>
               </CommandGroup>
-              <CommandGroup heading="Projects">
+              <CommandGroup heading={t("Projects")}>
                 {options.map((option) => (
                   <CommandItem
                     key={option.key}

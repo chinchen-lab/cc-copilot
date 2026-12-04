@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { useCapability } from "@/hooks/useCapability"
+import { useTranslation } from "@/hooks/useTranslation"
 import { authFetch } from "@/lib/auth"
 import type { ActiveWorktreeStartup } from "../../shared/contracts/sessionStartup"
 
-const stageLabel = (startup: ActiveWorktreeStartup) => startup.stage === "extension" && startup.extension
-  ? `Waiting for ${startup.extension.name} — open it from the sidebar for output, retry or cancel`
-  : startup.stage === "agent-start" ? "Starting agent" : "Initializing worktree"
+const stageLabel = (startup: ActiveWorktreeStartup, t: (source: string, params?: Record<string, unknown>) => string) =>
+  startup.stage === "extension" && startup.extension
+    ? t("Waiting for {0} — open it from the sidebar for output, retry or cancel", { 0: startup.extension.name })
+    : startup.stage === "agent-start" ? t("Starting agent") : t("Initializing worktree")
 
 /** Shows worktree startups that are holding a first prompt, while they run. Nothing renders once they finish. */
 export function WorktreeStartupStatus({ projectCwd, compact = false }: { projectCwd: string | null | undefined; compact?: boolean }) {
+  const { t } = useTranslation()
   const hostFiles = useCapability("hostFiles")
   const terminal = useCapability("terminal")
   const allowed = hostFiles && terminal
@@ -33,16 +36,16 @@ export function WorktreeStartupStatus({ projectCwd, compact = false }: { project
   const startups = state && state.cwd === projectCwd ? state.startups : []
   if (!allowed || startups.length === 0) return null
   return (
-    <section aria-label="Worktree startup" className={`${compact ? "max-h-40" : "max-h-60"} min-w-0 shrink-0 space-y-2 overflow-y-auto rounded-lg border p-3 text-left text-xs`}>
+    <section aria-label={t("Worktree startup")} className={`${compact ? "max-h-40" : "max-h-60"} min-w-0 shrink-0 space-y-2 overflow-y-auto rounded-lg border p-3 text-left text-xs`}>
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      {startups.map((startup) => <article key={startup.id} aria-label={`Worktree ${startup.worktreeName}`} className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status" className="min-w-0 font-medium">{startup.worktreeName} · {stageLabel(startup)}</p>
+      {startups.map((startup) => <article key={startup.id} aria-label={t("Worktree {0}", { 0: startup.worktreeName })} className="flex flex-wrap items-center justify-between gap-2">
+        <p role="status" className="min-w-0 font-medium">{startup.worktreeName} · {stageLabel(startup, t)}</p>
         <Button size="xs" variant="outline" onClick={() => {
           setError(null)
           void authFetch("/api/session-startups/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: startup.id }) })
-            .then(async (response) => { if (!response.ok) throw new Error((await response.json()).error || "Unable to cancel startup") })
-            .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "Unable to cancel startup"))
-        }}>Cancel startup</Button>
+            .then(async (response) => { if (!response.ok) throw new Error((await response.json()).error || t("Unable to cancel startup")) })
+            .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : t("Unable to cancel startup")))
+        }}>{t("Cancel startup")}</Button>
       </article>)}
     </section>
   )

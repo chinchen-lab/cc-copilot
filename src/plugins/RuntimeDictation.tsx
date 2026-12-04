@@ -4,6 +4,7 @@ import type { PluginConnectionStatus } from "@cogpit/plugin-contracts"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/Spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useTranslation } from "@/hooks/useTranslation"
 import { PluginRequestError } from "./runtimeClient"
 import { useComposerPlugins } from "./RuntimePluginActions"
 import { withLease } from "./lease"
@@ -131,24 +132,25 @@ export function DictationButton({ dictation, onStart }: { dictation: ComposerDic
 
 /** Replaces the composer's plugin buttons while a take is in progress: level meter, then Stop (insert). Send is the composer's own button. */
 export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
+  const { t } = useTranslation()
   const { state } = dictation
   if (state.status === "idle") return null
   if (state.status === "failed") return <div role="alert" className="flex min-w-0 items-center gap-1 text-xs text-destructive">
     <span className="max-w-64 truncate" title={state.message}>{state.message}</span>
-    {state.retry && <Button type="button" size="xs" variant="ghost" onClick={dictation.retry}>Retry</Button>}
-    <Button type="button" size="icon-xs" variant="ghost" className="text-muted-foreground" aria-label="Dismiss" onClick={dictation.cancel}><X data-icon="icon" /></Button>
+    {state.retry && <Button type="button" size="xs" variant="ghost" onClick={dictation.retry}>{t("Retry")}</Button>}
+    <Button type="button" size="icon-xs" variant="ghost" className="text-muted-foreground" aria-label={t("Dismiss")} onClick={dictation.cancel}><X data-icon="icon" /></Button>
   </div>
   return <div className="flex items-center gap-2">
-    <span role="status" className="sr-only">{state.status === "transcribing" ? "Transcribing" : "Recording"}</span>
+    <span role="status" className="sr-only">{state.status === "transcribing" ? t("Transcribing") : t("Recording")}</span>
     {state.status === "transcribing"
-      ? <span className="flex h-6 w-28 items-center justify-center gap-1.5 text-xs text-muted-foreground"><Spinner className="size-3" />Transcribing</span>
+      ? <span className="flex h-6 w-28 items-center justify-center gap-1.5 text-xs text-muted-foreground"><Spinner className="size-3" />{t("Transcribing")}</span>
       : <DictationWaveform level={dictation.level} />}
     <Tooltip>
       <TooltipTrigger render={<Button type="button" variant="secondary" size="icon-sm" className="rounded-full" disabled={state.status !== "recording"}
-        aria-label="Stop and insert text" onClick={() => dictation.finish(false)} />}>
+        aria-label={t("Stop and insert text")} onClick={() => dictation.finish(false)} />}>
         <Square data-icon="inline-start" className="fill-current" />
       </TooltipTrigger>
-      <TooltipContent>Stop and insert text · Esc discards</TooltipContent>
+      <TooltipContent>{t("Stop and insert text · Esc discards")}</TooltipContent>
     </Tooltip>
   </div>
 }

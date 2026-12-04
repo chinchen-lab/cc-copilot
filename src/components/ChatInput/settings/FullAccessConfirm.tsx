@@ -11,6 +11,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useTranslation } from "@/hooks/useTranslation"
 import { FULL_ACCESS_MODE, type PermissionMode } from "@/lib/permissions"
 
 const EXPLAINED_KEY = "cogpit:full-access-explained"
@@ -55,6 +56,7 @@ export function useFullAccessConfirmation(
 }
 
 function FullAccessDialog({ open, onCancel, onConfirm }: { open: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation()
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) onCancel() }}>
       <AlertDialogContent>
@@ -62,15 +64,14 @@ function FullAccessDialog({ open, onCancel, onConfirm }: { open: boolean; onCanc
           <AlertDialogMedia className="text-warning">
             <ShieldAlert />
           </AlertDialogMedia>
-          <AlertDialogTitle>Let the agent act without asking?</AlertDialogTitle>
+          <AlertDialogTitle>{t("Let the agent act without asking?")}</AlertDialogTitle>
           <AlertDialogDescription>
-            With Full access, the agent runs commands and changes or deletes files without asking you first.
-            Use it only in folders you trust. You can switch back at any time.
+            {t("With Full access, the agent runs commands and changes or deletes files without asking you first. Use it only in folders you trust. You can switch back at any time.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep asking first</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>Use Full access</AlertDialogAction>
+          <AlertDialogCancel>{t("Keep asking first")}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>{t("Use Full access")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

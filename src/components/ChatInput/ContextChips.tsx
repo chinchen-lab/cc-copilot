@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from "react"
 import { FileCode, Globe, MessageSquareQuote, SquareTerminal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 import { contextLabel, type ComposerAttachment, type ComposerContextItem, type QuoteSource } from "../../../shared/session/composerContext"
 import { attachmentSrc } from "./useImageUpload"
@@ -13,21 +14,22 @@ const KIND_NAME = { file: "File excerpt", terminal: "Terminal selection", quote:
 export type OpenQuoteSource = (source: QuoteSource, text: string) => Promise<boolean>
 
 function Details({ item, image, onOpenQuoteSource }: { item: ComposerContextItem; image?: ComposerAttachment; onOpenQuoteSource?: OpenQuoteSource }) {
+  const { t } = useTranslation()
   const [sourceMissing, setSourceMissing] = useState(false)
   return (
     <div className="flex max-h-96 min-w-0 flex-col gap-2 text-xs">
-      <p className="font-medium">{KIND_NAME[item.kind]}</p>
+      <p className="font-medium">{t(KIND_NAME[item.kind])}</p>
       {item.kind === "file" && (
         <p className="break-all font-mono text-muted-foreground">
-          {item.path}{item.startLine !== undefined && ` · ${item.startLine === item.endLine ? `line ${item.startLine}` : `lines ${item.startLine}–${item.endLine}`}`}
+          {item.path}{item.startLine !== undefined && ` · ${item.startLine === item.endLine ? t("line {0}", { 0: item.startLine }) : t("lines {0}–{1}", { 0: item.startLine, 1: item.endLine })}`}
         </p>
       )}
-      {item.kind === "file" && item.comment && <p className="whitespace-pre-wrap"><span className="text-muted-foreground">Review comment: </span>{item.comment}</p>}
+      {item.kind === "file" && item.comment && <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{t("Review comment:")} </span>{item.comment}</p>}
       {item.kind === "browser" && (
         <>
           <p className="break-all text-muted-foreground">{item.title ? `${item.title} · ` : ""}{item.url}</p>
-          <p className="text-muted-foreground">Region {item.region.width}×{item.region.height} at {item.region.x},{item.region.y} of {item.viewport.width}×{item.viewport.height} · {item.browser}{item.tab ? ` · ${item.tab}` : ""}</p>
-          {image ? <img src={attachmentSrc(image)} alt={`Captured region of ${item.title || item.url}`} className="max-h-48 rounded border object-contain" /> : <p className="text-muted-foreground">The captured image is attached to the message.</p>}
+          <p className="text-muted-foreground">{t("Region {0}×{1} at {2},{3} of {4}×{5}", { 0: item.region.width, 1: item.region.height, 2: item.region.x, 3: item.region.y, 4: item.viewport.width, 5: item.viewport.height })} · {item.browser}{item.tab ? ` · ${item.tab}` : ""}</p>
+          {image ? <img src={attachmentSrc(image)} alt={t("Captured region of {0}", { 0: item.title || item.url })} className="max-h-48 rounded border object-contain" /> : <p className="text-muted-foreground">{t("The captured image is attached to the message.")}</p>}
           {item.note && <p className="whitespace-pre-wrap">{item.note}</p>}
         </>
       )}
@@ -36,8 +38,8 @@ function Details({ item, image, onOpenQuoteSource }: { item: ComposerContextItem
       )}
       {item.kind === "quote" && onOpenQuoteSource && (
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="xs" onClick={() => { void onOpenQuoteSource(item.source, item.text).then((found) => setSourceMissing(!found)) }}>Go to source</Button>
-          {sourceMissing && <span role="status" className="text-muted-foreground">The source is no longer available; the saved quote is kept.</span>}
+          <Button type="button" variant="outline" size="xs" onClick={() => { void onOpenQuoteSource(item.source, item.text).then((found) => setSourceMissing(!found)) }}>{t("Go to source")}</Button>
+          {sourceMissing && <span role="status" className="text-muted-foreground">{t("The source is no longer available; the saved quote is kept.")}</span>}
         </div>
       )}
     </div>
@@ -62,9 +64,10 @@ export function ContextChips({
   onOpenQuoteSource?: OpenQuoteSource
   className?: string
 }) {
+  const { t } = useTranslation()
   if (items.length === 0) return null
   return (
-    <ul aria-label="Message context" className={cn("flex flex-wrap gap-1.5", className)}>
+    <ul aria-label={t("Message context")} className={cn("flex flex-wrap gap-1.5", className)}>
       {items.map((item) => {
         const Icon = KIND_ICON[item.kind]
         const label = contextLabel(item)
@@ -81,7 +84,9 @@ export function ContextChips({
               <PopoverTrigger
                 onKeyDown={onKeyDown}
                 className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`${KIND_NAME[item.kind]}: ${label}. Press Enter to inspect${onRemove ? ", Delete to remove" : ""}`}
+                aria-label={onRemove
+                  ? t("{0}: {1}. Press Enter to inspect, Delete to remove", { 0: t(KIND_NAME[item.kind]), 1: label })
+                  : t("{0}: {1}. Press Enter to inspect", { 0: t(KIND_NAME[item.kind]), 1: label })}
               >
                 <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate">{label}</span>
@@ -91,7 +96,7 @@ export function ContextChips({
               </PopoverContent>
             </Popover>
             {onRemove && (
-              <Button type="button" variant="ghost" size="icon-xs" className="mr-0.5 size-5" onClick={() => onRemove(item.id)} aria-label={`Remove ${label}`}>
+              <Button type="button" variant="ghost" size="icon-xs" className="mr-0.5 size-5" onClick={() => onRemove(item.id)} aria-label={t("Remove {0}", { 0: label })}>
                 <X className="size-3" data-icon="icon" />
               </Button>
             )}

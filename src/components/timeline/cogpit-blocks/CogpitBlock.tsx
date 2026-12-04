@@ -47,7 +47,7 @@ function StatusView({ block }: { block: StatusBlock }) {
   const { progress } = block
   const percent = progress ? Math.round((progress.done / progress.total) * 100) : null
   return (
-    <Frame label={block.title ?? "Status"}>
+    <Frame label={block.title ?? t("Status")}>
       {block.title && <h4 className="mb-2 text-[0.84375rem] font-medium">{block.title}</h4>}
       {progress && (
         <div className="mb-2.5">
@@ -56,7 +56,7 @@ function StatusView({ block }: { block: StatusBlock }) {
             aria-valuemin={0}
             aria-valuemax={progress.total}
             aria-valuenow={progress.done}
-            aria-label={`${progress.done} of ${progress.total} done`}
+            aria-label={t("{0} of {1} done", { 0: progress.done, 1: progress.total })}
             className="h-1.5 overflow-hidden rounded-full bg-muted"
           >
             <div className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
@@ -93,7 +93,7 @@ function ChecklistView({ block }: { block: ChecklistBlock }) {
   const { t } = useTranslation()
   const done = block.items.filter((item) => item.state === "done").length
   return (
-    <Frame label={block.title ?? "Checklist"}>
+    <Frame label={block.title ?? t("Checklist")}>
       <div className="mb-1.5 flex items-baseline gap-2">
         {block.title && <h4 className="text-[0.84375rem] font-medium">{block.title}</h4>}
         <span className="text-xs tabular-nums text-muted-foreground">{done} {t(" of ")}{block.items.length}</span>
@@ -103,7 +103,7 @@ function ChecklistView({ block }: { block: ChecklistBlock }) {
           const look = CHECK[item.state]
           return (
             <li key={`${index}:${item.text}`} className="flex items-center gap-2.5 py-1 text-[0.8125rem]">
-              <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-full border-[1.5px]", look.ring)} aria-label={look.label} role="img">
+              <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-full border-[1.5px]", look.ring)} aria-label={t(look.label)} role="img">
                 {look.mark}
               </span>
               <span className={cn("min-w-0 flex-1", look.text)}>{item.text}</span>
@@ -197,7 +197,7 @@ function DecisionsView({ block, source, occurrence }: { block: DecisionsBlock; s
     }
   }
 
-  const heading = block.title ?? `${block.decisions.length} ${block.decisions.length === 1 ? "decision" : "decisions"}`
+  const heading = block.title ?? (block.decisions.length === 1 ? t("{0} decision", { 0: block.decisions.length }) : t("{0} decisions", { 0: block.decisions.length }))
   return (
     <section
       aria-label={heading}
@@ -209,7 +209,7 @@ function DecisionsView({ block, source, occurrence }: { block: DecisionsBlock; s
       <div className="mb-1 flex flex-wrap items-baseline gap-x-2.5">
         <h4 className="text-[0.84375rem] font-medium">{heading}</h4>
         <span className="text-xs text-muted-foreground">
-          {state.sentAt ? "Sent" : "Answer in any order; your answers go back as one message."}
+          {state.sentAt ? t("Sent") : t("Answer in any order; your answers go back as one message.")}
         </span>
       </div>
       <ol className="flex flex-col">
@@ -278,7 +278,9 @@ function DecisionsView({ block, source, occurrence }: { block: DecisionsBlock; s
           <span className="flex-1" />
           {canSend && <span className="hidden sm:inline">{t("1–9 picks · Enter takes the recommended · ⌘Enter sends")}</span>}
           <Button type="button" size="xs" disabled={!canSend || answered === 0 || sending} onClick={() => void send()}>
-            {answered === block.decisions.length ? "Send answers" : `Send ${answered} ${answered === 1 ? "answer" : "answers"}`}
+            {answered === block.decisions.length
+              ? t("Send answers")
+              : answered === 1 ? t("Send {0} answer", { 0: answered }) : t("Send {0} answers", { 0: answered })}
           </Button>
         </div>
       )}

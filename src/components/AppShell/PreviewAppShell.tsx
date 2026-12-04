@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/empty"
 import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession } from "@/contexts/SessionContext"
+import { useTranslation } from "@/hooks/useTranslation"
 
 interface PreviewAppShellProps {
   sessionId: string
@@ -32,6 +33,7 @@ export function PreviewAppShell({
   isLoadingOlderTurns,
   onLoadMoreTurns,
 }: PreviewAppShellProps) {
+  const { t } = useTranslation()
   const { isMobile } = useAppContext()
   const hasSession = useOpenSession((open) => open !== null)
 
@@ -58,9 +60,9 @@ export function PreviewAppShell({
               <EmptyMedia variant="icon">
                 {loadError ? <CircleAlert /> : <Loader2 className="animate-spin" />}
               </EmptyMedia>
-              <EmptyTitle>{loadError ? "Unable to open session" : "Opening session"}</EmptyTitle>
+              <EmptyTitle>{loadError ? t("Unable to open session") : t("Opening session")}</EmptyTitle>
               <EmptyDescription>
-                {loadError ?? `Looking for ${sessionId} in your local Claude, Codex, and Copilot history.`}
+                {loadError ?? t("Looking for {0} in your local Claude, Codex, and Copilot history.", { 0: sessionId })}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

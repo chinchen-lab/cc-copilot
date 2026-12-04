@@ -209,7 +209,7 @@ export function FolderBrowser({ hostName, projectPaths, onStart, onBack, selects
                 className="h-auto gap-3 px-3 py-2"
               >
                 <CornerDownRight className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">Go to <span className="font-mono text-xs">{typedPath}</span></span>
+                <span className="min-w-0 flex-1 truncate">{t("Go to")} <span className="font-mono text-xs">{typedPath}</span></span>
               </CommandItem>
             </CommandGroup>
           )}
@@ -264,7 +264,7 @@ export function FolderBrowser({ hostName, projectPaths, onStart, onBack, selects
         {broad && !naming && (
           <p role="note" className="flex items-start gap-1.5 px-1 text-xs text-warning">
             <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            {broad} Pick your project's own folder unless you mean that.
+            {t(broad)} {t("Pick your project's own folder unless you mean that.")}
           </p>
         )}
         {naming ? (

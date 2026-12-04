@@ -11,12 +11,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { useTranslation } from "@/hooks/useTranslation"
 import { authFetch } from "@/lib/auth"
 
 type RestoreState = { kind: "idle" } | { kind: "restoring" } | { kind: "restored" } | { kind: "failed"; message: string }
 
 /** Puts back the backup an agent named for a config file it would not start with, once the reader confirms. */
 export function RestoreConfigAction({ path, backupPath }: { path: string; backupPath: string }) {
+  const { t } = useTranslation()
   const [confirming, setConfirming] = useState(false)
   const [state, setState] = useState<RestoreState>({ kind: "idle" })
 
@@ -36,7 +38,7 @@ export function RestoreConfigAction({ path, backupPath }: { path: string; backup
   }
 
   if (state.kind === "restored") {
-    return <p role="status" className="ml-2 mt-1 text-xs text-muted-foreground">Restored from the backup. Send your message again.</p>
+    return <p role="status" className="ml-2 mt-1 text-xs text-muted-foreground">{t("Restored from the backup. Send your message again.")}</p>
   }
 
   return (
@@ -49,24 +51,24 @@ export function RestoreConfigAction({ path, backupPath }: { path: string; backup
         onClick={() => setConfirming(true)}
       >
         <RotateCcw data-icon="inline-start" />
-        Restore from backup
+        {t("Restore from backup")}
       </Button>
-      {state.kind === "failed" && <p role="alert" className="ml-2 mt-1 text-xs text-destructive">Couldn't restore: {state.message}</p>}
+      {state.kind === "failed" && <p role="alert" className="ml-2 mt-1 text-xs text-destructive">{t("Couldn't restore:")} {state.message}</p>}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Restore the config file from its backup?</AlertDialogTitle>
-            <AlertDialogDescription>The backup replaces the file. Changes made since that backup are lost.</AlertDialogDescription>
+            <AlertDialogTitle>{t("Restore the config file from its backup?")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("The backup replaces the file. Changes made since that backup are lost.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">File</dt>
+            <dt className="text-muted-foreground">{t("File")}</dt>
             <dd className="break-all font-mono">{path}</dd>
-            <dt className="text-muted-foreground">Backup</dt>
+            <dt className="text-muted-foreground">{t("Backup")}</dt>
             <dd className="break-all font-mono">{backupPath}</dd>
           </dl>
           <AlertDialogFooter>
-            <AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
-            <AlertDialogAction size="sm" onClick={() => void restore()}>Restore</AlertDialogAction>
+            <AlertDialogCancel size="sm">{t("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction size="sm" onClick={() => void restore()}>{t("Restore")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

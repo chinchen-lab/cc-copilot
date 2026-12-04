@@ -8,6 +8,7 @@ import { BlockWindowHostContext } from "./WindowedItems"
 import { toolSelector } from "@/lib/sessionFindDom"
 import { useAppContext } from "@/contexts/AppContext"
 import { useSessionContext } from "@/contexts/SessionContext"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { TimelineScrollController } from "@/lib/timelineScroll/controller"
 import type { Turn } from "../../../shared/session/types"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,7 @@ interface TimelineListProps {
 // ── Redo section ─────────────────────────────────────────────────────────────
 
 function RedoSection() {
+  const { t } = useTranslation()
   const { session, isSubAgentView, undoRedo } = useSessionContext()
   const { canRedo, redoTurnCount, redoGhostTurns, requestRedoAll, requestRedoUpTo } = undoRedo
   const sessionTurnCount = session?.turns.length ?? 0
@@ -64,7 +66,7 @@ function RedoSection() {
                   className="absolute right-4 top-4 text-success opacity-0 transition-opacity group-hover/ghost:opacity-100"
                 >
                   <Redo2 data-icon="inline-start" />
-                  Redo to here
+                  {t("Redo to here")}
                 </Button>
               )}
             </div>
@@ -142,6 +144,7 @@ export function TimelineList({
   isLoadingOlder,
   onLoadMore,
 }: TimelineListProps) {
+  const { t } = useTranslation()
   const { state: { expandAll } } = useAppContext()
   const store = useTimelineStore()
   const { undoRedo, activeTurnIndex, activeToolCallId } = useSessionContext()
@@ -223,13 +226,13 @@ export function TimelineList({
     <BlockWindowHostContext.Provider value={controller}>
       <div ref={controller.setList} role="feed" aria-busy={isLoadingOlder} className="motion-fade-enter">
         {showBeginning && (
-          <div className={HISTORY_STATUS} data-testid="history-status">Beginning of session</div>
+          <div className={HISTORY_STATUS} data-testid="history-status">{t("Beginning of session")}</div>
         )}
         <div ref={controller.setTopPad} aria-hidden className={cn("relative", hasMore && "timeline-reserve")}>
           {isLoadingOlder && (
             <div className={cn(HISTORY_STATUS, "absolute inset-x-0 bottom-0 gap-1.5")} data-testid="history-status">
               <Loader2 className="size-3 animate-spin" data-icon="inline-start" />
-              Loading older turns…
+              {t("Loading older turns…")}
             </div>
           )}
         </div>

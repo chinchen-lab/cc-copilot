@@ -10,6 +10,7 @@ import {
   useViewControls, ViewErrorLine, ViewExpandDialog, ViewFrame, ViewRunButtons, ViewSourceToggle,
 } from "@/components/timeline/cogpit-blocks/view/ViewFrame"
 import { StoredViewSource, storedViewPrepare, storedViewProblem, useStoredView } from "@/components/timeline/cogpit-blocks/view/storedView"
+import { useTranslation } from "@/hooks/useTranslation"
 import { revealSessionById } from "@/lib/revealSession"
 import { formatViewReference, type ViewReference } from "../../../shared/views/stored"
 import type { ViewsList } from "./useViews"
@@ -24,6 +25,7 @@ export function OpenView({ reference, list, onSelect, onClose }: {
   onSelect: (target: ViewReference | null) => void
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const { views } = list
   const summary = views?.find((view) => view.id === reference.id)
   const state = useStoredView(reference)
@@ -36,7 +38,7 @@ export function OpenView({ reference, list, onSelect, onClose }: {
   const controls = useViewControls()
   const { showSource, expanded, setExpanded, error, setError, generation } = controls
 
-  const message = storedViewProblem(state, "This version of the view is no longer on this computer.")
+  const message = storedViewProblem(state, t("This version of the view is no longer on this computer."))
 
   const showVersion = (value: string | null) => {
     if (!value) return
@@ -46,14 +48,14 @@ export function OpenView({ reference, list, onSelect, onClose }: {
 
   const openSession = async () => {
     if (!summary?.sessionId) return
-    if (!(await revealSessionById(summary.sessionId))) toast.error("The session that made this view is not on this computer")
+    if (!(await revealSessionById(summary.sessionId))) toast.error(t("The session that made this view is not on this computer"))
   }
 
   const body = (): ReactNode => {
     if (showSource) {
       return view
         ? <StoredViewSource view={view} renderCode={renderCode} />
-        : <p className="p-3 text-xs text-muted-foreground">{message ?? "Loading…"}</p>
+        : <p className="p-3 text-xs text-muted-foreground">{message ?? t("Loading…")}</p>
     }
     if (prepare) return <ViewFrame key={`${key}:${generation}`} prepare={prepare} title={title} fill onError={setError} />
     if (message) return <p role="alert" className="p-3 text-xs text-muted-foreground">{message}</p>
@@ -61,27 +63,27 @@ export function OpenView({ reference, list, onSelect, onClose }: {
   }
 
   return (
-    <aside aria-label={`View: ${title}`} data-testid="view-panel" data-view-id={reference.id} className="flex size-full min-h-0 flex-col bg-canvas">
+    <aside aria-label={t("View: {0}", { 0: title })} data-testid="view-panel" data-view-id={reference.id} className="flex size-full min-h-0 flex-col bg-canvas">
       <div className="flex h-10 shrink-0 items-center gap-1 pr-1.5 pl-3">
         <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <h2 className="ml-1 min-w-0 flex-1 truncate text-sm font-medium" title={title}>{title}</h2>
-        <Button variant="ghost" size="icon-sm" onClick={() => onSelect(null)} aria-label="Back to the library" title="Back to the library">
+        <Button variant="ghost" size="icon-sm" onClick={() => onSelect(null)} aria-label={t("Back to the library")} title={t("Back to the library")}>
           <ArrowLeft data-icon="inline-start" />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close view panel" title="Close">
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("Close view panel")} title={t("Close")}>
           <X data-icon="inline-start" />
         </Button>
       </div>
       <div className="flex shrink-0 items-center gap-1 px-3 pb-2">
         <Select value={String(reference.version)} onValueChange={showVersion}>
-          <SelectTrigger size="sm" aria-label="Version" data-testid="view-version-picker" className="tabular-nums">
+          <SelectTrigger size="sm" aria-label={t("Version")} data-testid="view-version-picker" className="tabular-nums">
             <SelectValue>{`v${reference.version}`}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
               {versions.map((version) => (
                 <SelectItem key={version} value={String(version)} className="tabular-nums">
-                  {version === latest ? `v${version} · latest` : `v${version}`}
+                  {version === latest ? t("v{0} · latest", { 0: version }) : `v${version}`}
                 </SelectItem>
               ))}
             </SelectGroup>
@@ -90,7 +92,7 @@ export function OpenView({ reference, list, onSelect, onClose }: {
         {summary?.sessionId && (
           <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => void openSession()}>
             <MessageSquare data-icon="inline-start" />
-            Open session
+            {t("Open session")}
           </Button>
         )}
         <div className="flex-1" />

@@ -2,6 +2,7 @@ import { randomUUID } from "@/lib/uuid"
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { useTranslation } from "@/hooks/useTranslation"
 import { CONTEXT_LIMITS, newContextId, type BrowserContext, type ComposerAttachment } from "../../../shared/session/composerContext"
 import { fitRect, toDevicePoint, type DevicePoint } from "./pointerMath"
 
@@ -67,6 +68,7 @@ export function BrowserAnnotator({
   onAdd: (item: BrowserContext, image: ComposerAttachment) => string | null
   onCancel: () => void
 }) {
+  const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -107,7 +109,7 @@ export function BrowserAnnotator({
 
   function add() {
     if (region.width < 4 || region.height < 4) {
-      setError("Mark a larger region, or use the whole page")
+      setError(t("Mark a larger region, or use the whole page"))
       return
     }
     const item: BrowserContext = {
@@ -142,7 +144,7 @@ export function BrowserAnnotator({
         <canvas
           ref={canvasRef}
           role="img"
-          aria-label={`Frozen frame of ${frame.title || frame.url}. Drag to mark a region; the page does not receive these clicks.`}
+          aria-label={t("Frozen frame of {0}. Drag to mark a region; the page does not receive these clicks.", { 0: frame.title || frame.url })}
           className="block size-full cursor-crosshair touch-none select-none"
           style={{ width: size.width, height: size.height }}
           onPointerDown={(event) => {
@@ -167,13 +169,15 @@ export function BrowserAnnotator({
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-t p-2">
         <p className="text-xs text-muted-foreground" role="status">
-          {isWhole ? "Whole page selected. Drag on the frame to mark a region." : `Region ${region.width}×${region.height} at ${region.x},${region.y}`}
+          {isWhole
+            ? t("Whole page selected. Drag on the frame to mark a region.")
+            : t("Region {0}×{1} at {2},{3}", { 0: region.width, 1: region.height, 2: region.x, 3: region.y })}
         </p>
         <Textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          placeholder="What should the agent look at here?"
-          aria-label="Annotation note"
+          placeholder={t("What should the agent look at here?")}
+          aria-label={t("Annotation note")}
           rows={2}
           maxLength={CONTEXT_LIMITS.noteChars}
           className="min-h-0 resize-none text-sm"
@@ -181,9 +185,9 @@ export function BrowserAnnotator({
         />
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!isWhole && <Button type="button" variant="ghost" size="sm" onClick={() => setRegion(whole)}>Use whole page</Button>}
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
-          <Button type="button" size="sm" onClick={add}>Add to message</Button>
+          {!isWhole && <Button type="button" variant="ghost" size="sm" onClick={() => setRegion(whole)}>{t("Use whole page")}</Button>}
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>{t("Cancel")}</Button>
+          <Button type="button" size="sm" onClick={add}>{t("Add to message")}</Button>
         </div>
       </div>
     </div>

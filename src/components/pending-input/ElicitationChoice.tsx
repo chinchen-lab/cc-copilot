@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { ElicitationFieldOption, MissionControlElicitationField } from "../../../shared/contracts/agentPrompts"
 
 export type ChoiceField = MissionControlElicitationField & { options: ElicitationFieldOption[] }
@@ -81,6 +82,7 @@ interface MoreChoicesProps {
 }
 
 function MoreChoices({ options, disabled, onChoose }: MoreChoicesProps) {
+  const { t } = useTranslation()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -88,7 +90,7 @@ function MoreChoices({ options, disabled, onChoose }: MoreChoicesProps) {
           <Button
             size="sm"
             disabled={disabled}
-            aria-label="More choices"
+            aria-label={t("More choices")}
             className="rounded-l-none border-l border-primary-foreground/20 px-2 has-[>svg]:px-2"
           />
         }

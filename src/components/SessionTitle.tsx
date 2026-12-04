@@ -30,6 +30,7 @@ import { useAppContext } from "@/contexts/AppContext"
 import type { SessionSource } from "@/lib/sessionSource"
 import type { SessionArchiveToggle } from "@/hooks/useSessionArchive"
 import { useCan } from "@/hooks/useCapability"
+import { useTranslation } from "@/hooks/useTranslation"
 import { useIsRemoteDevice } from "@/contexts/DevicePaneContext"
 import { isBuiltInEditorEnabled, openProject, revealInFolder } from "@/lib/fileOpener"
 import {
@@ -85,6 +86,7 @@ export const SessionTitle = memo(function SessionTitle({
   archive,
   onStopSession,
 }: SessionTitleProps) {
+  const { t } = useTranslation()
   const can = useCan()
   const { dispatch } = useAppContext()
   const subAgentInfo = sessionSource ? parseSubAgentPath(sessionSource.fileName) : null
@@ -115,13 +117,13 @@ export const SessionTitle = memo(function SessionTitle({
           render={<button
             type="button"
             className="flex h-8 min-w-0 max-w-[32rem] items-center gap-1.5 rounded-lg px-2 text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
-            aria-label={`${projectLabel ? `${projectLabel} / ` : ""}${title}. Session menu`}
+            aria-label={t("{0}. Session menu", { 0: `${projectLabel ? `${projectLabel} / ` : ""}${title}` })}
           />}
         >
-          {isLive && <LiveIndicator className="size-1.5" aria-label="Session is live" />}
+          {isLive && <LiveIndicator className="size-1.5" aria-label={t("Session is live")} />}
           {copied ? (
             <span className="flex items-center gap-1.5 text-success">
-              <Check className="size-3" /> Copied
+              <Check className="size-3" /> {t("Copied")}
             </span>
           ) : (
             <>
@@ -143,34 +145,34 @@ export const SessionTitle = memo(function SessionTitle({
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onCopyResume}>
               <ClipboardCopy />
-              Copy resume command
+              {t("Copy resume command")}
             </DropdownMenuItem>
             {onDuplicateSession && (
               <DropdownMenuItem onClick={onDuplicateSession}>
                 <Copy />
-                Duplicate this session
+                {t("Duplicate this session")}
               </DropdownMenuItem>
             )}
             {onShare && (
               <DropdownMenuItem onClick={onShare}>
                 <Share2 />
-                Share session…
+                {t("Share session…")}
               </DropdownMenuItem>
             )}
             {onHandoff && (
               <DropdownMenuItem onClick={onHandoff}>
                 <ArrowRightLeft />
-                Continue with another provider…
+                {t("Continue with another provider…")}
               </DropdownMenuItem>
             )}
             {archive && (
               <DropdownMenuItem
                 onClick={archive.toggle}
                 disabled={Boolean(archive.disabledReason)}
-                title={archive.disabledReason}
+                title={archive.disabledReason ? t(archive.disabledReason) : undefined}
               >
                 <archive.icon />
-                {archive.label}
+                {t(archive.label)}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -183,29 +185,29 @@ export const SessionTitle = memo(function SessionTitle({
                   onClick={() => onNewSession(sessionSource.dirName, session.cwd)}
                 >
                   {creatingSession ? <Spinner className="size-3.5" /> : <Plus />}
-                  New session in this project
+                  {t("New session in this project")}
                 </DropdownMenuItem>
                 {canOpenEditor && (
                   <DropdownMenuItem onClick={() => openProject(project)}>
                     <Code2 />
-                    Open project in editor
+                    {t("Open project in editor")}
                   </DropdownMenuItem>
                 )}
                 {canReveal && (
                   <DropdownMenuItem onClick={() => revealInFolder(project)}>
                     <FolderSearch />
-                    Reveal in file manager
+                    {t("Reveal in file manager")}
                   </DropdownMenuItem>
                 )}
                 {onOpenTerminal && !isRemote && can("terminal") && (
                   <DropdownMenuItem onClick={onOpenTerminal}>
                     <TerminalSquare />
-                    Open terminal in project
+                    {t("Open terminal in project")}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={handleViewProjectSessions}>
                   <FolderOpen />
-                  View all sessions in this project
+                  {t("View all sessions in this project")}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </>
@@ -216,7 +218,7 @@ export const SessionTitle = memo(function SessionTitle({
               <DropdownMenuGroup>
                 <DropdownMenuItem variant="destructive" onClick={onStopSession}>
                   <Power />
-                  Stop session
+                  {t("Stop session")}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </>
@@ -252,6 +254,7 @@ function SessionDetails({
   pullRequests,
   contextUsage: ctx,
 }: SessionDetailsProps) {
+  const { t } = useTranslation()
   const duplicatedFrom = session.branchedFrom
   if (!session.model && !session.gitBranch && pullRequests.length === 0 && !subAgentLabel && !duplicatedFrom && !ctx) {
     return null
@@ -261,31 +264,31 @@ function SessionDetails({
     <>
       <div data-session-details className="flex flex-col gap-1.5 px-2 py-1.5 text-xs">
         {session.model && (
-          <DetailRow label="Model">
+          <DetailRow label={t("Model")}>
             <span>{shortenModel(session.model)}</span>
-            {thinkingEnabled && <span className="text-muted-foreground">· thinking</span>}
+            {thinkingEnabled && <span className="text-muted-foreground">{t("· thinking")}</span>}
           </DetailRow>
         )}
         {session.gitBranch && (
-          <DetailRow label="Branch">
+          <DetailRow label={t("Branch")}>
             <span className="truncate font-mono">{session.gitBranch}</span>
           </DetailRow>
         )}
         {pullRequests.length > 0 && (
-          <DetailRow label="Pull requests">
+          <DetailRow label={t("Pull requests")}>
             <PullRequestChips pullRequests={pullRequests} />
           </DetailRow>
         )}
-        {subAgentLabel && <DetailRow label="Agent">{subAgentLabel}</DetailRow>}
+        {subAgentLabel && <DetailRow label={t("Agent")}>{subAgentLabel}</DetailRow>}
         {duplicatedFrom && (
-          <DetailRow label="Duplicated from">
+          <DetailRow label={t("Duplicated from")}>
             {duplicatedFrom.sessionId.slice(0, 8)}
-            {duplicatedFrom.turnIndex != null ? ` at turn ${duplicatedFrom.turnIndex + 1}` : ""}
+            {duplicatedFrom.turnIndex != null ? t(" at turn {0}", { 0: duplicatedFrom.turnIndex + 1 }) : ""}
           </DetailRow>
         )}
         {ctx && (
-          <DetailRow label="Context">
-            {formatTokenCount(Math.max(0, ctx.compactAt - ctx.used))} left before compact ·{" "}
+          <DetailRow label={t("Context")}>
+            {formatTokenCount(Math.max(0, ctx.compactAt - ctx.used))} {t("left before compact ·")}{" "}
             {formatTokenCount(ctx.used)} / {formatTokenCount(ctx.limit)}
           </DetailRow>
         )}

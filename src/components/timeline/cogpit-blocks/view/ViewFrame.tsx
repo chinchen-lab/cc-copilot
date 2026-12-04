@@ -3,6 +3,7 @@ import { CircleAlert, Code, Maximize2, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/Spinner"
+import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 import { activeComposer } from "@/plugins/composerBridge"
 import { usePluginPresentation } from "@/plugins/runtimeContext"
@@ -37,6 +38,7 @@ function askInComposer(text: string): void {
  * per view: `prepare` is read when the frame mounts, and a new view gets a new key.
  */
 export function ViewFrame({ prepare, title, fill = false, onError }: { prepare: () => Promise<PreparedView>; title: string; fill?: boolean; onError: (message: string) => void }) {
+  const { t } = useTranslation()
   const frame = useRef<HTMLIFrameElement>(null)
   const { theme } = usePluginPresentation()
   const latest = useRef<{ theme: ViewTheme; onError: (message: string) => void }>({ theme, onError })
@@ -95,7 +97,7 @@ export function ViewFrame({ prepare, title, fill = false, onError }: { prepare: 
     if (state === "ready") frame.current?.contentWindow?.postMessage({ type: "cogpit-view:theme", theme }, "*")
   }, [theme, state])
 
-  if (state === "failed") return <p role="alert" className="p-3 text-xs text-destructive">This view could not load. Show its source to read it.</p>
+  if (state === "failed") return <p role="alert" className="p-3 text-xs text-destructive">{t("This view could not load. Show its source to read it.")}</p>
   return (
     <div className={cn("relative", fill && "h-full")}>
       {state === "loading" && <div className="absolute inset-0 grid place-items-center text-muted-foreground"><Spinner className="size-4" /></div>}
@@ -110,13 +112,14 @@ export function ViewFrame({ prepare, title, fill = false, onError }: { prepare: 
 
 /** The error a running view reported, with a way to ask the agent to fix it when a composer is open. */
 export function ViewErrorLine({ error, title, fixHint }: { error: string; title: string; fixHint?: string }) {
+  const { t } = useTranslation()
   return (
     <div role="alert" className="flex items-center gap-2 border-t border-border/70 py-1 pr-1.5 pl-3 text-xs text-destructive">
       <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate" title={error}>{error}</span>
       {activeComposer() && (
         <Button type="button" variant="ghost" size="xs" onClick={() => askInComposer(`The interactive view "${title}"${fixHint ? ` (${fixHint})` : ""} shows this error: ${error}\nPlease fix it.`)}>
-          Ask to fix
+          {t("Ask to fix")}
         </Button>
       )}
     </div>
@@ -161,10 +164,11 @@ export function useViewControls() {
 type ViewControls = ReturnType<typeof useViewControls>
 
 export function ViewSourceToggle({ controls: { showSource, setShowSource } }: { controls: ViewControls }) {
+  const { t } = useTranslation()
   return (
     <Button
       type="button" variant="ghost" size="icon-xs" className="text-muted-foreground"
-      aria-pressed={showSource} aria-label="Show source" title={showSource ? "Show the view" : "Show source"}
+      aria-pressed={showSource} aria-label={t("Show source")} title={showSource ? t("Show the view") : t("Show source")}
       onClick={() => setShowSource((shown) => !shown)}
     >
       <Code data-icon="icon" />
@@ -173,16 +177,17 @@ export function ViewSourceToggle({ controls: { showSource, setShowSource } }: { 
 }
 
 export function ViewRunButtons({ controls: { reload, setExpanded }, disabled = false }: { controls: ViewControls; disabled?: boolean }) {
+  const { t } = useTranslation()
   return (
     <>
       <Button
-        type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Reload view" title="Reload" disabled={disabled}
+        type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t("Reload view")} title={t("Reload")} disabled={disabled}
         onClick={reload}
       >
         <RotateCcw data-icon="icon" />
       </Button>
       <Button
-        type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Expand view" title="Expand" disabled={disabled}
+        type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t("Expand view")} title={t("Expand")} disabled={disabled}
         onClick={() => setExpanded(true)}
       >
         <Maximize2 data-icon="icon" />

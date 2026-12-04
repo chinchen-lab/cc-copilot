@@ -1,5 +1,6 @@
 import ReactMarkdown, { type Components } from "react-markdown"
 import { markdownComponents, markdownPlugins } from "@/components/timeline/markdown-components"
+import { useTranslation } from "@/hooks/useTranslation"
 
 /**
  * A service wrote this text, often around content from outside such as a mail
@@ -15,9 +16,10 @@ const PROMPT_MARKDOWN: Components = {
 }
 
 export function ElicitationMessage({ text, markdown }: { text: string; markdown?: boolean }) {
+  const { t } = useTranslation()
   if (!markdown) return <p className="text-sm leading-relaxed text-foreground">{text}</p>
   return (
-    <div className="max-h-72 overflow-y-auto text-sm [overflow-wrap:anywhere]" tabIndex={0} role="group" aria-label="Request">
+    <div className="max-h-72 overflow-y-auto text-sm [overflow-wrap:anywhere]" tabIndex={0} role="group" aria-label={t("Request")}>
       <ReactMarkdown components={PROMPT_MARKDOWN} remarkPlugins={markdownPlugins} disallowedElements={["img"]}>
         {text}
       </ReactMarkdown>

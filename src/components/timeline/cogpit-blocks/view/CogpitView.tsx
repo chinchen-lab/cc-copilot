@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/Spinner"
 import { useViewPanel } from "@/components/views/ViewPanelContext"
 import { PublishViewMenu } from "@/components/views/PublishViewMenu"
+import { useTranslation } from "@/hooks/useTranslation"
 import { formatViewReference, parseViewReference, type ViewReference } from "../../../../../shared/views/stored"
 import { composeViewDocument, librariesUsed, viewTitle } from "./document"
 import { loadViewLibraries } from "./libraries"
@@ -44,7 +45,8 @@ export default function CogpitView({ source, complete, fallback, renderCode }: {
 }
 
 function InlineView({ source, complete, fallback }: { source: string; complete: boolean; fallback: ReactNode }) {
-  const title = viewTitle(source) ?? "Interactive view"
+  const { t } = useTranslation()
+  const title = viewTitle(source) ?? t("Interactive view")
   const prepare = async (): Promise<PreparedView> => {
     const used = librariesUsed(source)
     const libraries = await loadViewLibraries(used)
@@ -58,15 +60,16 @@ function InlineView({ source, complete, fallback }: { source: string; complete: 
       sourceView={<div className="[&>div]:my-0 [&>div]:rounded-none [&>div]:border-0">{fallback}</div>}
       status={!complete && (
         <span className="mr-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner className="size-3" /> Building · {source.split("\n").length} lines
+          <Spinner className="size-3" /> {t("Building · {0} lines", { 0: source.split("\n").length })}
         </span>
       )}
-      pending={<p className="flex h-24 items-center justify-center text-xs text-muted-foreground">The view appears when the reply finishes writing it.</p>}
+      pending={<p className="flex h-24 items-center justify-center text-xs text-muted-foreground">{t("The view appears when the reply finishes writing it.")}</p>}
     />
   )
 }
 
 function StoredView({ reference, renderCode }: { reference: ViewReference; renderCode: (code: string, lang: string) => ReactNode }) {
+  const { t } = useTranslation()
   const [version, setVersion] = useState(reference.version)
   const shown = { id: reference.id, version }
   const state = useStoredView(shown)
@@ -75,16 +78,16 @@ function StoredView({ reference, renderCode }: { reference: ViewReference; rende
   const key = formatViewReference(shown)
   const panel = useViewPanel()
 
-  const message = storedViewProblem(state, "This view is not on the computer that ran this session.")
+  const message = storedViewProblem(state, t("This view is not on the computer that ran this session."))
   const latest = Math.max(view?.latestVersion ?? 0, useNewestVersion(reference.id) ?? 0)
 
   const versionSwitch = view && (latest > reference.version || version !== reference.version) && (
     <Button
       type="button" variant="ghost" size="xs" className="text-muted-foreground"
-      title={version === reference.version ? "Show the newest version" : "Show the version this reply made"}
+      title={version === reference.version ? t("Show the newest version") : t("Show the version this reply made")}
       onClick={() => setVersion(version === reference.version ? latest : reference.version)}
     >
-      {version === reference.version ? `v${latest} available` : `Back to v${reference.version}`}
+      {version === reference.version ? t("v{0} available", { 0: latest }) : t("Back to v{0}", { 0: reference.version })}
     </Button>
   )
 
@@ -100,7 +103,7 @@ function StoredView({ reference, renderCode }: { reference: ViewReference; rende
           <PublishViewMenu id={view.id} title={title} version={version} />
           {panel && (
             <Button
-              type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Open in panel" title="Open in panel"
+              type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t("Open in panel")} title={t("Open in panel")}
               data-testid="view-open-in-panel"
               onClick={() => panel.open(shown)}
             >
@@ -111,7 +114,7 @@ function StoredView({ reference, renderCode }: { reference: ViewReference; rende
       )}
       sourceView={view
         ? <StoredViewSource view={view} renderCode={renderCode} />
-        : <p className="p-3 text-xs text-muted-foreground">{message ?? "Loading…"}</p>}
+        : <p className="p-3 text-xs text-muted-foreground">{message ?? t("Loading…")}</p>}
       pending={message
         ? <p role="alert" className="p-3 text-xs text-muted-foreground">{message}</p>
         : <div className="grid h-24 place-items-center text-muted-foreground"><Spinner className="size-4" /></div>}

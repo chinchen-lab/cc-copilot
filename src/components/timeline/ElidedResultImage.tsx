@@ -2,12 +2,14 @@ import { useDisclosure, useDisclosureKey } from "./disclosure"
 import { ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useToolResultBody } from "@/hooks/useToolResultBody"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { ElidedResult } from "../../../shared/session/types"
 import { LocalImage } from "./LocalImage"
 import { formatResultSize } from "./ToolCallResult"
 
 /** A tool-result image the server kept back: a placeholder until the reader loads it. */
 export function ElidedResultImage({ stub, mediaType, alt, id }: { stub: ElidedResult; mediaType: string; alt: string; id: string }): React.ReactElement {
+  const { t } = useTranslation()
   const [requested, setRequested] = useDisclosure(useDisclosureKey(`image:${stub.ref}`), false)
   const body = useToolResultBody(stub, requested)
   if (body.status === "ready") {
@@ -19,7 +21,7 @@ export function ElidedResultImage({ stub, mediaType, alt, id }: { stub: ElidedRe
       <span>{alt} ({formatResultSize(stub.bytes)})</span>
       {body.status === "unavailable" ? <span role="alert">{body.message}</span> : (
         <Button type="button" variant="ghost" size="xs" disabled={body.status === "loading"} onClick={() => setRequested(true)}>
-          {body.status === "loading" ? "Loading image…" : "Load image"}
+          {body.status === "loading" ? t("Loading image…") : t("Load image")}
         </Button>
       )}
     </div>

@@ -4,6 +4,7 @@ import type { AgentKind } from "@/lib/agents"
 import { agentIcon, agentMarkColor } from "@/lib/agents/presentation"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
+import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 
 export type SessionRowState = "starting" | "working" | "needs-you" | "finished" | "failed" | "cancelled" | "started"
@@ -67,10 +68,11 @@ interface SessionRowProps {
  * from its own button; one without opens the session when clicked.
  */
 export function SessionRow({ kind, state, title, preview, statusLabel, time, onOpen, detail, defaultOpen = false }: SessionRowProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(defaultOpen)
   const detailId = useId()
   const { label, text } = STATES[state]
-  const status = statusLabel ?? label
+  const status = statusLabel ?? t(label)
   const unfolds = detail !== undefined && detail !== null
   const clock = time === undefined ? "" : clockLabel(time)
 
@@ -113,7 +115,7 @@ export function SessionRow({ kind, state, title, preview, statusLabel, time, onO
             {body}
           </button>
         ) : onOpen ? (
-          <button type="button" className={rowClass} aria-label={`Open ${title}, ${status}`} onClick={onOpen}>
+          <button type="button" className={rowClass} aria-label={t("Open {0}, {1}", { 0: title, 1: status })} onClick={onOpen}>
             {body}
           </button>
         ) : (
@@ -125,8 +127,8 @@ export function SessionRow({ kind, state, title, preview, statusLabel, time, onO
             variant="ghost"
             size="icon-sm"
             className="shrink-0 text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/session:opacity-100"
-            aria-label={`Open ${title}`}
-            title="Open session"
+            aria-label={t("Open {0}", { 0: title })}
+            title={t("Open session")}
             onClick={onOpen}
           >
             <ArrowUpRight data-icon="inline-start" />

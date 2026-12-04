@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ConfirmActionDialog } from "@/components/shared/ConfirmActionDialog"
 import { usePublication } from "@/components/timeline/cogpit-blocks/view/storedView"
+import { useTranslation } from "@/hooks/useTranslation"
 import { cn, copyToClipboard } from "@/lib/utils"
 import { publishFailure, useViewPublishing, type ViewPublisher } from "./useViewPublishing"
 
@@ -21,6 +22,7 @@ async function copyLink(url: string, copied: string, otherwise: string): Promise
  * Hidden when nothing publishes views and this one is not published.
  */
 export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: string; title: string; version: number; size?: "icon-xs" | "icon-sm" }) {
+  const { t } = useTranslation()
   const publication = usePublication(id)
   const { publishers, publish, unpublish, publisherOf } = useViewPublishing()
   const [pending, setPending] = useState<Pending>(null)
@@ -43,7 +45,7 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
     setUpdating(true)
     try {
       const next = await publish(owner, id, version)
-      toast.success(`Updated the public page to v${version}`, { description: next.url })
+      toast.success(t("Updated the public page to v{0}", { 0: version }), { description: next.url })
     } catch (error) {
       toast.error(publishFailure(error, owner.manifest.contributes.publish.title))
     } finally {
@@ -51,7 +53,7 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
     }
   }
 
-  const label = publication ? `Published · v${publication.version}` : "Publish"
+  const label = publication ? t("Published · v{0}", { 0: publication.version }) : t("Publish")
   return (
     <>
       <DropdownMenu>
@@ -71,15 +73,15 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
             <>
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="truncate font-normal text-muted-foreground" title={publication.url}>
-                  Public at {publication.title}, v{publication.version}
+                  {t("Public at {0}, v{1}", { 0: publication.title, 1: publication.version })}
                 </DropdownMenuLabel>
-                <DropdownMenuItem onClick={() => void copyLink(publication.url, "Link copied", "The page's link")}>
+                <DropdownMenuItem onClick={() => void copyLink(publication.url, t("Link copied"), t("The page's link"))}>
                   <Copy data-icon="inline-start" />
-                  Copy link
+                  {t("Copy link")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => window.open(publication.url, "_blank", "noopener,noreferrer")}>
                   <ExternalLink data-icon="inline-start" />
-                  Open page
+                  {t("Open page")}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -87,16 +89,16 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => void update()}>
                     <RefreshCw data-icon="inline-start" />
-                    {version === publication.version ? `Publish v${version} again` : `Update to v${version}`}
+                    {version === publication.version ? t("Publish v{0} again", { 0: version }) : t("Update to v{0}", { 0: version })}
                   </DropdownMenuItem>
                   <DropdownMenuItem variant="destructive" onClick={() => setPending({ kind: "unpublish", publisher: owner })}>
                     <Trash2 data-icon="inline-start" />
-                    Take down
+                    {t("Take down")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
               ) : (
                 <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-                  {publication.title} is not installed, so the page cannot be updated or taken down here.
+                  {t("{0} is not installed, so the page cannot be updated or taken down here.", { 0: publication.title })}
                 </p>
               )}
             </>
@@ -105,7 +107,7 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
               {publishers.map((publisher) => (
                 <DropdownMenuItem key={publisher.id} onClick={() => setPending({ kind: "publish", publisher })}>
                   <Globe data-icon="inline-start" />
-                  Publish with {publisher.manifest.contributes.publish.title}
+                  {t("Publish with {0}", { 0: publisher.manifest.contributes.publish.title })}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
@@ -116,17 +118,17 @@ export function PublishViewMenu({ id, title, version, size = "icon-xs" }: { id: 
         <ConfirmActionDialog
           open
           onOpenChange={(open) => { if (!open) setPending(null) }}
-          title={pending.kind === "publish" ? `Publish “${title}”?` : "Take down the public page?"}
+          title={pending.kind === "publish" ? t("Publish “{0}”?", { 0: title }) : t("Take down the public page?")}
           description={pending.kind === "publish"
-            ? <>Version {version} goes to {pending.publisher.manifest.contributes.publish.title}. Anyone with the link can open it, without signing in.</>
-            : <>The link stops working. You can publish the view again later; it gets a new link.</>}
-          confirmLabel={pending.kind === "publish" ? "Publish" : "Take down"}
+            ? <>{t("Version {0} goes to {1}. Anyone with the link can open it, without signing in.", { 0: version, 1: pending.publisher.manifest.contributes.publish.title })}</>
+            : <>{t("The link stops working. You can publish the view again later; it gets a new link.")}</>}
+          confirmLabel={pending.kind === "publish" ? t("Publish") : t("Take down")}
           destructive={pending.kind === "unpublish"}
           onConfirm={() => {
             const host = pending.publisher.manifest.contributes.publish.title
             return pending.kind === "publish"
-              ? run(async () => { await copyLink((await publish(pending.publisher, id, version)).url, "Published, link copied", "Published") }, host)
-              : run(async () => { await unpublish(pending.publisher, id); toast.success("The public page is down") }, host)
+              ? run(async () => { await copyLink((await publish(pending.publisher, id, version)).url, t("Published, link copied"), t("Published")) }, host)
+              : run(async () => { await unpublish(pending.publisher, id); toast.success(t("The public page is down")) }, host)
           }}
         />
       )}

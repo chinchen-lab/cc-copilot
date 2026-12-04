@@ -4,6 +4,7 @@ import { ChevronDown, Gauge, Lightbulb } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { CONTEXT_STYLES, contextPressure } from "@/components/header-shared"
+import { useTranslation } from "@/hooks/useTranslation"
 import { formatCost, formatDuration, formatTokenCount, shortenModel } from "@/lib/format"
 import {
   formatMinorUnits,
@@ -56,6 +57,7 @@ function formatShare(tokens: number, windowTokens: number): string {
 }
 
 export function ContextUsageCard({ usage }: { usage: LocalCommandContextUsage }) {
+  const { t } = useTranslation()
   const windowTokens = usage.raw_max_tokens
   const pctLeft = Math.max(0, 100 - usage.percentage)
   const pressure = contextPressure(pctLeft)
@@ -70,7 +72,7 @@ export function ContextUsageCard({ usage }: { usage: LocalCommandContextUsage })
 
   return (
     <ReportFrame
-      label="Context"
+      label={t("Context")}
       icon={<Gauge className="size-3.5 text-muted-foreground" aria-hidden />}
       aside={
         <>
@@ -78,14 +80,14 @@ export function ContextUsageCard({ usage }: { usage: LocalCommandContextUsage })
             {formatTokenCount(usage.total_tokens)} / {formatTokenCount(windowTokens)}
           </span>
           <Badge variant="outline" className={cn("tabular-nums", CONTEXT_STYLES[pressure])}>
-            {pctLeft.toFixed(0)}% left
+            {t("{0}% left", { 0: pctLeft.toFixed(0) })}
           </Badge>
         </>
       }
     >
       <div
         role="img"
-        aria-label={`${usage.percentage}% of the context window in use`}
+        aria-label={t("{0}% of the context window in use", { 0: usage.percentage })}
         className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
       >
         {segments.map(({ category, color }) => (
@@ -98,8 +100,9 @@ export function ContextUsageCard({ usage }: { usage: LocalCommandContextUsage })
       </div>
       {usage.over_limit && (
         <p className="text-destructive">
-          {formatTokenCount(usage.over_limit.tokens_over)} tokens over the{" "}
-          {usage.over_limit.kind === "hard_limit" ? "model's limit" : "compaction window"}
+          {usage.over_limit.kind === "hard_limit"
+            ? t("{0} tokens over the model's limit", { 0: formatTokenCount(usage.over_limit.tokens_over) })
+            : t("{0} tokens over the compaction window", { 0: formatTokenCount(usage.over_limit.tokens_over) })}
         </p>
       )}
       <ul className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-3 gap-y-1">
@@ -111,7 +114,7 @@ export function ContextUsageCard({ usage }: { usage: LocalCommandContextUsage })
             />
             <span className="truncate">
               {category.name}
-              {category.kind === "deferred" && <span className="text-muted-foreground"> · outside the window</span>}
+              {category.kind === "deferred" && <span className="text-muted-foreground"> {t("· outside the window")}</span>}
             </span>
             <span className="text-right tabular-nums text-muted-foreground">{formatTokenCount(category.tokens)}</span>
             <span className="w-12 text-right tabular-nums text-muted-foreground">
@@ -135,12 +138,13 @@ interface DetailItem {
 const DETAIL_LIMIT = 8
 
 function ContextDetails({ usage }: { usage: LocalCommandContextUsage }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useDisclosure(useDisclosureKey("breakdown"), false)
   const groups: { title: string; items: DetailItem[] }[] = [
-    { title: "Memory files", items: (usage.memory_files ?? []).map((file) => ({ label: file.path, meta: file.type, tokens: file.tokens })) },
-    { title: "MCP tools", items: (usage.mcp_tools ?? []).map((tool) => ({ label: tool.name, meta: tool.server_name, tokens: tool.tokens })) },
-    { title: "Custom agents", items: (usage.agents ?? []).map((agent) => ({ label: agent.agent_type, tokens: agent.tokens })) },
-    { title: "Skills", items: (usage.skills ?? []).map((skill) => ({ label: skill.name, meta: skill.plugin_name, tokens: skill.tokens })) },
+    { title: t("Memory files"), items: (usage.memory_files ?? []).map((file) => ({ label: file.path, meta: file.type, tokens: file.tokens })) },
+    { title: t("MCP tools"), items: (usage.mcp_tools ?? []).map((tool) => ({ label: tool.name, meta: tool.server_name, tokens: tool.tokens })) },
+    { title: t("Custom agents"), items: (usage.agents ?? []).map((agent) => ({ label: agent.agent_type, tokens: agent.tokens })) },
+    { title: t("Skills"), items: (usage.skills ?? []).map((skill) => ({ label: skill.name, meta: skill.plugin_name, tokens: skill.tokens })) },
   ].filter((group) => group.items.length > 0)
   if (groups.length === 0) return null
 
@@ -148,7 +152,7 @@ function ContextDetails({ usage }: { usage: LocalCommandContextUsage }) {
     <Collapsible open={open} onOpenChange={setOpen} className="border-t border-border/60 pt-2">
       <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
         <ChevronDown className={cn("size-3 transition-transform", !open && "-rotate-90")} aria-hidden />
-        Breakdown
+        {t("Breakdown")}
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-3 pt-2">
         {groups.map((group) => {
@@ -170,7 +174,7 @@ function ContextDetails({ usage }: { usage: LocalCommandContextUsage }) {
                     <span className="shrink-0 tabular-nums">{formatTokenCount(item.tokens)}</span>
                   </li>
                 ))}
-                {items.length > DETAIL_LIMIT && <li>+{items.length - DETAIL_LIMIT} more</li>}
+                {items.length > DETAIL_LIMIT && <li>{t("+{0} more", { 0: items.length - DETAIL_LIMIT })}</li>}
               </ul>
             </div>
           )
@@ -195,6 +199,7 @@ const SEVERITY_BAR: Record<UsageSeverity, string> = {
 }
 
 function UsageMeter({ row }: { row: UsageLimitRow }) {
+  const { t } = useTranslation()
   const severity = usageSeverity(row.severity)
   const label = usageLimitLabel(row)
   const resets = formatResetTime(row.resets_at)
@@ -214,7 +219,7 @@ function UsageMeter({ row }: { row: UsageLimitRow }) {
       >
         <div className={cn("h-full rounded-full", SEVERITY_BAR[severity])} style={{ width: `${Math.min(100, Math.max(0, row.percent))}%` }} />
       </div>
-      {resets && <span className="text-muted-foreground">Resets {resets}</span>}
+      {resets && <span className="text-muted-foreground">{t("Resets {0}", { 0: resets })}</span>}
     </li>
   )
 }
@@ -267,28 +272,30 @@ function UsageTextBlock({ section }: { section: UsageTextSection }) {
 }
 
 function SessionTotals({ session }: { session: LocalCommandUsageReport["session"] }) {
+  const { t } = useTranslation()
   const parts: string[] = []
   if (session.total_cost_usd > 0) parts.push(formatCost(session.total_cost_usd))
   if (session.total_api_duration_ms > 0) parts.push(`${formatDuration(session.total_api_duration_ms)} API`)
   if (session.total_lines_added > 0 || session.total_lines_removed > 0) {
-    parts.push(`+${session.total_lines_added} −${session.total_lines_removed} lines`)
+    parts.push(t("+{0} −{1} lines", { 0: session.total_lines_added, 1: session.total_lines_removed }))
   }
   if (parts.length === 0) return null
-  return <p className="text-muted-foreground">This session: {parts.join(" · ")}</p>
+  return <p className="text-muted-foreground">{t("This session:")} {parts.join(" · ")}</p>
 }
 
 export function UsageReportCard({ report, limits, text }: { report: LocalCommandUsageReport; limits: UsageLimitRow[]; text: string }) {
+  const { t } = useTranslation()
   const extra = report.rate_limits?.extra_usage
   const { lead, details } = usageTextSections(text)
   return (
-    <ReportFrame label="Plan usage" icon={<Gauge className="size-3.5 text-muted-foreground" aria-hidden />}>
+    <ReportFrame label={t("Plan usage")} icon={<Gauge className="size-3.5 text-muted-foreground" aria-hidden />}>
       {lead.map((section, index) => <UsageTextBlock key={index} section={section} />)}
       <ul className="flex flex-col gap-2.5">
         {limits.map((row, index) => <UsageMeter key={`${row.kind}-${index}`} row={row} />)}
       </ul>
       {extra?.is_enabled && extra.used_credits != null && (
         <p className="text-muted-foreground">
-          Extra usage: {formatMinorUnits(extra.used_credits, extra.currency)}
+          {t("Extra usage:")} {formatMinorUnits(extra.used_credits, extra.currency)}
           {extra.monthly_limit != null && <> / {formatMinorUnits(extra.monthly_limit, extra.currency)}</>}
         </p>
       )}

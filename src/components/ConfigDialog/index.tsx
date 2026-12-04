@@ -384,12 +384,11 @@ export function ConfigDialog({ open, currentPath, onClose, onSaved }: ConfigDial
             <FieldContent>
               <FieldLabel htmlFor="start-in-code-mode">
                 <SquareTerminal data-icon="inline-start" className="size-4 text-muted-foreground" />
-                Start {CODE_MODE_AGENTS} sessions in Code Mode
+                {t("Start {0} sessions in Code Mode", { 0: CODE_MODE_AGENTS })}
               </FieldLabel>
               <FieldDescription>
-                Code Mode is experimental and only runs in the terminal, so new sessions open in the
-                terminal panel. You type and answer prompts there while the chat follows along.
-                {` ${CODE_MODE_REQUIREMENTS}`}
+                {t("Code Mode is experimental and only runs in the terminal, so new sessions open in the terminal panel. You type and answer prompts there while the chat follows along.")}
+                {` ${t(CODE_MODE_REQUIREMENTS)}`}
               </FieldDescription>
             </FieldContent>
           </Field>}

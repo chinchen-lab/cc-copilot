@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/Spinner"
 import type { AgentCheckState } from "@/hooks/useAgentCheck"
+import { useTranslation } from "@/hooks/useTranslation"
 import { refreshAgentAvailability } from "@/lib/agents/availability"
 import { startAgentSignIn, useCanRunSignIn } from "@/lib/agents/signIn"
 import { AgentCheckList, type SignInHandler } from "./AgentCheckList"
@@ -14,6 +15,7 @@ import { AgentCheckList, type SignInHandler } from "./AgentCheckList"
  * login there; `onSignInStarted` lets a dialog step aside so it can be seen.
  */
 export function AgentCheckView({ check, onSignInStarted }: { check: AgentCheckState; onSignInStarted?: () => void }) {
+  const { t } = useTranslation()
   const canRunSignIn = useCanRunSignIn()
   // What the pickers offer follows what this check finds.
   useEffect(() => { if (check.agents) void refreshAgentAvailability() }, [check.agents])
@@ -27,7 +29,7 @@ export function AgentCheckView({ check, onSignInStarted }: { check: AgentCheckSt
         : <Skeleton className="h-40 w-full rounded-lg" />}
       {check.error && (
         <p className="text-xs text-destructive" role="alert">
-          Cogpit couldn't check your agents. {check.error}
+          {t("Cogpit couldn't check your agents.")} {check.error}
         </p>
       )}
     </div>
@@ -35,10 +37,11 @@ export function AgentCheckView({ check, onSignInStarted }: { check: AgentCheckSt
 }
 
 export function CheckAgainButton({ check }: { check: AgentCheckState }) {
+  const { t } = useTranslation()
   return (
     <Button type="button" variant="outline" onClick={check.recheck} disabled={check.checking}>
       {check.checking ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
-      Check again
+      {t("Check again")}
     </Button>
   )
 }

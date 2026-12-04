@@ -157,7 +157,7 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
     <div className="flex h-full min-h-0 flex-col">
       <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-6 px-6 pt-[clamp(3rem,9vh,6rem)] lg:px-10">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex flex-col gap-2"><BrandLogo /><h1 className="text-2xl font-semibold tracking-tight">{greeting(user)}</h1></div>
+          <div className="flex flex-col gap-2"><BrandLogo /><h1 className="text-2xl font-semibold tracking-tight">{greeting(user, t)}</h1></div>
           {running > 0 && <p className="text-xs text-muted-foreground">{running} {running === 1 ? t("agent") : t("agents")} {t("running")}</p>}
         </div>
         {start && (
@@ -173,7 +173,7 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
         )}
         {!simple && (
           <p className="-mt-2 hidden text-right text-[11px] text-muted-foreground/70 sm:block">
-            Press <kbd className="font-sans">{shortcutLabel("keyboardShortcuts")}</kbd> for shortcuts · <kbd className="font-sans">{shortcutLabel("commandPalette")}</kbd> for commands
+            {t("Press")} <kbd className="font-sans">{shortcutLabel("keyboardShortcuts")}</kbd> {t("for shortcuts ·")} <kbd className="font-sans">{shortcutLabel("commandPalette")}</kbd> {t("for commands")}
           </p>
         )}
       </div>
@@ -213,15 +213,16 @@ export function MissionHome({ onOpenSession, onBrowseProjects, onSelectProject, 
   )
 }
 
-function greeting(user: AccountPublic | null): string {
+function greeting(user: AccountPublic | null, t: (source: string, params?: Record<string, unknown>) => string): string {
   const name = user?.displayName.trim().split(/\s+/)[0]
-  return name ? `Hi ${name}, what can I help you with?` : "What would you like to work on?"
+  return name ? t("Hi {0}, what can I help you with?", { 0: name }) : t("What would you like to work on?")
 }
 
 /** The getting-started card, with the agent check it ticks from. */
 function FirstRunGuide({ controls, onDismiss }: { controls: HomeGuideControls; onDismiss: () => void }) {
+  const { t } = useTranslation()
   const check = useAgentCheck()
-  const agent = agentSummary(check.agents, check.error)
+  const agent = agentSummary(check.agents, check.error, t)
   const { recheck } = check
   // Someone off installing or signing in comes back to a fresh answer.
   useEffect(() => {

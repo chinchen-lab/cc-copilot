@@ -212,11 +212,14 @@ export function HomeComposer({
       {examples && examples.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Example tasks")}>
           <span className="text-xs text-muted-foreground">{t("Try:")}</span>
-          {examples.map((example) => (
-            <Button key={example} type="button" variant="outline" size="xs" className="rounded-full font-normal text-muted-foreground" onClick={() => fill(example)}>
-              {example}
-            </Button>
-          ))}
+          {examples.map((example) => {
+            const label = t(example)
+            return (
+              <Button key={example} type="button" variant="outline" size="xs" className="rounded-full font-normal text-muted-foreground" onClick={() => fill(label)}>
+                {label}
+              </Button>
+            )
+          })}
         </div>
       )}
     </section>
@@ -256,7 +259,7 @@ function ProjectPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={primary ? <Button size="xs" /> : <Button type="button" variant="ghost" size="xs" className="max-w-56 shrink-0" />}
-        aria-label={project ? `Folder: ${project.name}. Change` : undefined}
+        aria-label={project ? t("Folder: {0}. Change", { 0: project.name }) : undefined}
         title={project?.cwd}
       >
         {project

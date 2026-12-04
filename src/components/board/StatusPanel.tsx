@@ -6,6 +6,7 @@ import { FilterChip, FilterChipCount } from "@/components/ui/filter-chip"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useSessionBoards } from "@/hooks/useSessionBoards"
 import { useSessionNamer } from "@/hooks/useSessionNamer"
+import { useTranslation } from "@/hooks/useTranslation"
 import { formatRelativeTime } from "@/lib/format"
 import { revealSessionById } from "@/lib/revealSession"
 import { cn } from "@/lib/utils"
@@ -25,6 +26,7 @@ const CLOCK_TICK_MS = 30_000
  * board in its crew or on this machine, newest first.
  */
 export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
+  const { t } = useTranslation()
   const boards = useSessionBoards()
   const statusPanel = useStatusPanel()
   const nameOf = useSessionNamer()
@@ -40,7 +42,7 @@ export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
   const shownScope: Scope = crew.length > 0 ? scope : "all"
   const listed = shownScope === "crew" ? crew : all
   const ordered = focus && listed.includes(focus) ? [focus, ...listed.filter((board) => board !== focus)] : listed
-  const label = (board: ListedBoard) => nameOf(board.sessionId) ?? board.name ?? `Session ${board.sessionId.slice(0, 8)}`
+  const label = (board: ListedBoard) => nameOf(board.sessionId) ?? board.name ?? t("Session {0}", { 0: board.sessionId.slice(0, 8) })
 
   const toggle = (sessionId: string) => setExpanded((previous) => {
     const next = new Set(previous)
@@ -49,22 +51,22 @@ export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
   })
 
   return (
-    <aside aria-label="Status" className="flex size-full min-h-0 flex-col bg-canvas">
+    <aside aria-label={t("Status")} className="flex size-full min-h-0 flex-col bg-canvas">
       <div className="flex h-10 shrink-0 items-center gap-1.5 px-3">
         <ListChecks aria-hidden="true" className="size-4 text-muted-foreground" />
-        <h2 className="mr-1 text-sm font-medium">Status</h2>
+        <h2 className="mr-1 text-sm font-medium">{t("Status")}</h2>
         {all.length > 0 && (
-          <div role="group" aria-label="Which statuses" className="flex min-w-0 items-center gap-0.5">
+          <div role="group" aria-label={t("Which statuses")} className="flex min-w-0 items-center gap-0.5">
             <FilterChip pressed={shownScope === "crew"} disabled={crew.length === 0} onClick={() => setScope("crew")}>
-              Crew <FilterChipCount>{crew.length}</FilterChipCount>
+              {t("Crew")} <FilterChipCount>{crew.length}</FilterChipCount>
             </FilterChip>
             <FilterChip pressed={shownScope === "all"} onClick={() => setScope("all")}>
-              All <FilterChipCount>{all.length}</FilterChipCount>
+              {t("All")} <FilterChipCount>{all.length}</FilterChipCount>
             </FilterChip>
           </div>
         )}
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label="Close status">
+        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close status")}>
           <X data-icon="inline-start" />
         </Button>
       </div>
@@ -72,10 +74,11 @@ export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
         <Empty className="min-h-48 rounded-none p-4">
           <EmptyHeader>
             <EmptyMedia variant="icon"><ListChecks /></EmptyMedia>
-            <EmptyTitle>No status yet</EmptyTitle>
+            <EmptyTitle>{t("No status yet")}</EmptyTitle>
             <EmptyDescription>
-              Agents publish what they are doing with <code className="font-mono text-[11px]">cogpit-session board set</code>,
-              and it shows here.
+              {t("Agents publish what they are doing with")}{" "}
+              <code className="font-mono text-[11px]">cogpit-session board set</code>
+              {t(", and it shows here.")}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -107,9 +110,10 @@ function StatusCard({ board, name, open, focused, onToggle }: {
   focused: boolean
   onToggle?: () => void
 }) {
+  const { t } = useTranslation()
   const sections = filledSections(board)
   const needsYou = needsYouCount(board)
-  const title = board.title ?? sections[0]?.title ?? "Status"
+  const title = board.title ?? sections[0]?.title ?? t("Status")
   const summary = (
     <>
       {onToggle && (
@@ -138,7 +142,7 @@ function StatusCard({ board, name, open, focused, onToggle }: {
 
   return (
     <article
-      aria-label={`Status of ${name}`}
+      aria-label={t("Status of {0}", { 0: name })}
       data-status-card={board.sessionId}
       data-focused={focused || undefined}
       className={cn("overflow-hidden rounded-md border", focused ? "border-foreground/20 bg-card" : "border-transparent hover:border-border")}
@@ -161,8 +165,8 @@ function StatusCard({ board, name, open, focused, onToggle }: {
           size="icon-xs"
           className="mr-1 text-muted-foreground"
           onClick={() => void revealSessionById(board.sessionId)}
-          aria-label={`Open the conversation of ${name}`}
-          title="Open conversation"
+          aria-label={t("Open the conversation of {0}", { 0: name })}
+          title={t("Open conversation")}
         >
           <ArrowUpRight data-icon="inline-start" />
         </Button>
@@ -195,12 +199,13 @@ function StatusCard({ board, name, open, focused, onToggle }: {
 }
 
 function Progress({ done, total }: { done: number; total: number }) {
+  const { t } = useTranslation()
   const percent = Math.round((done / total) * 100)
   return (
     <span className="flex items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
       <span
         role="progressbar"
-        aria-label="Progress"
+        aria-label={t("Progress")}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={done}
@@ -208,7 +213,7 @@ function Progress({ done, total }: { done: number; total: number }) {
       >
         <span className="block h-full rounded-full bg-foreground/80" style={{ width: `${percent}%` }} />
       </span>
-      {done}/{total}{done < total && ` · ${total - done} left`}
+      {done}/{total}{done < total && t(" · {0} left", { 0: total - done })}
     </span>
   )
 }

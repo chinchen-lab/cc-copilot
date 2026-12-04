@@ -5,6 +5,7 @@ import { ProjectSwitcherList, useProjectList } from "@/components/ProjectSwitche
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { StartInStartFolder } from "@/components/session-browser/types"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { AgentKind } from "@/lib/agents"
 import { shortcutLabel } from "@/lib/keybindings"
 
@@ -43,6 +44,7 @@ export function NewSessionButton({
   pickerOpen,
   onPickerOpenChange,
 }: NewSessionButtonProps) {
+  const { t } = useTranslation()
   const projects = useProjectList(pickerOpen)
   const [finding, setFinding] = useState(false)
   const busy = creatingSession || finding
@@ -70,17 +72,17 @@ export function NewSessionButton({
         className="min-w-0 flex-1 justify-start rounded-r-none"
         disabled={busy}
         onClick={() => void start()}
-        title={`${project ? `New session in ${project.label}` : "Start a new session"} (${shortcutLabel("newSession")})`}
+        title={`${project ? t("New session in {0}", { 0: project.label }) : t("Start a new session")} (${shortcutLabel("newSession")})`}
       >
         {busy ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <Plus data-icon="inline-start" />}
-        New session
+        {t("New session")}
       </Button>
       <Popover open={pickerOpen} onOpenChange={onPickerOpenChange}>
         <PopoverTrigger
           render={<Button type="button" variant="secondary" size="icon-sm" className="shrink-0 rounded-l-none" />}
           disabled={busy}
-          aria-label="New session in another folder"
-          title="New session in another folder"
+          aria-label={t("New session in another folder")}
+          title={t("New session in another folder")}
         >
           <ChevronDown data-icon="icon" />
         </PopoverTrigger>

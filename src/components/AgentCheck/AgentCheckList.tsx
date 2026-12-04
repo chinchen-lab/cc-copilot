@@ -2,6 +2,7 @@ import { Check, Copy, ExternalLink, LogIn } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useCopyWithFeedback } from "@/hooks/useCopyWithFeedback"
+import { useTranslation } from "@/hooks/useTranslation"
 import { agentIcon } from "@/lib/agents/presentation"
 import { cn } from "@/lib/utils"
 import {
@@ -25,6 +26,7 @@ const STATUS: Record<AgentReadiness, { label: string; className: string }> = {
 }
 
 function CommandLine({ command, label }: { command: string; label: string }) {
+  const { t } = useTranslation()
   const [copied, copy] = useCopyWithFeedback()
   return (
     <div className="flex w-full min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 py-1 pl-2.5 pr-1">
@@ -33,7 +35,7 @@ function CommandLine({ command, label }: { command: string; label: string }) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label={copied ? "Copied" : label}
+        aria-label={copied ? t("Copied") : label}
         onClick={() => copy(command)}
       >
         {copied
@@ -44,13 +46,14 @@ function CommandLine({ command, label }: { command: string; label: string }) {
   )
 }
 
-function foundText(agent: AgentCheck): string | null {
+function foundText(agent: AgentCheck, t: (source: string, params?: Record<string, unknown>) => string): string | null {
   if (!agent.binary) return null
-  const version = agent.version ? `Version ${agent.version}` : "Installed"
-  return agent.binary.source === "bundled" ? `${version} · Included with Cogpit` : version
+  const version = agent.version ? t("Version {0}", { 0: agent.version }) : t("Installed")
+  return agent.binary.source === "bundled" ? t("{0} · Included with Cogpit", { 0: version }) : version
 }
 
 function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHandler }) {
+  const { t } = useTranslation()
   const readiness = agentReadiness(agent)
   if (readiness === "ready") return null
 
@@ -58,9 +61,9 @@ function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHan
     const { path } = agent.unlaunchableChoice
     return (
       <p className="text-xs text-muted-foreground">
-        Cogpit can't start the program chosen in Settings
-        {path && <> at <code className="break-all font-mono">{path}</code></>}. Pick another under
-        Settings → {agent.displayName} executable.
+        {t("Cogpit can't start the program chosen in Settings")}
+        {path && <> {t("at")} <code className="break-all font-mono">{path}</code></>}.{" "}
+        {t("Pick another under Settings → {0} executable.", { 0: agent.displayName })}
       </p>
     )
   }
@@ -68,15 +71,15 @@ function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHan
   if (readiness === "not-installed" || !agent.signIn) {
     return (
       <div className="flex flex-col gap-1.5">
-        <p className="text-xs text-muted-foreground">To install it, paste this into a terminal:</p>
-        <CommandLine command={agent.install.command} label={`Copy the ${agent.displayName} install command`} />
+        <p className="text-xs text-muted-foreground">{t("To install it, paste this into a terminal:")}</p>
+        <CommandLine command={agent.install.command} label={t("Copy the {0} install command", { 0: agent.displayName })} />
         <a
           href={agent.install.page}
           target="_blank"
           rel="noopener noreferrer"
           className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
-          Install guide
+          {t("Install guide")}
           <ExternalLink className="size-3" aria-hidden="true" />
         </a>
       </div>
@@ -87,15 +90,15 @@ function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHan
     <div className="flex flex-col gap-1.5">
       <p className="text-xs text-muted-foreground">
         {readiness === "unknown"
-          ? "Cogpit can't tell if you're signed in. If you're not, run this in a terminal:"
-          : "To sign in, run this in a terminal:"}
+          ? t("Cogpit can't tell if you're signed in. If you're not, run this in a terminal:")
+          : t("To sign in, run this in a terminal:")}
       </p>
       <div className="flex items-center gap-2">
-        <CommandLine command={agent.signIn.command} label={`Copy the ${agent.displayName} sign-in command`} />
+        <CommandLine command={agent.signIn.command} label={t("Copy the {0} sign-in command", { 0: agent.displayName })} />
         {onSignIn && (
           <Button type="button" size="sm" variant="outline" onClick={() => onSignIn(agent)}>
             <LogIn data-icon="inline-start" />
-            Sign in
+            {t("Sign in")}
           </Button>
         )}
       </div>
@@ -111,12 +114,13 @@ interface AgentCheckListProps {
 
 /** One row per agent CLI: whether it is ready, and the one step that gets it there. */
 export function AgentCheckList({ agents, onSignIn, className }: AgentCheckListProps) {
+  const { t } = useTranslation()
   return (
     <ul className={cn("flex flex-col divide-y divide-border rounded-lg border", className)}>
       {agents.map((agent) => {
         const Icon = agentIcon(agent.kind)
         const status = STATUS[agentReadiness(agent)]
-        const found = foundText(agent)
+        const found = foundText(agent, t)
         return (
           <li key={agent.kind} className="flex flex-col gap-2.5 p-3" data-agent={agent.kind}>
             <div className="flex items-center gap-3">
@@ -127,7 +131,7 @@ export function AgentCheckList({ agents, onSignIn, className }: AgentCheckListPr
                   <span className="truncate text-xs text-muted-foreground" title={agent.binary?.path}>{found}</span>
                 )}
               </div>
-              <Badge variant="outline" className={status.className}>{status.label}</Badge>
+              <Badge variant="outline" className={status.className}>{t(status.label)}</Badge>
             </div>
             <NextStep agent={agent} onSignIn={onSignIn} />
           </li>

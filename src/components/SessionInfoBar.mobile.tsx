@@ -207,7 +207,7 @@ export function MobileSessionInfoBar({
               <DropdownMenuGroup>
                 <DropdownMenuItem variant="destructive" onClick={onStopSession}>
                   <Power />
-                  <span>Stop session</span>
+                  <span>{t("Stop session")}</span>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </>

@@ -180,7 +180,7 @@ export const AgentMessageCard = memo(function AgentMessageCard({
             <span
               data-testid="agent-liveness"
               data-live={liveness}
-              title={liveness === "working" ? `${sender} is working now` : `${sender} is idle`}
+              title={liveness === "working" ? t("{0} is working now", { 0: sender }) : t("{0} is idle", { 0: sender })}
               className={`inline-flex size-1.5 shrink-0 rounded-full ${
                 liveness === "working" ? "animate-pulse bg-warning" : "bg-success"
               }`}
@@ -236,15 +236,15 @@ export const AgentMessageCard = memo(function AgentMessageCard({
           >
             {reply ? (
               <>
-                {replyDelay === null ? "You replied" : `You replied ${formatDuration(replyDelay)} later`}
+                {replyDelay === null ? t("You replied") : t("You replied {0} later", { 0: formatDuration(replyDelay) })}
                 {reply.summary && ` \u00b7 "${reply.summary}"`}
               </>
             ) : awaiting ? (
               askedAt === null
-                ? "Awaiting your reply"
-                : `Awaiting your reply \u00b7 ${formatDuration(Math.max(0, Date.now() - askedAt))}`
+                ? t("Awaiting your reply")
+                : t("Awaiting your reply · {0}", { 0: formatDuration(Math.max(0, Date.now() - askedAt)) })
             ) : (
-              "Never answered"
+              t("Never answered")
             )}
           </p>
         )}

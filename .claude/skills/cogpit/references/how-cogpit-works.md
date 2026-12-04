@@ -27,6 +27,9 @@
 
 ## What the user sees
 
+- Settings → Language switches the interface between English and Traditional
+  Chinese immediately and saves the choice in this browser. Conversation text,
+  file paths and commands keep their original content.
 - Your replies render as Markdown. Your tool calls, command output and diffs
   appear in the timeline under each turn, so a reply does not need to repeat
   them.

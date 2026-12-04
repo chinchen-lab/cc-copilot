@@ -46,16 +46,20 @@ export interface AgentSummary {
   text: string
 }
 
+type TranslateFn = (source: string, params?: Record<string, unknown>) => string
+const identity: TranslateFn = (source, params) =>
+  params ? source.replace(/\{(\w+)\}/g, (p, k: string) => (k in params ? String(params[k]) : p)) : source
+
 /** One line on whether an agent can take a first task, from the agent check. */
-export function agentSummary(agents: readonly AgentCheck[] | null, error: string | null): AgentSummary {
-  if (!agents) return { ready: false, text: error ? "Couldn't check your agents." : "Checking your agents…" }
+export function agentSummary(agents: readonly AgentCheck[] | null, error: string | null, t: TranslateFn = identity): AgentSummary {
+  if (!agents) return { ready: false, text: error ? t("Couldn't check your agents.") : t("Checking your agents…") }
   const named = (readiness: ReturnType<typeof agentReadiness>) =>
     agents.find((agent) => agentReadiness(agent) === readiness)?.displayName
   const ready = named("ready")
-  if (ready) return { ready: true, text: `${ready} is ready.` }
+  if (ready) return { ready: true, text: t("{0} is ready.", { 0: ready }) }
   const signedOut = named("signed-out")
-  if (signedOut) return { ready: false, text: `${signedOut} is installed. Sign in to use it.` }
+  if (signedOut) return { ready: false, text: t("{0} is installed. Sign in to use it.", { 0: signedOut }) }
   const unknown = named("unknown")
-  if (unknown) return { ready: false, text: `${unknown} is installed. Make sure you're signed in.` }
-  return { ready: false, text: "No coding agent found on this computer yet." }
+  if (unknown) return { ready: false, text: t("{0} is installed. Make sure you're signed in.", { 0: unknown }) }
+  return { ready: false, text: t("No coding agent found on this computer yet.") }
 }

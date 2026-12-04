@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { WorktreeStartupStatus } from "@/components/WorktreeStartupStatus"
 import { useOfferedAgents } from "@/components/ChatInput/settings/modelOptions"
 import { useModelOptions } from "@/hooks/useModelOptions"
+import { useTranslation } from "@/hooks/useTranslation"
 import { authFetch } from "@/lib/auth"
 import { AGENT_KINDS, descriptorFor, type AgentKind } from "@/lib/agents"
 import { setUpAgents, useAgentAvailability } from "@/lib/agents/availability"
@@ -27,6 +28,7 @@ export function ReviewSessionDialog({ pluginName, request, projectPath, start, o
   onStarted: (session: { dirName: string; fileName: string }) => void
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const id = useId()
   const guide = request.purpose === "guide"
   const [chosenAgent, setAgent] = useState<AgentKind | null>(null)
@@ -55,47 +57,47 @@ export function ReviewSessionDialog({ pluginName, request, projectPath, start, o
       onStarted(session)
       onClose()
     } catch (failure) {
-      if (!controller.current.signal.aborted) setError(failure instanceof Error ? failure.message : "The session did not start")
+      if (!controller.current.signal.aborted) setError(failure instanceof Error ? failure.message : t("The session did not start"))
     } finally { setStarting(false) }
   }
 
   return <Dialog open onOpenChange={(open) => { if (!open) { controller.current?.abort(); onClose() } }}>
     <DialogContent>
-      <DialogTitle>{guide ? `Generate a review guide for #${request.number}?` : `Work on pull request #${request.number}?`}</DialogTitle>
+      <DialogTitle>{guide ? t("Generate a review guide for #{0}?", { 0: request.number }) : t("Work on pull request #{0}?", { 0: request.number })}</DialogTitle>
       <DialogDescription>
-        {pluginName} asks to start a session in a new worktree checked out at {request.headSha.slice(0, 7)}.{" "}
-        {guide ? "It reads the change and saves a guide on this computer; nothing is posted to GitHub." : "Nothing is pushed or posted unless you ask the agent to."}
+        {t("{0} asks to start a session in a new worktree checked out at {1}.", { 0: pluginName, 1: request.headSha.slice(0, 7) })}{" "}
+        {guide ? t("It reads the change and saves a guide on this computer; nothing is posted to GitHub.") : t("Nothing is pushed or posted unless you ask the agent to.")}
       </DialogDescription>
       <div className="flex flex-col gap-2 text-sm">
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">Provider
+          <label className="flex flex-col gap-1">{t("Provider")}
             <select className={INPUT} value={agent} disabled={starting} onChange={(event) => { setAgent(event.target.value as AgentKind); setInstanceId("default"); setModel("") }}>
               {offeredAgents.filter((kind) => WORKTREE_AGENTS.includes(kind)).map((kind) => <option key={kind} value={kind}>{descriptorFor(kind).displayName}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1">Account
+          <label className="flex flex-col gap-1">{t("Account")}
             <select className={INPUT} value={instanceId} disabled={starting} onChange={(event) => setInstanceId(event.target.value)}>
-              <option value="default">Default</option>
+              <option value="default">{t("Default")}</option>
               {instances.filter((instance) => instance.agent === agent && !instance.retired).map((instance) => <option key={instance.id} value={instance.id}>{instance.label}</option>)}
             </select>
           </label>
-          <label className="col-span-2 flex flex-col gap-1">Model
+          <label className="col-span-2 flex flex-col gap-1">{t("Model")}
             <select className={INPUT} value={model} disabled={starting} onChange={(event) => setModel(event.target.value)}>
-              <option value="">Provider default</option>
+              <option value="">{t("Provider default")}</option>
               {models.filter((option) => option.value).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
         </div>
         {!guide && <>
-          <label htmlFor={`${id}-instruction`}>What should the agent do?</label>
-          <textarea id={`${id}-instruction`} className={INPUT} rows={3} disabled={starting} value={instruction} placeholder="Read the change and wait for instructions." onChange={(event) => setInstruction(event.target.value)} />
+          <label htmlFor={`${id}-instruction`}>{t("What should the agent do?")}</label>
+          <textarea id={`${id}-instruction`} className={INPUT} rows={3} disabled={starting} value={instruction} placeholder={t("Read the change and wait for instructions.")} onChange={(event) => setInstruction(event.target.value)} />
         </>}
         {starting && <WorktreeStartupStatus projectCwd={projectPath} compact />}
         {error && <p role="alert" className="text-destructive">{error}</p>}
       </div>
       <DialogFooter>
-        <Button variant="ghost" onClick={() => { controller.current?.abort(); onClose() }}>{starting ? "Cancel startup" : "Cancel"}</Button>
-        <Button disabled={starting} onClick={() => void confirm()}>{starting ? "Preparing worktree…" : guide ? "Generate guide" : "Start session"}</Button>
+        <Button variant="ghost" onClick={() => { controller.current?.abort(); onClose() }}>{starting ? t("Cancel startup") : t("Cancel")}</Button>
+        <Button disabled={starting} onClick={() => void confirm()}>{starting ? t("Preparing worktree…") : guide ? t("Generate guide") : t("Start session")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

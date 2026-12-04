@@ -2,6 +2,7 @@ import { useState } from "react"
 import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/Spinner"
+import { useTranslation } from "@/hooks/useTranslation"
 import type { ElicitationAnswer } from "@/lib/agentPromptsApi"
 import type { MissionControlElicitation } from "../../../shared/contracts/agentPrompts"
 
@@ -14,6 +15,7 @@ interface ElicitationLinkProps {
 
 /** Opens the link a request asks for. Opening it is the answer, unless the request stays open until its work is done. */
 export function ElicitationLink({ request, url, responding, onAnswer }: ElicitationLinkProps) {
+  const { t } = useTranslation()
   const [opened, setOpened] = useState(false)
   const waiting = opened && request.staysOpen
 
@@ -29,16 +31,16 @@ export function ElicitationLink({ request, url, responding, onAnswer }: Elicitat
         <>
           <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner className="size-3.5" />
-            Waiting for you to finish…
+            {t("Waiting for you to finish…")}
           </span>
           <Button variant="outline" size="sm" disabled={responding} onClick={open}>
-            Open again
+            {t("Open again")}
             <ExternalLink data-icon="inline-end" />
           </Button>
         </>
       ) : (
         <Button size="sm" disabled={responding} onClick={open}>
-          {request.acceptLabel ?? "Open link"}
+          {request.acceptLabel ?? t("Open link")}
           <ExternalLink data-icon="inline-end" />
         </Button>
       )}
@@ -48,7 +50,7 @@ export function ElicitationLink({ request, url, responding, onAnswer }: Elicitat
         disabled={responding}
         onClick={() => onAnswer(request.requestId, { action: "decline" })}
       >
-        {request.declineLabel ?? "Decline"}
+        {request.declineLabel ?? t("Decline")}
       </Button>
     </div>
   )

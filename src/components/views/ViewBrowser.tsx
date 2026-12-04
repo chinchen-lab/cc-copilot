@@ -15,6 +15,7 @@ import { ConfirmActionDialog } from "@/components/shared/ConfirmActionDialog"
 import { ProjectFavicon } from "@/components/ProjectFavicon"
 import { projectGroupKey } from "@/components/LiveSessions/sessionListView"
 import { recencyBucket } from "@/components/LiveSessions/recencyBuckets"
+import { useTranslation } from "@/hooks/useTranslation"
 import { formatRelativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { ViewSummary } from "../../../shared/views/stored"
@@ -45,6 +46,7 @@ interface ViewBrowserProps {
  * it in the view panel; each row can be pinned, renamed or deleted.
  */
 export function ViewBrowser({ list, include, empty }: ViewBrowserProps) {
+  const { t } = useTranslation()
   const { views, error, refresh, update, remove } = list
   const panel = useViewPanel()
   const [renaming, setRenaming] = useState<ViewSummary | null>(null)
@@ -78,9 +80,9 @@ export function ViewBrowser({ list, include, empty }: ViewBrowserProps) {
   }
 
   const actionsFor = (view: ViewSummary): RowAction[] => [
-    { label: view.pinned ? "Unpin view" : "Pin view", icon: view.pinned ? PinOff : Pin, run: () => void togglePin(view) },
-    { label: "Rename view", icon: Pencil, run: () => setRenaming(view) },
-    { label: "Delete view", icon: Trash2, run: () => setDeleting(view), destructive: true },
+    { label: view.pinned ? t("Unpin view") : t("Pin view"), icon: view.pinned ? PinOff : Pin, run: () => void togglePin(view) },
+    { label: t("Rename view"), icon: Pencil, run: () => setRenaming(view) },
+    { label: t("Delete view"), icon: Trash2, run: () => setDeleting(view), destructive: true },
   ]
 
   return (
@@ -89,16 +91,16 @@ export function ViewBrowser({ list, include, empty }: ViewBrowserProps) {
         {error && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>Could not load views</AlertTitle>
+            <AlertTitle>{t("Could not load views")}</AlertTitle>
             <AlertDescription className="truncate">{error}</AlertDescription>
             <AlertAction>
-              <Button variant="outline" size="xs" onClick={refresh}>Retry</Button>
+              <Button variant="outline" size="xs" onClick={refresh}>{t("Retry")}</Button>
             </AlertAction>
           </Alert>
         )}
 
         {views === null && !error && (
-          <div className="flex flex-col gap-2 px-2 py-4" aria-label="Loading views">
+          <div className="flex flex-col gap-2 px-2 py-4" aria-label={t("Loading views")}>
             {SKELETON_ROWS.map((row) => <Skeleton key={row} className="h-12 w-full" />)}
           </div>
         )}
@@ -107,15 +109,15 @@ export function ViewBrowser({ list, include, empty }: ViewBrowserProps) {
           <Empty className="min-h-56 px-4 py-8">
             <EmptyHeader>
               <EmptyMedia variant="icon"><AppWindow /></EmptyMedia>
-              <EmptyTitle>{empty?.title ?? "No views yet"}</EmptyTitle>
-              <EmptyDescription>{empty?.description ?? "When an agent builds an interactive view, it is kept here to open again."}</EmptyDescription>
+              <EmptyTitle>{empty?.title ?? t("No views yet")}</EmptyTitle>
+              <EmptyDescription>{empty?.description ?? t("When an agent builds an interactive view, it is kept here to open again.")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
 
         {listed.map(({ view, shelf }) => (
           <Fragment key={view.id}>
-            {shelf && <div className="px-1 pb-0.5 pt-2 text-[11px] font-medium text-muted-foreground/80 first:pt-0">{shelf}</div>}
+            {shelf && <div className="px-1 pb-0.5 pt-2 text-[11px] font-medium text-muted-foreground/80 first:pt-0">{t(shelf)}</div>}
             <ViewRow
               view={view}
               active={Boolean(panel?.shown) && panel?.target?.id === view.id}
@@ -138,14 +140,14 @@ export function ViewBrowser({ list, include, empty }: ViewBrowserProps) {
         <ConfirmActionDialog
           open
           onOpenChange={(open) => { if (!open) setDeleting(null) }}
-          title="Delete view?"
+          title={t("Delete view?")}
           description={<>
-            “<span className="font-medium text-foreground">{deleting.title}</span>” and every version of it are removed from this computer. Replies that show it can no longer load it.
+            “<span className="font-medium text-foreground">{deleting.title}</span>” {t("and every version of it are removed from this computer. Replies that show it can no longer load it.")}
             {deleting.published && (deletingPublisher
-              ? <> Its public page at {deleting.published.title} is taken down first.</>
-              : <> Its public page at <span className="break-all">{deleting.published.url}</span> stays online: {deleting.published.title} is not installed here, so remove it from that host yourself.</>)}
+              ? <> {t("Its public page at {0} is taken down first.", { 0: deleting.published.title })}</>
+              : <> {t("Its public page at")} <span className="break-all">{deleting.published.url}</span> {t("stays online: {0} is not installed here, so remove it from that host yourself.", { 0: deleting.published.title })}</>)}
           </>}
-          confirmLabel="Delete view"
+          confirmLabel={t("Delete view")}
           destructive
           onConfirm={() => confirmDelete(deleting)}
         />
@@ -160,6 +162,7 @@ function ViewRow({ view, active, onOpen, actions }: {
   onOpen?: (version: number) => void
   actions: RowAction[]
 }) {
+  const { t } = useTranslation()
   const version = view.latestVersion
   const open = onOpen && version !== null ? () => onOpen(version) : undefined
   return (
@@ -181,15 +184,15 @@ function ViewRow({ view, active, onOpen, actions }: {
               <span className="truncate">{projectGroupKey(view.project)}</span>
             </span>
             <span className="flex items-start gap-1.5">
-              {view.pinned && <Pin className="mt-1 size-3 shrink-0 text-muted-foreground" role="img" aria-label="Pinned" />}
+              {view.pinned && <Pin className="mt-1 size-3 shrink-0 text-muted-foreground" role="img" aria-label={t("Pinned")} />}
               <span className="line-clamp-2 flex-1 text-sm font-medium leading-snug text-foreground">{view.title}</span>
             </span>
             <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
-              <span className="tabular-nums">{version === null ? "Not built yet" : `v${version}`}</span>
+              <span className="tabular-nums">{version === null ? t("Not built yet") : `v${version}`}</span>
               {view.published && (
                 <span className="flex items-center gap-1" title={view.published.url}>
                   <Globe className="size-3" aria-hidden="true" />
-                  Published
+                  {t("Published")}
                 </span>
               )}
               <span className="ml-auto tabular-nums" title={new Date(view.updatedAt).toLocaleString()}>{formatRelativeTime(view.updatedAt)}</span>
@@ -215,7 +218,7 @@ function ViewRow({ view, active, onOpen, actions }: {
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={`Actions for ${view.title}`}
+              aria-label={t("Actions for {0}", { 0: view.title })}
               className="absolute top-1.5 right-1.5 bg-popover text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground data-popup-open:opacity-100"
             />
           )}
@@ -244,6 +247,7 @@ function RenameViewDialog({ view, onClose, onRename }: {
   /** Resolves to an error to show, or null once renamed. */
   onRename: (title: string) => Promise<string | null>
 }) {
+  const { t } = useTranslation()
   const [title, setTitle] = useState(view.title)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -266,12 +270,12 @@ function RenameViewDialog({ view, onClose, onRename }: {
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Rename view</DialogTitle>
-          <DialogDescription>The new name shows here and on every reply that shows this view.</DialogDescription>
+          <DialogTitle>{t("Rename view")}</DialogTitle>
+          <DialogDescription>{t("The new name shows here and on every reply that shows this view.")}</DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
           <Field>
-            <FieldLabel htmlFor="view-rename">View name</FieldLabel>
+            <FieldLabel htmlFor="view-rename">{t("View name")}</FieldLabel>
             <Input
               id="view-rename"
               value={title}
@@ -283,8 +287,8 @@ function RenameViewDialog({ view, onClose, onRename }: {
             {error && <FieldError>{error}</FieldError>}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={busy || !title.trim()}>Save</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>{t("Cancel")}</Button>
+            <Button type="submit" size="sm" disabled={busy || !title.trim()}>{t("Save")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

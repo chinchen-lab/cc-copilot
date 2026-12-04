@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Archive, Sparkles } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useTranslation } from "@/hooks/useTranslation"
 import { formatRelativeTime, projectName } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { OpenSearchQuote } from "./types"
@@ -18,10 +19,11 @@ const SPEAKER: Record<SessionSearchHit["kind"], string> = {
 }
 
 export function ConversationSearchResults({ response, onSelectSession, onOpenQuoteSource }: Props) {
+  const { t } = useTranslation()
   const [archived, setArchived] = useState<{ result: SessionSearchResult; hit: SessionSearchHit } | null>(null)
   if (!response) return null
   if (response.results.length === 0) return response.indexing.pendingFiles > 0
-    ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">Indexing conversations…</p>
+    ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{t("Indexing conversations…")}</p>
     : null
 
   const select = (result: SessionSearchResult, hit: SessionSearchHit) => {
@@ -39,19 +41,19 @@ export function ConversationSearchResults({ response, onSelectSession, onOpenQuo
   }
 
   return (
-    <section aria-label="In conversations" className="flex min-w-0 flex-col gap-2">
-      <h2 className="px-3 text-xs font-medium text-muted-foreground">In conversations</h2>
+    <section aria-label={t("In conversations")} className="flex min-w-0 flex-col gap-2">
+      <h2 className="px-3 text-xs font-medium text-muted-foreground">{t("In conversations")}</h2>
       {response.results.map((result) => {
         const date = result.hits.find((hit) => hit.timestamp)?.timestamp
         return (
           <div key={result.sessionId} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex min-w-0 flex-col gap-1 px-3 pt-2.5 pb-1.5">
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="min-w-0 flex-1 truncate" title={result.cwd}>{projectName(result.cwd) || "Unknown project"}</span>
-                {result.archived && <span className="inline-flex items-center gap-1"><Archive className="size-3" />Archived</span>}
+                <span className="min-w-0 flex-1 truncate" title={result.cwd}>{projectName(result.cwd) || t("Unknown project")}</span>
+                {result.archived && <span className="inline-flex items-center gap-1"><Archive className="size-3" />{t("Archived")}</span>}
                 {date && <time dateTime={date} title={new Date(date).toLocaleString()}>{formatRelativeTime(date)}</time>}
               </div>
-              <p className="truncate text-sm font-medium">{result.title || "Untitled session"}</p>
+              <p className="truncate text-sm font-medium">{result.title || t("Untitled session")}</p>
             </div>
             {result.hits.slice(0, 3).map((hit) => (
               <button
@@ -62,10 +64,10 @@ export function ConversationSearchResults({ response, onSelectSession, onOpenQuo
                 className={cn("flex w-full flex-col gap-1 border-t px-3 py-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", hit.automated && "text-muted-foreground")}
               >
                 <span className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                  <span>{SPEAKER[hit.kind]}{hit.agentId ? " · subagent" : ""}{hit.automated ? " · automated" : ""}</span>
+                  <span>{t(SPEAKER[hit.kind])}{hit.agentId ? t(" · subagent") : ""}{hit.automated ? t(" · automated") : ""}</span>
                   <span className="inline-flex items-center gap-1">
                     {hit.match !== "keyword" && <Sparkles className="size-2.5" aria-hidden="true" />}
-                    {hit.match === "semantic" ? "By meaning" : hit.match === "both" ? "Keyword + meaning" : "Keyword"}
+                    {hit.match === "semantic" ? t("By meaning") : hit.match === "both" ? t("Keyword + meaning") : t("Keyword")}
                   </span>
                 </span>
                 <span className="line-clamp-3 whitespace-pre-wrap break-words">{hit.snippet}</span>
@@ -77,8 +79,8 @@ export function ConversationSearchResults({ response, onSelectSession, onOpenQuo
       <Dialog open={archived !== null} onOpenChange={(open) => { if (!open) setArchived(null) }}>
         {archived && <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{archived.result.title || "Untitled session"}</DialogTitle>
-            <DialogDescription>Archived conversation · {projectName(archived.result.cwd)} · Read-only stored text</DialogDescription>
+            <DialogTitle>{archived.result.title || t("Untitled session")}</DialogTitle>
+            <DialogDescription>{t("Archived conversation ·")} {projectName(archived.result.cwd)} {t("· Read-only stored text")}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[65dvh] overflow-y-auto whitespace-pre-wrap break-words text-sm">{archived.hit.text ?? archived.hit.snippet}</div>
         </DialogContent>}
