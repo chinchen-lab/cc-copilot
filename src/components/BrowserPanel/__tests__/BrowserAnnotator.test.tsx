@@ -27,7 +27,11 @@ function frame(): FrozenFrame {
 }
 
 describe("BrowserAnnotator", () => {
-  it("adds the whole page with its note and saved image when no region is drawn", () => {
+  it.each(["HTTPS", "HTTP"])("adds the whole page with its note and saved image over %s", (protocol) => {
+    if (protocol === "HTTP") {
+      const getRandomValues = crypto.getRandomValues.bind(crypto)
+      vi.stubGlobal("crypto", { getRandomValues })
+    }
     const onAdd = vi.fn((_item: unknown, _image: unknown) => null)
     const onCancel = vi.fn()
     render(<BrowserAnnotator frame={frame()} onAdd={onAdd} onCancel={onCancel} />)

@@ -153,7 +153,7 @@ export function slugifyWorktreeName(message: string): string {
     .replace(/-$/, "")
 }
 
-/** Copy text to clipboard with fallback for Electron/sandboxed contexts. */
+/** Copy text, including HTTP browsers without the Clipboard API. */
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
@@ -168,10 +168,14 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     textarea.style.position = "fixed"
     textarea.style.opacity = "0"
     document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand("copy")
-    document.body.removeChild(textarea)
-    if (focused instanceof HTMLElement) focused.focus()
-    return ok
+    try {
+      textarea.select()
+      return document.execCommand("copy")
+    } catch {
+      return false
+    } finally {
+      textarea.remove()
+      if (focused instanceof HTMLElement) focused.focus()
+    }
   }
 }

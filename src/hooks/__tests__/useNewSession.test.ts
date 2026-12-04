@@ -737,6 +737,7 @@ describe("useNewSession", () => {
     afterEach(() => {
       unregister()
       setCodeModeEnabled("local", false)
+      vi.unstubAllGlobals()
       vi.useRealTimers()
       window.history.replaceState(null, "", "/")
     })
@@ -745,7 +746,11 @@ describe("useNewSession", () => {
       return { ok: true, json: () => Promise.resolve({ dirName, fileName }) } as Response
     }
 
-    it("starts the session in the terminal and opens it once the CLI has written it", async () => {
+    it.each(["HTTPS", "HTTP"])("starts the session in the terminal and opens its transcript over %s", async (protocol) => {
+      if (protocol === "HTTP") {
+        const getRandomValues = crypto.getRandomValues.bind(crypto)
+        vi.stubGlobal("crypto", { getRandomValues })
+      }
       const { result } = renderHook(() => useNewSession({ ...defaultOpts, model: "claude-opus-5-5" }))
       act(() => { result.current.handleNewSession("-tmp-my-project", "/tmp/my-project") })
       mockedAuthFetch.mockImplementation(async (url) => found("-tmp-my-project", `${String(url).split("/").pop()}.jsonl`))

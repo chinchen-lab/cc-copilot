@@ -86,6 +86,25 @@ describe("supportsImageInput", () => {
 })
 
 describe("copyToClipboard", () => {
+  it.each(["success", "refused", "unavailable"])("handles %s in HTTP browsers without leaking temporary elements or focus", async (outcome) => {
+    vi.stubGlobal("navigator", { clipboard: undefined })
+    const copied: string[] = []
+    document.execCommand = vi.fn(() => {
+      copied.push(document.querySelector("textarea")!.value)
+      if (outcome === "unavailable") throw new Error("copy unavailable")
+      return outcome === "success"
+    })
+    const input = document.createElement("input")
+    document.body.appendChild(input)
+    input.focus()
+    try {
+      await expect(copyToClipboard("HTTP copy")).resolves.toBe(outcome === "success")
+      expect(copied).toEqual(["HTTP copy"])
+      expect(document.querySelector("textarea")).toBeNull()
+      expect(document.activeElement).toBe(input)
+    } finally { input.remove(); vi.unstubAllGlobals() }
+  })
+
   it("gives focus back after falling back to execCommand", async () => {
     vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("denied")) } })
     document.execCommand = vi.fn(() => true)

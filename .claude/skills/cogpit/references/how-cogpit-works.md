@@ -9,6 +9,8 @@
   that was mid-turn.
 - **Apps.** The desktop app, a browser tab (`npx cogpit`) and a phone all show
   the same server, and the user may be on any of them.
+  Self-hosted browsers with HTTP access enabled can send prompts in new and
+  existing conversations, including saved drafts and attached context.
 - **Agents.** Claude Code, Codex, GitHub Copilot and Google Antigravity CLI, each with the user's
   own login. Transcripts stay where each CLI writes them (`~/.claude/projects`,
   `~/.codex/sessions`, `~/.copilot/session-state`, `~/.gemini/antigravity`); Cogpit reads them in place.

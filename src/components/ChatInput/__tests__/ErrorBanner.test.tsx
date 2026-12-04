@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch }))
 
 import { ErrorBanner } from "../ErrorBanner"
 import { agentConfigInvalidMessage, agentTerminalOnlyMessage } from "../../../../shared/session/agentFailures"
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const PATH = "/Users/me/.claude.json"
 const BACKUP = "/Users/me/.claude/backups/.claude.json.backup.1763400000000"
@@ -76,6 +78,23 @@ describe("ErrorBanner for a session that can only go on in the agent's terminal"
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(command))
+  })
+
+  it("copies the command and full error over HTTP without the Clipboard API", async () => {
+    vi.stubGlobal("navigator", { clipboard: undefined })
+    const copied: string[] = []
+    document.execCommand = vi.fn(() => {
+      copied.push(document.querySelector("textarea")!.value)
+      return true
+    })
+    render(<ErrorBanner error={error} agentKind="claude" />)
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
+    await screen.findByRole("button", { name: "Copied" })
+    expect(copied).toEqual([command])
+    fireEvent.click(screen.getByTitle("Click to view the full error"))
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }))
+    await waitFor(() => expect(copied).toEqual([command, error]))
+    expect(document.querySelector("textarea")).toBeNull()
   })
 
   it("offers to continue in the terminal panel when the composer can start one there", () => {

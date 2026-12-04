@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronRight, Copy, Loader2, Plug, Plus, Trash2 } f
 import { useTranslation } from "@/hooks/useTranslation"
 import { notifyProviderInstancesChanged, useProviderInstances } from "@/hooks/useProviderInstances"
 import { authFetch } from "@/lib/auth"
+import { copyToClipboard } from "@/lib/utils"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -159,8 +160,8 @@ export function ProviderInstancesSection({ disabled }: ProviderInstancesSectionP
     }
   }
 
-  function handleCopySetup(instanceId: string, command: string) {
-    void navigator.clipboard?.writeText(command)
+  async function handleCopySetup(instanceId: string, command: string) {
+    if (!await copyToClipboard(command)) return
     setCopiedId(instanceId)
     setTimeout(() => setCopiedId((current) => current === instanceId ? null : current), 1500)
   }

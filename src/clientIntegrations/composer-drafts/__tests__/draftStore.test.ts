@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { __resetIdentityForTest, setActiveIdentity, recordDeviceConnectionRevision } from "@/lib/device"
 import { canRecall, composerScope, DraftStore, MAX_ATTACHMENT_BYTES, resetDraftStoresForTest, mergeDrafts, validateDraft } from "../draftStore"
 import { EMPTY_DRAFT, type ComposerDraft } from "../../../../shared/session/composerContext"
@@ -9,8 +9,23 @@ function storage() {
   return { getItem: vi.fn((key: string) => data.get(key) ?? null), setItem: vi.fn((key: string, value: string) => { data.set(key, value) }), removeItem: vi.fn(), clear: vi.fn(), key: vi.fn(), length: 0 }
 }
 beforeEach(() => { resetDraftStoresForTest(); __resetIdentityForTest(); window.history.replaceState(null, "", "/") })
+afterEach(() => vi.unstubAllGlobals())
 
 describe("scoped durable composers", () => {
+  it("saves, copies, imports and swaps drafts in an HTTP browser without randomUUID", () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal("crypto", { getRandomValues })
+    const store = new DraftStore("http", storage)
+    const saved = store.save(draft("saved"))!
+    const copied = store.copy(draft("copied"))!
+    expect(store.retainImport("imported")).toBe(true)
+    store.saveDraft(draft("current"))
+    expect(store.restore(saved, "swap")).toEqual(draft("saved"))
+    const entries = store.getSnapshot().record.entries
+    expect(entries.map((entry) => entry.draft.text)).toEqual(["copied", "imported", "current"])
+    expect(new Set([saved, copied, ...entries.map((entry) => entry.id)]).size).toBe(4)
+    expect(store.getSnapshot().error).toBeNull()
+  })
   it("isolates account, device revision, actual cwd/workspace and composer identity", () => {
     const keys = [composerScope("/repo", "session-a"), composerScope("/worktree", "session-a"), composerScope("/repo", "pending"), composerScope("/repo", "session-b")]
     setActiveIdentity("other-user")

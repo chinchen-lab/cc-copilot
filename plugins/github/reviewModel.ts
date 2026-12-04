@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js"
 import type { GitHubReviewSide } from "@cogpit/plugin-integrations"
 import type { JsonValue } from "@cogpit/plugin-contracts"
 
@@ -97,7 +98,8 @@ export interface ReviewState extends PullIdentity {
 export const DRAFT_LIMITS = Object.freeze({ drafts: 50, bodyChars: 4000, viewed: 1500 })
 
 async function digest(text: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))
+  // Review keys must also work in HTTP and sandboxed plugin frames without SubtleCrypto.
+  const bytes = sha256(new TextEncoder().encode(text))
   return Array.from(bytes.slice(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 

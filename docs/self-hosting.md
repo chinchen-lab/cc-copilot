@@ -207,6 +207,14 @@ The standalone server allows HTTP browser login by default, including
 Password authentication, session expiry and API/WebSocket authorization remain
 required for remote clients.
 
+New and existing conversations support sending prompts over HTTP, including
+reply quotes, draft recovery, saved drafts and attached context. Browser UUID
+generation uses `crypto.getRandomValues` when `crypto.randomUUID` is unavailable.
+Copy actions fall back to the browser's copy command when the Clipboard API is
+unavailable. The GitHub plugin (1.3.1 or later) keeps the same review storage keys without
+requiring `crypto.subtle` in HTTP or sandboxed frames. Update an installed GitHub
+plugin from Plugins after deploying the rebuilt server.
+
 To require HTTPS browser sessions, start with `--https` (or set
 `CC_COPILOT_UI_ALLOW_HTTP=0`) and put a TLS terminator in front of the loopback listener.
 Open the HTTPS origin instead. This mode uses host-only `HttpOnly; Secure;

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { createRef } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
@@ -52,6 +52,33 @@ beforeEach(() => {
   localStorage.clear(); resetUnsentRecoveriesForTest(); mocks.source = null
   mocks.sendMessage.mockReset().mockResolvedValue(true)
   showSession({ sessionId: crypto.randomUUID() })
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe("sending over self-hosted HTTP", () => {
+  it.each(["new", "existing"])("sends a prompt in a %s conversation without crypto.randomUUID", async (conversation) => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal("crypto", { getRandomValues })
+    if (conversation === "new") showSession(null)
+    const { ref } = mount({ projectCwd: "/repo", composerIdentity: "-repo" })
+    fireEvent.change(screen.getByRole("combobox", { name: "Message" }), { target: { value: "HTTP prompt" } })
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send message" })) })
+    expect(mocks.sendMessage).toHaveBeenCalledOnce()
+    expect(mocks.sendMessage.mock.calls[0].slice(0, 2)).toEqual(["HTTP prompt", undefined])
+    expect(ref.current!.getDraft().text).toBe("")
+  })
+
+  it("restores a refused HTTP prompt so it can be retried", async () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal("crypto", { getRandomValues })
+    mocks.sendMessage.mockResolvedValue(false)
+    const { ref } = mount()
+    fireEvent.change(screen.getByRole("combobox", { name: "Message" }), { target: { value: "Keep this HTTP prompt" } })
+    await act(async () => { fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" }) })
+    expect(mocks.sendMessage).toHaveBeenCalledOnce()
+    expect(ref.current!.getDraft().text).toBe("Keep this HTTP prompt")
+  })
 })
 
 describe("ChatInput context", () => {

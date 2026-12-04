@@ -11,7 +11,7 @@
  *   data.exit_code, data.decision, data.duration_ms, data.hookSpecificOutput
  */
 
-import { describe, it, expect, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest"
 import { parseSession, parseSessionAppend } from "../../../shared/session/parser"
 import { claudeTurnBoundaries } from "../../../shared/session/claude"
 import {
@@ -30,6 +30,17 @@ import type { ForkContextRefMessage, ProgressMessage, RawMessage, SystemMessage,
 
 beforeEach(() => {
   resetFixtureCounter()
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+it("renders a turn without a source UUID in an HTTP browser", () => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto)
+  vi.stubGlobal("crypto", { getRandomValues })
+  const session = parseSession(toJsonl([userMsg("HTTP prompt", { uuid: undefined }), textAssistant("HTTP reply")]))
+  expect(session.turns).toHaveLength(1)
+  expect(session.turns[0].id).toMatch(/^[0-9a-f-]{36}$/)
+  expect(session.turns[0].assistantText).toEqual(["HTTP reply"])
 })
 
 // ── Fixture helpers ──────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/uuid"
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { evaluateCompatibility, parsePluginBlockLanguage, utf8Length, type PluginContext } from "@cogpit/plugin-contracts"
 import type { InstalledPlugin } from "../../shared/contracts/plugins"
@@ -60,7 +61,7 @@ function ActiveBlock({ runtime, plugin, block, source, height, resize, fallback 
   const presentation = usePluginPresentation()
   const [loaded, setLoaded] = useState<{ payload: ArrayBuffer; leaseId: string; activation: RuntimePanelActivation } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [epoch] = useState(() => crypto.randomUUID())
+  const [epoch] = useState(() => randomUUID())
   useEffect(() => {
     const activation = createRuntimePanelActivation({
       client: runtime.client, pluginId: plugin.id, digest: plugin.selectedDigest, projectId: runtime.project?.id ?? null,

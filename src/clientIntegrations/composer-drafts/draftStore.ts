@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/uuid"
 import type { CreatedComposerSession } from "@/lib/composerDraftIdentity"
 import { z } from "zod"
 import { deviceScopedKey } from "@/lib/device"
@@ -77,7 +78,7 @@ export class DraftStore {
   }
   save(draft: ComposerDraft, kind: SavedDraft["kind"] = "stash"): string | null {
     if (isDraftEmpty(draft)) return null
-    const id = crypto.randomUUID()
+    const id = randomUUID()
     const record = this.snapshot.record
     const entry: SavedDraft = { id, kind, savedAt: new Date().toISOString(), draft: structuredClone(draft) }
     // A failed explicit save must leave the live draft and stash list unchanged.
@@ -88,14 +89,14 @@ export class DraftStore {
   copy(draft: ComposerDraft): string | null {
     if (isDraftEmpty(draft)) return null
     const record = this.snapshot.record
-    const id = crypto.randomUUID()
+    const id = randomUUID()
     const entry: SavedDraft = { id, kind: "stash", savedAt: new Date().toISOString(), draft: structuredClone(draft) }
     if (this.write({ ...record, entries: [...record.entries, entry] })) return id
     this.publish({ ...this.snapshot, record })
     return null
   }
   retainImport(text: string): boolean {
-    const entry: SavedDraft = { id: crypto.randomUUID(), kind: "stash", savedAt: new Date().toISOString(), draft: { v: 1, text, context: [], attachments: [] } }
+    const entry: SavedDraft = { id: randomUUID(), kind: "stash", savedAt: new Date().toISOString(), draft: { v: 1, text, context: [], attachments: [] } }
     return this.write({ ...this.snapshot.record, entries: [...this.snapshot.record.entries, entry] })
   }
   created(id: string, identity: CreatedComposerSession, canTransfer: (cwd: string) => boolean = () => true): void {
@@ -141,7 +142,7 @@ export class DraftStore {
     try {
       const next = mode === "merge" ? mergeDrafts(record.draft, entry.draft) : validateDraft(entry.draft)
       const entries = record.entries.filter((item) => item.id !== id || item.kind === "sent")
-      if (mode === "swap" && !isDraftEmpty(record.draft)) entries.push({ id: crypto.randomUUID(), kind: "stash", savedAt: new Date().toISOString(), draft: record.draft })
+      if (mode === "swap" && !isDraftEmpty(record.draft)) entries.push({ id: randomUUID(), kind: "stash", savedAt: new Date().toISOString(), draft: record.draft })
       if (this.write({ ...record, draft: next, entries })) return next
       this.publish({ ...this.snapshot, record })
       return null

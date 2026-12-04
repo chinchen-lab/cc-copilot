@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/uuid"
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -44,7 +45,7 @@ export function cropRegion(frame: FrozenFrame, region: Region, maxDimension = 15
   canvas.width = Math.max(1, Math.round(source.width * shrink))
   canvas.height = Math.max(1, Math.round(source.height * shrink))
   canvas.getContext("2d")?.drawImage(frame.canvas, source.x, source.y, source.width, source.height, 0, 0, canvas.width, canvas.height)
-  return { id: crypto.randomUUID(), mediaType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1] ?? "" }
+  return { id: randomUUID(), mediaType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1] ?? "" }
 }
 
 function regionBetween(a: DevicePoint, b: DevicePoint): Region {

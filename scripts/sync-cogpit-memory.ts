@@ -30,6 +30,7 @@ const SESSION: SyncSet = {
   src: "shared/session",
   dest: "packages/cogpit-memory/src/lib",
   files: [
+    "uuid.ts",
     "parser.ts",
     "agents.ts",
     "agent-descriptors.ts",

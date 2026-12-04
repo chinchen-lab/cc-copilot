@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/uuid"
 import type { ComposerCreated } from "@/lib/composerDraftIdentity"
 import { useState, useCallback, useRef, type Dispatch } from "react"
 import type { PermissionsConfig } from "@/lib/permissions"
@@ -252,7 +253,7 @@ async function startInCodeMode(start: CodeModeStart): Promise<CreateSessionRespo
   if (start.signal.aborted) return null
   if (!cwd) return { error: "Couldn't find this project's folder to start Code Mode in." }
   if (getActiveDeviceScope() !== scope) return { error: "You switched machines before the session started. Send it again." }
-  const sessionId = crypto.randomUUID()
+  const sessionId = randomUUID()
   const launched = startCodeModeSession({
     kind: start.kind,
     sessionId,

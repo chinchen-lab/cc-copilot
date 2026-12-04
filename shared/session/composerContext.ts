@@ -1,4 +1,5 @@
 // SHARED SESSION CORE: edit shared/session only; cogpit-memory copies are generated.
+import { randomUUID } from "./uuid"
 /**
  * Composer envelope v1: the typed context a message carries beside the text
  * its author typed, and the one readable form every agent receives.
@@ -103,7 +104,7 @@ export const CONTEXT_LIMITS = Object.freeze({ items: 12, itemChars: 20_000, meta
 
 const ID_RE = /^ctx-[a-z0-9]{8,32}$/
 
-export function newContextId(random: () => string = () => crypto.randomUUID()): string {
+export function newContextId(random: () => string = randomUUID): string {
   return `ctx-${random().replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 16)}`
 }
 

@@ -1,5 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useState } from "react"
+import { copyToClipboard } from "@/lib/utils"
 import { Copy, Check, AlertCircle, ExternalLink, SquareTerminal } from "lucide-react"
 import {
   Dialog,
@@ -41,13 +42,9 @@ export function ErrorBanner({ error, agentKind, instanceId = null, onContinueInT
   const terminalCommand = agentTerminalCommandIn(error)
 
   const copy = async (what: "error" | "command", text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(what)
-      setTimeout(() => setCopied(null), 1500)
-    } catch {
-      // clipboard unavailable — ignore
-    }
+    if (!await copyToClipboard(text)) return
+    setCopied(what)
+    setTimeout(() => setCopied(null), 1500)
   }
 
   return (

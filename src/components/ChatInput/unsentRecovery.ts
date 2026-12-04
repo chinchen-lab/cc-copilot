@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/uuid"
 import { EMPTY_DRAFT, isDraftEmpty, type ComposerDraft } from "../../../shared/session/composerContext"
 
 export interface UnsentMessage { id: string; draft: ComposerDraft; pending: boolean }
@@ -15,7 +16,7 @@ class UnsentRecovery {
     this.publish({ ...this.snapshot, draft: structuredClone(draft), revision: this.snapshot.revision + 1 })
   }
   capture(draft: ComposerDraft): string {
-    const id = crypto.randomUUID()
+    const id = randomUUID()
     this.publish({ ...this.snapshot, messages: [...this.snapshot.messages, { id, draft: structuredClone(draft), pending: true }] })
     return id
   }

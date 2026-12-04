@@ -1,4 +1,5 @@
 // SHARED SESSION CORE: edit shared/session only; cogpit-memory copies are generated.
+import { randomUUID } from "./uuid"
 /**
  * Turn builder — state machine that converts raw JSONL messages into Turn objects.
  */
@@ -240,7 +241,7 @@ interface PendingCompaction {
 
 function createTurn(msg: RawMessage, userMessage: UserContent | null): Turn {
   return {
-    id: msg.uuid ?? crypto.randomUUID(),
+    id: msg.uuid ?? randomUUID(),
     userMessage,
     contentBlocks: [],
     thinking: [],
