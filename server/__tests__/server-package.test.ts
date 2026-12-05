@@ -63,7 +63,8 @@ writeFileSync(${JSON.stringify(join(root, `${tool}.runtime`))}, process.versions
     write("bin/node", '#!/bin/sh\necho "Unsupported system Node was invoked" >&2\nexit 99\n')
     chmodSync(join(root, "bin/node"), 0o755)
     symlinkSync(bun, join(root, "bin/bun"))
-    for (const tool of ["dirname", "tar"]) symlinkSync(`/usr/bin/${tool}`, join(root, "bin", tool))
+    // GNU tar starts gzip through PATH; BSD tar handles compression itself.
+    for (const tool of ["dirname", "tar", "gzip"]) symlinkSync(`/usr/bin/${tool}`, join(root, "bin", tool))
     const cargoHome = join(root, customCargoHome ? "custom rust" : "home/.cargo")
     write(`${customCargoHome ? "custom rust" : "home/.cargo"}/bin/cargo`, `#!/bin/sh
 printf '%s\\n' "$@" > "${join(root, "cargo.args")}"
@@ -108,7 +109,7 @@ printf 'built core' > "$CARGO_TARGET_DIR/release/cogpit-core"
     const { root, bun } = fixture()
     const run = vi.fn()
     const output = packageServer({ root, bun, platform: "linux", arch: "x64", run })
-    expect(run).toHaveBeenCalledWith(bun, ["install", "--production", "--frozen-lockfile", "--ignore-scripts"], expect.stringContaining("/app"))
+    expect(run).toHaveBeenCalledWith(bun, ["install", "--production", "--frozen-lockfile", "--ignore-scripts"], expect.stringMatching(/[\\/]app$/))
     for (const path of ["server/agents/instanceWorker.ts", "dist/index.html", "generated/runtime-plugin-seeds/index.json", "generated/view-kit/index.json", "packages/example/dist/index.js", "patches/example.patch"]) expect(existsSync(join(output, "app", path))).toBe(true)
     for (const path of [".env", "config.local.json", "server/.env.local", "server/config.local.json", "server/__tests__", "shared/node_modules", "server/something.test.ts"]) expect(existsSync(join(output, "app", path))).toBe(false)
     expect(readFileSync(join(output, "bin/cogpit-core"), "utf8")).toBe("fixture")

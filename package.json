@@ -78,7 +78,7 @@
     "@cogpit/plugin-integrations": "workspace:*",
     "@marp-team/marp-core": "4.4.0",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "electron-updater": "^6.8.3",
     "express": "^5.2.1",
     "ipaddr.js": "2.5.0",
@@ -186,11 +186,12 @@
     "proxy-addr": "2.0.8",
     "qs": "6.17.1",
     "source-map-js": "1.2.2",
-    "tar": "7.5.21",
+    "tar": "8.1.2",
     "tmp": "0.2.7",
     "undici": "7.30.1"
   },
   "patchedDependencies": {
-    "electron-vite@5.0.0": "patches/electron-vite@5.0.0.patch"
+    "electron-vite@5.0.0": "patches/electron-vite@5.0.0.patch",
+    "node-gyp@12.4.0": "patches/node-gyp@12.4.0.patch"
   }
 }
