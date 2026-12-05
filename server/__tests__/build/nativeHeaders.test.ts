@@ -27,7 +27,9 @@ it.each([false, true])("installs downloaded native headers with tar 8 and verifi
     await writeFile(join(source, "include/node/node.h"), header)
     await writeFile(join(source, "include/node/ignored.txt"), "not a header")
     const archivePath = join(root, archiveName)
-    await create({ file: archivePath, cwd: root, gzip: true }, [`node-v${version}`])
+    // Windows Server 2025 lstat returns dev=0 while handle.stat returns the volume serial;
+    // follow skips tar 8's lstat-vs-open dev check, and strict fails fast on any pack warning.
+    await create({ file: archivePath, cwd: root, gzip: true, follow: true, strict: true }, [`node-v${version}`])
     const archive = await readFile(archivePath)
     const library = Buffer.from("fixture Windows library")
     const sums = [
