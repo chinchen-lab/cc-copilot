@@ -125,11 +125,9 @@ export function useProjectWorkspace({
       return
     }
     startTransition(() => {
-      setRightWorkspace({
-        kind: "project-files",
-        root: currentCwd,
-        anchorCwd: currentCwd,
-        request: null,
+      setRightWorkspace((current) => {
+        if (current?.kind === "project-files" && current.anchorCwd === currentCwd) return current
+        return { kind: "project-files", root: currentCwd, anchorCwd: currentCwd, request: null }
       })
       openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles)
     })

@@ -126,7 +126,7 @@ describe("plugin management routes with the real manager and store", () => {
     expect((await call("GET", `/transactions/${preview.transactionId}`, { session: older })).status).toBe(400)
     const oldReview = await call("POST", "/stage", { session: older, body: modern.bytes, headers: { ...headers, "x-cogpit-plugin-client": JSON.stringify(client) } })
     expect(oldReview.status).toBe(409)
-    expect(oldReview.data.error).toContain("Update the Cogpit client")
+    expect(oldReview.data.error).toContain("Update the CC-Copilot client")
   })
   it("reports incompatible active clients during review without exposing their sessions", async () => {
     const other = await call("POST", "/session", { session: null, body: { client: { ...client, apiVersions: ["0.1.0"] } } })

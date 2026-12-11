@@ -127,7 +127,7 @@ export class LibraryStore {
     try {
       configureConnection(db)
       const version = firstRow<{ user_version: number }>(db.prepare("PRAGMA user_version"))?.user_version ?? 0
-      if (version > MIGRATIONS.length) throw new LibraryStoreUnavailableError(`The library store has schema ${version}; this build reads up to ${MIGRATIONS.length}. Update Cogpit.`)
+      if (version > MIGRATIONS.length) throw new LibraryStoreUnavailableError(`The library store has schema ${version}; this build reads up to ${MIGRATIONS.length}. Update CC-Copilot.`)
       if (version < MIGRATIONS.length) {
         withTx(db, () => {
           for (let next = version; next < MIGRATIONS.length; next++) db.exec(MIGRATIONS[next]!)

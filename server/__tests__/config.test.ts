@@ -179,7 +179,7 @@ describe("validateClaudeDir", () => {
 
     const result = await validateClaudeDir("/restricted/dir")
     expect(result.valid).toBe(false)
-    expect(result.error).toBe("Cogpit cannot open that folder.")
+    expect(result.error).toBe("CC-Copilot cannot open that folder.")
   })
 })
 

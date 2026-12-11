@@ -27,7 +27,7 @@ export function GetStarted({ agent, projectName, folderButton, onCheckAgents, on
       <div className="flex flex-col gap-1">
         <h2 id="get-started-title" className="text-sm font-medium">{t("Get started")}</h2>
         <p className="text-xs text-muted-foreground">
-          {t("Cogpit lets an AI coding agent work on a project folder on your computer, and shows you everything it does.")}
+          {t("CC-Copilot lets an AI coding agent work on a project folder on your computer, and shows you everything it does.")}
         </p>
       </div>
       <ol className="flex flex-col gap-2.5">

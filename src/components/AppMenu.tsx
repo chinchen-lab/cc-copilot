@@ -159,7 +159,7 @@ export function AppMenu({
             {update.status === "available" && (
               <DropdownMenuItem onClick={() => window.open(update.url, "_blank", "noopener,noreferrer")}>
                 <ArrowUpRight />
-                {t("Cogpit v{0} release notes", { 0: update.version })}
+                {t("CC-Copilot v{0} release notes", { 0: update.version })}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>

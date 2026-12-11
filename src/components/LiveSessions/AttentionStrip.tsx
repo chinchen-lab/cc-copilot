@@ -1,6 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, Play, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Play } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -16,6 +16,7 @@ import type { AttentionGroups, AttentionItem } from "./attentionGroups"
 import { workingChip } from "./attentionGroups"
 import { sessionTitle, projectGroupKey } from "./sessionListView"
 import { SessionPreview } from "./SessionPreview"
+import { KillProcessButton } from "./KillProcessButton"
 import { STATUS_DOT } from "./statusDot"
 import { useHoverPrefetch } from "./useHoverPrefetch"
 
@@ -113,6 +114,7 @@ function StripRow({
     ? "Read-only"
     : getStatusLabel(s.agentStatus, s.agentToolName, s.agentTerminalReason, s.agentPendingAgents) ?? chip.label
   const canResume = Boolean(onResume) && !isReadOnlySession
+  const canKill = Boolean(proc && onKill && !isReadOnlySession)
   const { onHoverStart, onHoverEnd } = useHoverPrefetch(onPrefetch)
   return (
     <div
@@ -136,6 +138,8 @@ function StripRow({
               className={cn(
                 "w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 canResume && "pb-7",
+                // Reserve space for the always-visible kill button on touch devices so it never overlaps the badge or timestamp.
+                canKill && "pr-7 pointer-fine:pr-0",
               )}
             />
           }
@@ -172,19 +176,13 @@ function StripRow({
           {t("Resume")}
         </Button>
       )}
-      {proc && onKill && !isReadOnlySession && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={(event) => onKill(proc.pid, event)}
+      {canKill && proc && onKill && (
+        <KillProcessButton
+          pid={proc.pid}
           disabled={killingPids.has(proc.pid)}
-          className="absolute right-0 top-0 text-destructive opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-          title={t("Kill PID {0}", { "0": proc.pid })}
-          aria-label={t("Kill process {0}", { "0": proc.pid })}
-        >
-          <X data-icon="inline-start" />
-        </Button>
+          onKill={onKill}
+          className="absolute right-0.5 top-0.5 bg-popover"
+        />
       )}
     </div>
   )

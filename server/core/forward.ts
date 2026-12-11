@@ -72,7 +72,7 @@ export async function forwardToCore(req: IncomingMessage, res: ServerResponse, c
   try {
     endpoint = await whenCoreReady()
   } catch {
-    if (!res.headersSent) sendJson(res, 503, { error: "Cogpit core is not running" })
+    if (!res.headersSent) sendJson(res, 503, { error: "CC-Copilot core is not running" })
     return
   }
   if (res.writableEnded || req.destroyed) return
@@ -137,7 +137,7 @@ export async function forwardToCore(req: IncomingMessage, res: ServerResponse, c
 
     upstream.on("error", () => {
       if (abandoned) return
-      if (!res.headersSent) sendJson(res, 502, { error: "Cogpit core request failed" })
+      if (!res.headersSent) sendJson(res, 502, { error: "CC-Copilot core request failed" })
       else res.destroy()
       done()
     })

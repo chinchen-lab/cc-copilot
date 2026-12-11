@@ -110,7 +110,7 @@ export function relayToCore(
           perMessageDeflate: false,
         })
       } catch {
-        close(CLOSE_INTERNAL_ERROR, "Cogpit core connection failed")
+        close(CLOSE_INTERNAL_ERROR, "CC-Copilot core connection failed")
         return
       }
       upstream = socket
@@ -134,9 +134,9 @@ export function relayToCore(
         closing = true
         if (client.readyState === WebSocket.OPEN) client.close(sendableCode(code, CLOSE_INTERNAL_ERROR), reason)
       })
-      socket.on("error", () => close(CLOSE_INTERNAL_ERROR, "Cogpit core connection failed"))
+      socket.on("error", () => close(CLOSE_INTERNAL_ERROR, "CC-Copilot core connection failed"))
     },
-    () => close(CLOSE_INTERNAL_ERROR, "Cogpit core is not running"),
+    () => close(CLOSE_INTERNAL_ERROR, "CC-Copilot core is not running"),
   )
 
   return { close }

@@ -49,7 +49,7 @@ function CommandLine({ command, label }: { command: string; label: string }) {
 function foundText(agent: AgentCheck, t: (source: string, params?: Record<string, unknown>) => string): string | null {
   if (!agent.binary) return null
   const version = agent.version ? t("Version {0}", { 0: agent.version }) : t("Installed")
-  return agent.binary.source === "bundled" ? t("{0} · Included with Cogpit", { 0: version }) : version
+  return agent.binary.source === "bundled" ? t("{0} · Included with CC-Copilot", { 0: version }) : version
 }
 
 function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHandler }) {
@@ -61,7 +61,7 @@ function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHan
     const { path } = agent.unlaunchableChoice
     return (
       <p className="text-xs text-muted-foreground">
-        {t("Cogpit can't start the program chosen in Settings")}
+        {t("CC-Copilot can't start the program chosen in Settings")}
         {path && <> {t("at")} <code className="break-all font-mono">{path}</code></>}.{" "}
         {t("Pick another under Settings → {0} executable.", { 0: agent.displayName })}
       </p>
@@ -90,7 +90,7 @@ function NextStep({ agent, onSignIn }: { agent: AgentCheck; onSignIn?: SignInHan
     <div className="flex flex-col gap-1.5">
       <p className="text-xs text-muted-foreground">
         {readiness === "unknown"
-          ? t("Cogpit can't tell if you're signed in. If you're not, run this in a terminal:")
+          ? t("CC-Copilot can't tell if you're signed in. If you're not, run this in a terminal:")
           : t("To sign in, run this in a terminal:")}
       </p>
       <div className="flex items-center gap-2">

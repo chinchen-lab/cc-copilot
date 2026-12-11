@@ -31,7 +31,7 @@ export function recordDueSlots(store: OrchestrationStore, lifetime: RecordLifeti
         triggerId: task.id, kind: AUTOMATION_KIND, key: `schedule:${due}`, dueAt: missed ? now : due, action: "session.create", grant: task.grant,
         request: { source: "schedule", slot: due, ...(missed ? { missed: true } : {}) },
       })
-      if (missed && definition.missed === "skip" && outcome === "created") store.skipOccurrence(task.scope, occurrence.id, "Missed while Cogpit was not running")
+      if (missed && definition.missed === "skip" && outcome === "created") store.skipOccurrence(task.scope, occurrence.id, "Missed while CC-Copilot was not running")
     } catch (error) {
       // A full backlog skips this slot; the schedule still moves on.
       if (!(error instanceof OrchestrationError)) throw error

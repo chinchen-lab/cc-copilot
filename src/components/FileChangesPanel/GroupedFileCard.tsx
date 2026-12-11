@@ -122,7 +122,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
             <Maximize2 data-icon="icon" />
           </Button>
           {file.subAgentId && <SubAgentIndicator agentId={file.subAgentId} />}
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center gap-0.5 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 transition-opacity">
             <Tooltip>
               <TooltipTrigger render={<Button
                   type="button"

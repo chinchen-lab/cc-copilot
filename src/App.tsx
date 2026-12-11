@@ -365,7 +365,7 @@ export default function App() {
     dispatch({ type: "UPDATE_SESSION", session, loadId })
   }, [dispatch])
   const {
-    isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, agentProgress, promptSuggestion, rateLimit, signInEndsAt,
+    isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, turnErrorId, agentProgress, promptSuggestion, rateLimit, signInEndsAt,
   } = useLiveSession(
     state.sessionSource,
     handleLiveUpdate,
@@ -892,6 +892,7 @@ export default function App() {
     sseState,
     isCompacting,
     turnError,
+    turnErrorId,
     promptSuggestion,
     rateLimit,
     signInEndsAt,
@@ -920,7 +921,7 @@ export default function App() {
     },
   }), [
     state.sessionSource,
-    isLive, sseState, isCompacting, turnError, promptSuggestion, rateLimit, signInEndsAt,
+    isLive, sseState, isCompacting, turnError, turnErrorId, promptSuggestion, rateLimit, signInEndsAt,
     undoRedo, pendingInteraction, isSubAgentView, sessionPermissions,
     permReqs.requests, permReqs.responding, permReqs.respond, permReqs.respondAll,
     slashSuggestions.suggestions, slashSuggestions.loading,

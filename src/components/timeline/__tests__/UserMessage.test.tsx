@@ -8,6 +8,26 @@ import { renderComposerMessage } from "../../../../shared/session/composerContex
 const TEAMMATE_MSG =
   `<teammate-message teammate_id="team-lead"> Explore the HonestCMS repo and map the AI chat frontend. Be thorough.\nReport:\n1. Full file inventory\n2. The widget components</teammate-message>`
 
+describe("UserMessage — line breaks", () => {
+  it("displays each typed line on its own line", () => {
+    const { container } = render(<UserMessage content={"第一行\n第二行\n第三行"} timestamp="" compact />)
+
+    const paragraph = container.querySelector("p")
+    expect(paragraph?.querySelectorAll("br")).toHaveLength(2)
+    expect(paragraph?.textContent).toBe("第一行\n第二行\n第三行")
+  })
+
+  it("preserves line breaks alongside Markdown formatting", () => {
+    render(<UserMessage content={"**第一行**\n`第二行`\n\n- 選項一\n- 選項二"} timestamp="" />)
+
+    const firstLine = screen.getByText("第一行")
+    expect(firstLine.tagName).toBe("STRONG")
+    expect(firstLine.nextElementSibling?.tagName).toBe("BR")
+    expect(screen.getByText("第二行").tagName).toBe("CODE")
+    expect(screen.getAllByRole("listitem")).toHaveLength(2)
+  })
+})
+
 describe("UserMessage — teammate-message rendering", () => {
   it("renders a 'From <teammate>' badge instead of forcing raw view", () => {
     render(<UserMessage content={TEAMMATE_MSG} timestamp="" />)

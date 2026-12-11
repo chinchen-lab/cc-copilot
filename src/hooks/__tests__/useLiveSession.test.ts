@@ -279,6 +279,15 @@ describe("useLiveSession", () => {
       getLastEventSource().simulateMessage({ type: "turn_error", message: "CLI exited with code 1" })
     })
     expect(result.current.turnError).toBe("CLI exited with code 1")
+    const firstId = result.current.turnErrorId
+    expect(firstId).toBeGreaterThan(0)
+
+    // An identical retry failure without intervening stream_delta still gets a new id so a dismissed banner reappears.
+    act(() => {
+      getLastEventSource().simulateMessage({ type: "turn_error", message: "CLI exited with code 1" })
+    })
+    expect(result.current.turnError).toBe("CLI exited with code 1")
+    expect(result.current.turnErrorId).toBeGreaterThan(firstId)
 
     act(() => {
       getLastEventSource().simulateMessage({ type: "stream_delta", events: [] })

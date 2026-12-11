@@ -16,3 +16,8 @@ export function findFileMention(text: string): FileMention | null {
 export function replaceFileMention(text: string, mention: FileMention, path: string): string {
   return `${text.slice(0, mention.start)}@${path} `
 }
+
+export function appendFileReference(text: string, path: string): string {
+  const separator = !text || text.endsWith("\n") ? "" : "\n"
+  return `${text}${separator}@${path}\n`
+}

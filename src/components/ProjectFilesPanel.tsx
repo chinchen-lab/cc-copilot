@@ -65,6 +65,7 @@ const StyledMarkdownPreview = lazy(() => import("@/components/StyledMarkdownPrev
 
 interface ProjectFilesPanelProps {
   cwd: string
+  active?: boolean
   onClose: () => void
   onAddToPrompt?: (context: ProjectPromptContext) => void
   /** An "open this file" instruction routed here by {@link openFile}. */
@@ -170,6 +171,7 @@ function offsetOfLine(text: string, line: number): number {
 
 export function ProjectFilesPanel({
   cwd,
+  active = true,
   onClose,
   onAddToPrompt,
   openRequest,
@@ -317,8 +319,7 @@ export function ProjectFilesPanel({
   /**
    * Focus the editor, optionally placing the caret on `line`. The selection is
    * set while the textarea is blurred because browsers only scroll a caret into
-   * view when focus lands on an existing selection — and the editor soft-wraps,
-   * so line height arithmetic would land on the wrong row.
+   * view when focus lands on an existing selection.
    */
   const focusEditorAt = useCallback((text: string, line?: number) => {
     const editor = editorRef.current
@@ -340,7 +341,7 @@ export function ProjectFilesPanel({
    */
   useEffect(() => {
     const pending = pendingFocusRef.current
-    if (!pending || !editorRef.current) return
+    if (!active || !pending || !editorRef.current) return
     pendingFocusRef.current = null
     focusEditorAt(pending.text, pending.line)
   })
@@ -516,8 +517,10 @@ export function ProjectFilesPanel({
   const confirmDiscard = useCallback(() => {
     if (!pendingDiscard) return
     setPendingDiscard(null)
+    setContent(savedContent)
+    setSelectedExcerpt(null)
     pendingDiscard.proceed()
-  }, [pendingDiscard])
+  }, [pendingDiscard, savedContent])
 
   const handleEditorKeyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Tab") return
@@ -619,11 +622,11 @@ export function ProjectFilesPanel({
             <span className="max-w-40 truncate font-mono text-foreground" title={gitStatus.branch ?? t("Detached HEAD")}>
               {gitStatus.branch ?? t("detached HEAD")}
             </span>
-            {gitStatus.upstream && <span className="truncate">{t("tracks ")}{gitStatus.upstream}</span>}
+            {gitStatus.upstream && <span className="truncate">{t("tracks {0}", { "0": gitStatus.upstream })}</span>}
             {(gitStatus.ahead ?? 0) > 0 && <Badge variant="outline">↑ {gitStatus.ahead}</Badge>}
             {(gitStatus.behind ?? 0) > 0 && <Badge variant="outline">↓ {gitStatus.behind}</Badge>}
             <span className="flex-1" />
-            <span>{gitStatus.files.length} {t(" changed")}</span>
+            <span>{t("{0} changed", { "0": gitStatus.files.length })}</span>
           </div>
           <Separator />
         </>
@@ -919,6 +922,7 @@ export function ProjectFilesPanel({
                     textareaRef={editorRef}
                     ariaLabel={`Editing ${selectedPath}`}
                     filePath={selectedPath}
+                    showLineNumbers
                     value={content}
                     readOnly={false}
                     onChange={(next) => {

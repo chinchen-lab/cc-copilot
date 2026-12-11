@@ -83,10 +83,10 @@ function TriggerGlyph({ triggeredBy, className }: { triggeredBy: string | null; 
 
 function errorHelp(error: CloudflareErrorResponse): string {
   switch (error.code) {
-    case "wrangler_missing": return "Install Wrangler in this project (`bun add -D wrangler`) or globally on the Cogpit host, then refresh."
+    case "wrangler_missing": return "Install Wrangler in this project (`bun add -D wrangler`) or globally on the CC-Copilot host, then refresh."
     case "wrangler_too_old": return "Update Wrangler to 4.65.0 or newer, then refresh."
-    case "cloudflare_auth_required": return "Run `wrangler login` on the Cogpit host, or set CLOUDFLARE_API_TOKEN for it, then refresh."
-    case "cloudflare_account_required": return "Add account_id to the Wrangler configuration, or set CLOUDFLARE_ACCOUNT_ID on the Cogpit host, then refresh."
+    case "cloudflare_auth_required": return "Run `wrangler login` on the CC-Copilot host, or set CLOUDFLARE_API_TOKEN for it, then refresh."
+    case "cloudflare_account_required": return "Add account_id to the Wrangler configuration, or set CLOUDFLARE_ACCOUNT_ID on the CC-Copilot host, then refresh."
     case "cloudflare_config_missing": return "Add a wrangler.jsonc or wrangler.toml to this folder, its repository root or one of its subfolders. This panel checks again automatically."
     case "cloudflare_config_invalid": return "Fix the Wrangler configuration so `wrangler deploy` would accept it. This panel checks again automatically."
     case "cloudflare_worker_missing": return "Deploy this Worker once with `wrangler deploy`. This panel checks again automatically."
@@ -98,7 +98,7 @@ function errorHelp(error: CloudflareErrorResponse): string {
 
 function accountErrorHelp(error: AccountError): string {
   switch (error.code) {
-    case "cloudflare_not_connected": return "Create an API token with Workers Scripts Read and Account Settings Read, then paste it in Connections. The token stays on the Cogpit host."
+    case "cloudflare_not_connected": return "Create an API token with Workers Scripts Read and Account Settings Read, then paste it in Connections. The token stays on the CC-Copilot host."
     case "cloudflare_account_unselected": return "The token can see several accounts. Pick the one to browse in Connections."
     default: return "Check the token's permissions and try again."
   }

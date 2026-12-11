@@ -105,7 +105,7 @@ export function ShareScopedProviders({ info, children }: ShareScopedProvidersPro
   }, [dispatch])
 
   const getSession = useCallback(() => sessionStore.getState().session, [sessionStore])
-  const { isLive, sseState, isCompacting, sessionShown, turnError } = useLiveSession(
+  const { isLive, sseState, isCompacting, sessionShown, turnError, turnErrorId } = useLiveSession(
     state.sessionSource,
     handleLiveUpdate,
     workerParse,
@@ -174,6 +174,7 @@ export function ShareScopedProviders({ info, children }: ShareScopedProvidersPro
     sseState,
     isCompacting,
     turnError,
+    turnErrorId,
     undoRedo,
     pendingInteraction,
     permissionRequests: permissions.requests,
@@ -201,7 +202,7 @@ export function ShareScopedProviders({ info, children }: ShareScopedProvidersPro
       handleLoadSession: noop,
     },
   }), [
-    state.sessionSource, isLive, sseState, isCompacting, turnError,
+    state.sessionSource, isLive, sseState, isCompacting, turnError, turnErrorId,
     undoRedo, pendingInteraction, permissions.requests, permissions.responding,
     permissions.respond, permissions.respondAll, handleStopSession,
     handleToggleExpandAll, noop,

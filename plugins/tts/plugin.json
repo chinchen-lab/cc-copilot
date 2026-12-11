@@ -3,7 +3,7 @@
   "id": "cogpit.tts",
   "publisher": "cogpit",
   "name": "Text to speech",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "runtime": "browser-iife-v1",
   "entry": "plugin.js",
   "style": "plugin.css",
@@ -14,7 +14,7 @@
   "contributes": {
     "panels": [],
     "chatBlocks": [{ "id": "speech", "title": "Text to speech", "height": 260 }],
-    "skills": [{ "id": "speech", "title": "Text to speech", "description": "Offer text that the user can generate and listen to as speech in a Cogpit chat card.", "source": "skills/speech/SKILL.md" }],
+    "skills": [{ "id": "speech", "title": "Text to speech", "description": "Offer text that the user can generate and listen to as speech in a CC-Copilot chat card.", "source": "skills/speech/SKILL.md" }],
     "sessionActions": [{ "id": "summary", "title": "Spoken summary", "icon": "speaker", "skill": "speech", "prompt": "Use the cogpit.tts speech skill to summarize what matters from this conversation. Keep it as short and simple as possible, using words someone would actually say in a meeting or call. Use prose only, with no lists, bullets, numbered points, or headings. Include the important result and anything unresolved or needed next only when it matters. Put the summary inside a Markdown fence with language cogpit:cogpit.tts:speech." }],
     "dictation": { "title": "Dictate", "connection": "speech", "operation": "transcribe", "text": "/text" },
     "settings": { "scope": "plugin", "fields": [

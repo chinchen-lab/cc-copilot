@@ -283,7 +283,7 @@ export function SearchSection({ disabled }: SearchSectionProps) {
       <CollapsibleContent>
         <div className="flex flex-col gap-3">
           <FieldDescription>
-            {t("Finds sessions that mean what you searched for, even when they use other words. Cogpit sends session text to this address to index it, so use a server you trust. Any OpenAI-compatible embeddings endpoint works.")}
+            {t("Finds sessions that mean what you searched for, even when they use other words. CC-Copilot sends session text to this address to index it, so use a server you trust. Any OpenAI-compatible embeddings endpoint works.")}
           </FieldDescription>
 
           {state.status === "error" && <p className="text-xs text-destructive" role="alert">{state.error}</p>}

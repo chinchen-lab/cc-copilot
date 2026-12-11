@@ -99,4 +99,9 @@ describe("KeyboardShortcutsDialog", () => {
 
     expect(getKeybinding("findInConversation")).toMatchObject({ key: "g", ctrlKey: true, altKey: true })
   })
+
+  it("renders a visible close button for pointer users", () => {
+    render(<KeyboardShortcutsDialog open onOpenChange={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
+  })
 })

@@ -66,6 +66,8 @@ export interface SessionContextValue {
   isCompacting: boolean
   /** A turn that failed with no HTTP response waiting on it (null when none) */
   turnError: string | null
+  /** Monotonic sequence id for each SSE turn_error event, so identical retry failures remount the banner */
+  turnErrorId?: number
   /** Predicted next prompt from the last turn (null when the CLI sent none) */
   promptSuggestion: string | null
   /** The runtime refused the turn on a spent allowance (null while it is serving) */

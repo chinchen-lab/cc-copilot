@@ -29,7 +29,7 @@ export function AgentCheckView({ check, onSignInStarted }: { check: AgentCheckSt
         : <Skeleton className="h-40 w-full rounded-lg" />}
       {check.error && (
         <p className="text-xs text-destructive" role="alert">
-          {t("Cogpit couldn't check your agents.")} {check.error}
+          {t("CC-Copilot couldn't check your agents.")} {check.error}
         </p>
       )}
     </div>

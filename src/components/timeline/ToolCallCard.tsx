@@ -274,7 +274,9 @@ function ToolCallCardBody({
           showPanel && "bg-muted/40",
         )}
         title={timeLabel ? `${nameTitle} · ${timeLabel}` : nameTitle}
-        aria-label={`Toggle ${displayName} details${summary ? `: ${summary}` : ""}`}
+        aria-label={summary
+          ? t("Toggle {0} details: {1}", { "0": displayName, "1": summary })
+          : t("Toggle {0} details", { "0": displayName })}
         aria-expanded={showPanel}
         aria-controls={panelId}
         aria-describedby={statusId}

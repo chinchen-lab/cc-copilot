@@ -8,7 +8,7 @@
   or app from a session: yours runs under it, and a restart stops every session
   that was mid-turn.
 - **Apps.** The desktop app, a browser tab (`npx cogpit`) and a phone all show
-  the same server, and the user may be on any of them.
+  the same server. The apps display the name CC-Copilot.
   Self-hosted browsers with HTTP access enabled can send prompts in new and
   existing conversations, including saved drafts and attached context.
 - **Agents.** Claude Code, Codex, GitHub Copilot and Google Antigravity CLI, each with the user's
@@ -30,9 +30,17 @@
 - Settings → Language switches the interface between English and Traditional
   Chinese immediately and saves the choice in this browser. Conversation text,
   file paths and commands keep their original content.
+- **Refresh models** asks the installed agents for their model catalogs with a
+  60-second timeout per catalog.
+- Messages sent from the composer keep their line breaks in the timeline.
+- The composer's **+** button (**Add attachments**) lets users choose images
+  from their device and search the current project for files to reference.
+  Images can also be pasted or dragged into the composer.
 - Your replies render as Markdown. Your tool calls, command output and diffs
   appear in the timeline under each turn, so a reply does not need to repeat
   them.
+- Wide Markdown tables keep the first column visible while scrolling and offer
+  **Expand table** for a wider view. Use `<br>` for a line break inside a cell.
 - `![alt](/absolute/path)` shows images and videos inline, and the
   [structured blocks](structure.md) render as cards, and a
   [`cogpit-view` block](views.md) runs as a live page. Enabled Cogpit plugins can
@@ -59,6 +67,8 @@
   `file:///` URLs (also when bare), absolute paths and files outside the project.
   `:42` and `#L42` locations open the source at that line; Markdown without a
   location opens in preview. This works independently of the editor preference.
+  The source editor shows line numbers in a fixed gutter and scrolls long lines
+  horizontally. Collapsing the right panel keeps the file open with its edits.
   HTTP and HTTPS links still open in the browser.
 - Someone in **Simple view** (the ⋯ menu switches it; people who sign in to a
   server they do not run start with it) has a shorter rail with named buttons,

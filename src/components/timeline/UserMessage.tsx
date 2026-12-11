@@ -39,6 +39,30 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 
+interface MarkdownNode {
+  type: string
+  children?: MarkdownNode[]
+  value?: string
+}
+
+/** Preserve soft breaks in message text after Markdown has parsed its blocks. */
+function remarkUserMessageBreaks() {
+  return function preserveBreaks(node: MarkdownNode): void {
+    if (!node.children) return
+    node.children = node.children.flatMap((child): MarkdownNode[] => {
+      if (child.type !== "text" || !child.value || !/[\r\n]/.test(child.value)) {
+        preserveBreaks(child)
+        return [child]
+      }
+      return child.value.split(/\r\n?|\n/).flatMap((value, index): MarkdownNode[] => (
+        index === 0 ? [{ type: "text", value }] : [{ type: "break" }, { type: "text", value }]
+      ))
+    })
+  }
+}
+
+const userMessageMarkdownPlugins = [...markdownPlugins, remarkUserMessageBreaks]
+
 // ── Expanded command content ─────────────────────────────────────────────
 
 function ExpandedCommandContent({ loading, content }: { loading: boolean; content: string | null }): ReactNode {
@@ -46,14 +70,14 @@ function ExpandedCommandContent({ loading, content }: { loading: boolean; conten
   let inner: ReactNode
   if (loading) {
     inner = (
-      <span className="inline-flex items-center gap-1.5 text-muted-foreground/60 font-mono">
-        <ProcessingIcon className="w-3 h-3 text-muted-foreground/60" /> {t(" Loading...")}
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground font-mono">
+        <ProcessingIcon className="w-3 h-3 text-muted-foreground" /> {t("Loading...")}
       </span>
     )
   } else if (content) {
     inner = <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{content}</ReactMarkdown>
   } else {
-    inner = <span className="text-muted-foreground/60 font-mono">{t("Could not load command content")}</span>
+    inner = <span className="text-muted-foreground font-mono">{t("Could not load command content")}</span>
   }
 
   return (
@@ -187,10 +211,10 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
             >
               {showRaw ? (
                 <>
-                  <EyeOff data-icon="inline-start" /> {t(" Hide raw")}</>
+                  <EyeOff data-icon="inline-start" /> {t("Hide raw")}</>
               ) : (
                 <>
-                  <Eye data-icon="inline-start" /> {t(" Show raw")}</>
+                  <Eye data-icon="inline-start" /> {t("Show raw")}</>
               )}
             </Button>
           </div>
@@ -326,7 +350,7 @@ export const UserMessage = memo(function UserMessage({ content, timestamp, onEdi
 
         {visibleText && (
           <div className="max-w-none overflow-hidden break-words text-sm leading-relaxed">
-            <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{visibleText}</ReactMarkdown>
+            <ReactMarkdown components={markdownComponents} remarkPlugins={userMessageMarkdownPlugins} urlTransform={markdownUrlTransform}>{visibleText}</ReactMarkdown>
           </div>
         )}
         {displayText.length > 500 && (

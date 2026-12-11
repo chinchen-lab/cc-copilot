@@ -186,7 +186,7 @@ function TaskForm({ task, cwd, onSave, onCancel }: {
             </div>
           </>
         )}
-        <label className="flex flex-col gap-1">{t("If runs were missed while Cogpit was off")}
+        <label className="flex flex-col gap-1">{t("If runs were missed while CC-Copilot was off")}
           <select className={INPUT} value={draft.missed} onChange={(event) => set("missed", event.target.value as Draft["missed"])}>
             <option value="skip">{t("Skip them")}</option>
             <option value="run-once">{t("Run once when back")}</option>
@@ -200,7 +200,7 @@ function TaskForm({ task, cwd, onSave, onCancel }: {
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">{t("Signature")}
               <select className={INPUT} value={draft.scheme} onChange={(event) => set("scheme", event.target.value as Draft["scheme"])}>
-                <option value="cogpit">{t("Cogpit (timestamped)")}</option>
+                <option value="cogpit">{t("CC-Copilot (timestamped)")}</option>
                 <option value="github">{t("GitHub (X-Hub-Signature-256)")}</option>
               </select>
             </label>

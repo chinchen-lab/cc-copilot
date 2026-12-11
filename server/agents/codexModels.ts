@@ -105,7 +105,9 @@ export function mapCodexModels(models: CodexModel[]): ModelOption[] | null {
 export async function fetchCodexModels(): Promise<ModelOption[] | null> {
   try {
     const result = await withTimeout(
-      codexAppServer.call<{ data?: CodexModel[] }>("model/list", { includeHidden: false }),
+      codexAppServer.call<{ data?: CodexModel[] }>("model/list", { includeHidden: false }, {
+        timeoutMs: MODEL_FETCH_TIMEOUT_MS,
+      }),
       MODEL_FETCH_TIMEOUT_MS,
       "codex model/list",
     )

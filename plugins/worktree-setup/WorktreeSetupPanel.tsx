@@ -35,7 +35,7 @@ function RecipeEditor({ recipe, api }: { recipe: WorktreeSetupRecipe | null; api
   const unchanged = command.trim() === (recipe?.command ?? "") && minutes * 60_000 === (recipe?.timeoutMs ?? WORKTREE_SETUP_DEFAULT_TIMEOUT_MS)
   const review = () => {
     setBusy(true); setStatus(null)
-    void api.propose(command, Math.round(minutes * 60_000)).then(() => setStatus("Confirm the command in Cogpit's dialog to save it."), (error: unknown) => setStatus(message(error, "Unable to review recipe"))).finally(() => setBusy(false))
+    void api.propose(command, Math.round(minutes * 60_000)).then(() => setStatus("Confirm the command in CC-Copilot's dialog to save it."), (error: unknown) => setStatus(message(error, "Unable to review recipe"))).finally(() => setBusy(false))
   }
   // The sandbox has no allow-forms, so a <form> never fires submit; the editor acts on an explicit button click.
   return (
@@ -57,7 +57,7 @@ function RecipeEditor({ recipe, api }: { recipe: WorktreeSetupRecipe | null; api
           <Input id={`${id}-timeout`} className="h-9 w-24" type="number" min={1} max={60} value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} />
         </div>
       </div>
-      <p className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">Cogpit shows the exact command and asks you to trust it and the project code it runs before saving.</p>
+      <p className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">CC-Copilot shows the exact command and asks you to trust it and the project code it runs before saving.</p>
       {status && <p role="status" className="text-sm">{status}</p>}
       <div className="flex justify-end border-t pt-4">
         <Button type="button" size="sm" disabled={busy || unchanged || !Number.isInteger(minutes) || minutes < 1 || minutes > 60} onClick={review}>{busy ? "Opening…" : command.trim() ? "Review and save" : "Disable setup"}</Button>

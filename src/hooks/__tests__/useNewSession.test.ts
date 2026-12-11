@@ -885,7 +885,7 @@ describe("useNewSession", () => {
 
       await act(async () => { await result.current.createAndSend("hello") })
 
-      expect(result.current.createError).toBe("This server didn't let Cogpit open the new session.")
+      expect(result.current.createError).toBe("This server didn't let CC-Copilot open the new session.")
     })
 
     it("refuses Worktree even when the prompt gives no worktree name", async () => {
@@ -978,7 +978,7 @@ describe("useNewSession", () => {
 
       await act(async () => { await result.current.createAndSend("hello") })
 
-      expect(result.current.createError).toBe("This server didn't let Cogpit open the new session.")
+      expect(result.current.createError).toBe("This server didn't let CC-Copilot open the new session.")
     })
 
     it("bounds a lookup that never answers, so the deadline for a missing terminal still applies", async () => {

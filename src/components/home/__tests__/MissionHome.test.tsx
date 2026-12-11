@@ -239,7 +239,7 @@ describe("MissionHome", () => {
     expect(field).toHaveValue("fix the login form")
   })
 
-  it("sends pasted images with the first message, even without text", async () => {
+  it.each(["paste", "attachment menu"] as const)("sends images added by %s with the first message, even without text", async (method) => {
     class Reader {
       onload?: () => void
       result = "data:image/png;base64,eA=="
@@ -257,10 +257,21 @@ describe("MissionHome", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,cG5n")
     try {
       const starter = start()
-      render(<MissionHome onOpenSession={vi.fn()} start={starter} />)
+      const { container } = render(<MissionHome onOpenSession={vi.fn()} start={starter} />)
       const field = screen.getByRole("textbox", { name: "First message" })
       const file = new File(["png"], "shot.png", { type: "image/png" })
-      fireEvent.paste(field, { clipboardData: { items: [{ type: "image/png", getAsFile: () => file }] } })
+      if (method === "paste") {
+        fireEvent.paste(field, { clipboardData: { items: [{ type: "image/png", getAsFile: () => file }] } })
+      } else {
+        const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!
+        const openPicker = vi.spyOn(picker, "click")
+        fireEvent.click(screen.getByRole("button", { name: "Add attachments" }))
+        fireEvent.click(await screen.findByRole("menuitem", { name: /Add images/ }))
+        expect(openPicker).toHaveBeenCalledOnce()
+        expect(picker).toHaveAttribute("accept", "image/*")
+        expect(picker).toHaveAttribute("multiple")
+        fireEvent.change(picker, { target: { files: [file] } })
+      }
       expect(await screen.findByRole("img", { name: "Upload 1" })).toHaveAttribute("src", "data:image/png;base64,cG5n")
       fireEvent.keyDown(field, { key: "Enter" })
       expect(starter.onStart).toHaveBeenCalledExactlyOnceWith("-workspace", "/workspace", "", [{ data: "cG5n", mediaType: "image/png" }], undefined)

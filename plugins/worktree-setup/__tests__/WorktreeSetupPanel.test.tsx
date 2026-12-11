@@ -37,7 +37,7 @@ describe("Worktree setup plugin panel", () => {
     expect(document.querySelector("form")).toBeNull()
     await userEvent.click(button)
     expect(value.propose).toHaveBeenCalledWith("bun run bootstrap", 600_000)
-    expect(await screen.findByText("Confirm the command in Cogpit's dialog to save it.")).toBeTruthy()
+    expect(await screen.findByText("Confirm the command in CC-Copilot's dialog to save it.")).toBeTruthy()
   })
   it("stops polling while hidden", async () => {
     const value = api()

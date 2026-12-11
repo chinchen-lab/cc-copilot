@@ -121,6 +121,6 @@ describe("agentCodeModeLaunch", () => {
   it("refuses a CLI whose sessions land outside the home Cogpit reads, before anything starts", () => {
     mocks.claudeDir = "/srv/elsewhere/.claude"
     expect(() => agentCodeModeLaunch(codeModeRequest({ agent: "claude", sessionId: SESSION })!))
-      .toThrow("Claude Code keeps its sessions in /home/me/.claude, but Cogpit reads /srv/elsewhere/.claude")
+      .toThrow("Claude Code keeps its sessions in /home/me/.claude, but CC-Copilot reads /srv/elsewhere/.claude")
   })
 })

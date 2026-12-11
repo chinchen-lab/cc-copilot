@@ -52,7 +52,7 @@ function PanelFallback() {
   )
 }
 
-function ProjectFilesWorkspacePanel({ context, closePanel }: WorkspacePanelProps) {
+function ProjectFilesWorkspacePanel({ context, closePanel, active }: WorkspacePanelProps) {
   const services = useBuiltInPanelServices()
   const root = services.projectFilesRoot ?? context.projectPath
   if (!root) return null
@@ -61,6 +61,7 @@ function ProjectFilesWorkspacePanel({ context, closePanel }: WorkspacePanelProps
       <ProjectFilesPanel
         key={root}
         cwd={root}
+        active={active}
         onClose={closePanel}
         onAddToPrompt={services.addProjectContext}
         openRequest={services.projectFilesRequest}

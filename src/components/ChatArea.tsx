@@ -76,6 +76,14 @@ export const ChatArea = memo(function ChatArea({
     }
   }, [handleFindOpen])
 
+  const scrollToBottomRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!canScrollDown && document.activeElement === scrollToBottomRef.current) {
+      chatScrollRef.current?.focus({ preventScroll: true })
+    }
+  }, [canScrollDown, chatScrollRef])
+
   useEffect(() => {
     if (!isMobile || !mobileSearchOpen) return
     requestAnimationFrame(() => searchInputRef.current?.focus())
@@ -155,7 +163,8 @@ export const ChatArea = memo(function ChatArea({
         />
         <div
           ref={controller.setScroller}
-          className={cn("h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none]", isMobile ? "mobile-scroll" : rateLimit ? "scroll-pt-4" : "scroll-pt-14")}
+          tabIndex={-1}
+          className={cn("h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] focus:outline-none", isMobile ? "mobile-scroll" : rateLimit ? "scroll-pt-4" : "scroll-pt-14")}
         >
           <div
             className={isMobile ? "px-3 pt-3" : cn("mx-auto w-full max-w-[var(--chat-width)] px-6", rateLimit ? "pt-4" : "pt-14")}
@@ -191,6 +200,7 @@ export const ChatArea = memo(function ChatArea({
 
         {/* Scroll-to-bottom FAB */}
         <Button
+          ref={scrollToBottomRef}
           variant="outline"
           size="icon-sm"
           className={cn(
@@ -199,7 +209,14 @@ export const ChatArea = memo(function ChatArea({
             isMobile ? "right-3 bottom-3" : "right-5",
           )}
           style={isMobile ? undefined : { bottom: "calc(var(--session-footer-height, 0px) + 1.25rem)" }}
-          onClick={scrollToBottomInstant}
+          onClick={(event) => {
+            if (event.currentTarget === document.activeElement) {
+              chatScrollRef.current?.focus({ preventScroll: true })
+            }
+            scrollToBottomInstant()
+          }}
+          tabIndex={canScrollDown ? 0 : -1}
+          aria-hidden={!canScrollDown}
           aria-label={t("Scroll to bottom")}
         >
           <ArrowDown data-icon="inline-start" />

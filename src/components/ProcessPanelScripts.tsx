@@ -53,7 +53,7 @@ function ScriptRow({ script, status, onRun, onStop }: ScriptRowProps) {
       ) : (
         <Play
           data-icon="inline-end"
-          className="opacity-0 text-muted-foreground transition-opacity group-hover:opacity-100"
+          className="text-muted-foreground transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:opacity-100"
         />
       )}
     </Button>

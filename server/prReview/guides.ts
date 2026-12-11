@@ -77,7 +77,7 @@ export class ReviewGuideStore {
       const records = new Map<string, StoredGuide>()
       try {
         for (const [key, record] of Object.entries(JSON.parse(await readFile(this.file(), "utf8")) as Record<string, StoredGuide>)) {
-          if (record.state === "preparing" || record.state === "generating") Object.assign(record, { state: "failed", error: "Cogpit stopped while the guide was being generated", finishedAt: new Date().toISOString() })
+          if (record.state === "preparing" || record.state === "generating") Object.assign(record, { state: "failed", error: "CC-Copilot stopped while the guide was being generated", finishedAt: new Date().toISOString() })
           records.set(key, record)
         }
       } catch (error) {

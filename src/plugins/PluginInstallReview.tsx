@@ -17,7 +17,7 @@ const composerLines: Readonly<Record<string, string>> = {
 const worktreeSetupLines: Readonly<Record<string, string>> = {
   snapshot: "Read this project's worktree setup command and recent setup output",
   scripts: "Read the script names in this project's root package.json",
-  propose: "Propose a setup command that runs in new worktrees; Cogpit shows the exact command and saves it only when you trust it",
+  propose: "Propose a setup command that runs in new worktrees; CC-Copilot shows the exact command and saves it only when you trust it",
   act: "Retry or cancel a worktree setup that is waiting before the first prompt",
 }
 

@@ -189,7 +189,7 @@ export function WorkspaceActivityBar({
 interface WorkspacePanelHostProps {
   panels: readonly RegisteredWorkspacePanel[]
   context: WorkspacePanelContext
-  activePanelId: string
+  activePanelId: string | null
   onClosePanel: () => void
   active?: boolean
 }
@@ -201,9 +201,10 @@ export function WorkspacePanelHost({
   onClosePanel,
   active: hostActive = true,
 }: WorkspacePanelHostProps) {
-  const [visited, setVisited] = useState(() => new Set([activePanelId]))
+  const [visited, setVisited] = useState(() => new Set(activePanelId ? [activePanelId] : []))
 
   useEffect(() => {
+    if (!activePanelId) return
     setVisited((current) => {
       if (current.has(activePanelId)) return current
       const next = new Set(current)

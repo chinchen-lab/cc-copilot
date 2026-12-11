@@ -138,7 +138,7 @@ export class PluginManager {
   privileged(pluginId: string): boolean { return this.snapshot().privilegedPluginIds?.includes(pluginId) ?? false }
 
   private assertPrivileged(pluginId: string): void {
-    if (!this.privileged(pluginId)) throw new PluginDataError("PERMISSION_REQUIRED", "This integration is available only to the package bundled with Cogpit")
+    if (!this.privileged(pluginId)) throw new PluginDataError("PERMISSION_REQUIRED", "This integration is available only to the package bundled with CC-Copilot")
   }
 
   /**
@@ -789,7 +789,7 @@ export class PluginManager {
     const request = parseIntegrationRequest(input)
     const grant = context.plugin.manifest.permissions.integrations.find(value => value.id === request.integration)
     if (!grant || !(grant.operations as readonly string[]).includes(request.operation)) throw new PluginDataError("PERMISSION_REQUIRED", "This plugin has not been granted this integration operation")
-    if (request.integration === "worktreeSetup" && !this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Worktree setup is available only to the package bundled with Cogpit")
+    if (request.integration === "worktreeSetup" && !this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Worktree setup is available only to the package bundled with CC-Copilot")
     if (!context.workspacePath) throw new PluginDataError("RESOURCE_REQUIRED", "Select a workspace before using this integration")
     const integrationContext = { workspacePath: context.workspacePath, signal: context.signal, principal: context.scope.principalId, authorize: async () => {
       context.check()
@@ -885,7 +885,7 @@ export class PluginManager {
       if (request.method === "composer.append" && context.plugin.manifest.permissions.composer.includes("append")) return null
       if (request.method === "composer.appendContext" && context.plugin.manifest.permissions.composer.includes("context")) return null
       if (isDraftMethod(request.method) && context.plugin.manifest.permissions.composer.includes("drafts")) {
-        if (!this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Saved drafts are available only to the package bundled with Cogpit")
+        if (!this.privileged(context.plugin.id)) throw new PluginDataError("PERMISSION_REQUIRED", "Saved drafts are available only to the package bundled with CC-Copilot")
         return null
       }
       if (request.method === "review.start" && context.plugin.manifest.permissions.review.includes("start")) return { status: "opened" }

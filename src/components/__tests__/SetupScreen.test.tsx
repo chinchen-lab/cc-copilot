@@ -70,7 +70,7 @@ describe("SetupScreen", () => {
 
     const row = (await screen.findByText("Claude Code")).closest("li")!
     expect(within(row).getByText("Not signed in")).toBeInTheDocument()
-    expect(within(row).getByText("Version 2.1.306 · Included with Cogpit")).toBeInTheDocument()
+    expect(within(row).getByText("Version 2.1.306 · Included with CC-Copilot")).toBeInTheDocument()
     expect(within(row).getByText(BUNDLED_SIGNED_OUT.signIn!.command)).toBeInTheDocument()
     expect(screen.getByText("You can sign in now, or after you continue.")).toBeInTheDocument()
 

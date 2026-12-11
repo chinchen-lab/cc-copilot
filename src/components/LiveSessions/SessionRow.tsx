@@ -1,6 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { memo, useState } from "react"
-import { X, GitBranch, Play, Bot, Users, ChevronRight, Archive, ArchiveRestore } from "lucide-react"
+import { GitBranch, Play, Bot, Users, ChevronRight, Archive, ArchiveRestore } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -8,6 +8,7 @@ import { PullRequestChips } from "@/components/PullRequestChips"
 import { SessionContextMenu } from "@/components/SessionContextMenu"
 import { cn } from "@/lib/utils"
 import { formatRelativeTime } from "@/lib/format"
+import { KillProcessButton } from "./KillProcessButton"
 import { SessionPreview } from "./SessionPreview"
 import { getStatusColor } from "./sessionStatusPresentation"
 import { archivedReasonLabel, sessionTitle } from "./sessionListView"
@@ -227,7 +228,13 @@ export const SessionRow = memo(function SessionRow({
           role="img"
         />
       )}
-      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+      <span
+        className={cn(
+          "shrink-0 text-xs tabular-nums text-muted-foreground transition-opacity",
+          (archiveAction || (proc && onKill && isRunning && !isArchived && !isReadOnly)) &&
+            "pr-7 pointer-fine:pr-0 pointer-fine:group-hover:opacity-0 pointer-fine:group-focus-within:opacity-0",
+        )}
+      >
         {formatRelativeTime(s.lastActivityAt || s.lastModified)}
       </span>
 
@@ -237,7 +244,7 @@ export const SessionRow = memo(function SessionRow({
           variant="ghost"
           size="icon-xs"
           onClick={(event) => { event.stopPropagation(); archiveAction.run() }}
-          className="absolute right-0 top-0 bg-popover text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground"
+          className="absolute right-0 top-0 bg-popover text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 hover:text-foreground"
           title={t(archiveAction.label)}
           aria-label={t(archiveAction.label)}
         >
@@ -246,18 +253,12 @@ export const SessionRow = memo(function SessionRow({
       )}
 
       {proc && onKill && isRunning && !isArchived && !isReadOnly && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={(event) => onKill(proc.pid, event)}
+        <KillProcessButton
+          pid={proc.pid}
           disabled={killingPids.has(proc.pid)}
-          className="absolute right-0 top-0 text-destructive opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-          title={t("Kill PID {0}", { "0": proc.pid })}
-          aria-label={t("Kill process {0}", { "0": proc.pid })}
-        >
-          <X data-icon="inline-start" />
-        </Button>
+          onKill={onKill}
+          className="absolute right-0 top-0"
+        />
       )}
     </div>
   )

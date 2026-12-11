@@ -372,7 +372,7 @@ describe("host-owned plugin connections and state", () => {
     await install(signedPackage(authority, { connection: definition(), drafts: true, version: "1.1.0", metadataVersion: 2, retained: [installed] }))
     activation = await lease()
     expect(manager.snapshot().privilegedPluginIds).toEqual([])
-    await expect(manager.call(req, activation.id, request("drafts.list", {}))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED", message: expect.stringContaining("bundled with Cogpit") })
+    await expect(manager.call(req, activation.id, request("drafts.list", {}))).rejects.toMatchObject({ code: "PERMISSION_REQUIRED", message: expect.stringContaining("bundled with CC-Copilot") })
   })
   it("never lets a developer-signed package run or configure worktree setup", async () => {
     await install(signedPackage(authority, { connection: definition(), integrations: [{ id: "worktreeSetup", operations: ["snapshot", "propose"] }], version: "1.1.0", metadataVersion: 2, retained: [installed] }))

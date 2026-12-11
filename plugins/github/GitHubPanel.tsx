@@ -60,7 +60,7 @@ function isTab(value: unknown): value is Tab {
 
 function errorHelp(error: GitHubErrorResponse): string {
   if (error.code === "gh_missing") return "Install GitHub CLI, then refresh this panel."
-  if (error.code === "gh_auth_required") return "Run `gh auth login` on the Cogpit host, then refresh."
+  if (error.code === "gh_auth_required") return "Run `gh auth login` on the CC-Copilot host, then refresh."
   if (error.code === "no_github_remote") return "Add a GitHub origin remote to this repository."
   return "Check the repository and your GitHub access, then try again."
 }

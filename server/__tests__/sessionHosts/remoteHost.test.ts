@@ -158,9 +158,9 @@ describe("remote session host", () => {
 
     it("names the fix when the device will not settle it", async () => {
       const { host } = await olderDevice({ refuses: true })
-      await expect(host.receipt!("next", undefined, 5000)).rejects.toThrow("Update Cogpit there.")
-      await expect(host.queue!("s1", null)).rejects.toThrow("Update Cogpit there.")
-      await expect(host.send("s1", "Never queued behind it", { commandId: "task-result-0002" })).rejects.toThrow("Update Cogpit there.")
+      await expect(host.receipt!("next", undefined, 5000)).rejects.toThrow("Update CC-Copilot there.")
+      await expect(host.queue!("s1", null)).rejects.toThrow("Update CC-Copilot there.")
+      await expect(host.send("s1", "Never queued behind it", { commandId: "task-result-0002" })).rejects.toThrow("Update CC-Copilot there.")
     })
   })
 

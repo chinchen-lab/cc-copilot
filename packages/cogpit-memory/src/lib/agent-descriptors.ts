@@ -1172,7 +1172,7 @@ const antigravity: AgentDescriptor = {
   resume: {
     command: (sessionId, cwd) => {
       // An account instance's sign-in lives in its own home, which a plain terminal does not use.
-      if (splitInstanceSessionId(sessionId).instanceId !== "default") return "Resume this session in Cogpit"
+      if (splitInstanceSessionId(sessionId).instanceId !== "default") return "Resume this session in CC-Copilot"
       return cwd ? `cd ${shellQuote(cwd)} && agy --conversation ${sessionId}` : `agy --conversation ${sessionId}`
     },
     args: (sessionId) => ["--conversation", sessionId],

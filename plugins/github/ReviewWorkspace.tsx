@@ -190,7 +190,7 @@ function SubmitReview({ pull, drafts, onCancel, onSubmit, submitting }: { pull: 
   const [body, setBody] = useState("")
   return <section aria-label="Submit review" className="flex flex-col gap-2 rounded-md border border-primary/40 p-2 text-xs">
     <h3 className="font-medium">Submit {drafts.length} comment{drafts.length === 1 ? "" : "s"} to GitHub on {pull.headSha.slice(0, 7)}</h3>
-    <p className="text-muted-foreground">This posts one review with exactly these comments. Cogpit checks the head again first and never posts twice.</p>
+    <p className="text-muted-foreground">This posts one review with exactly these comments. CC-Copilot checks the head again first and never posts twice.</p>
     <ol className="flex flex-col gap-1">{drafts.map((draft) => <li key={draft.id} className="rounded border p-1.5">
       <span className="font-mono text-[10px] text-muted-foreground">{draft.path} · {draft.side === "LEFT" ? "base" : "head"} line {draft.line}</span>
       <p className="whitespace-pre-wrap">{draft.body}</p>
@@ -319,7 +319,7 @@ export function ReviewWorkspace({ number, onClose }: { number: number; onClose: 
     } catch (failure) {
       const unknown = errorCode(failure) === "unknown_outcome"
       await persist({ ...review, submission: { ...submission, state: unknown ? "unknown" : "failed", error: errorText(failure, "The review was not submitted") } })
-      setNotice(unknown ? "GitHub did not confirm the review. Check again before writing it anew; Cogpit looks for it first." : errorText(failure, "The review was not submitted; your drafts are kept."))
+      setNotice(unknown ? "GitHub did not confirm the review. Check again before writing it anew; CC-Copilot looks for it first." : errorText(failure, "The review was not submitted; your drafts are kept."))
       setSubmitting(null)
     }
   }

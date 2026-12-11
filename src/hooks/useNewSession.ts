@@ -271,7 +271,7 @@ async function startInCodeMode(start: CodeModeStart): Promise<CreateSessionRespo
   const errors: Record<CodeModeFailure, string> = {
     ended: `${displayName} ended before starting the session. Its output is in the terminal.`,
     no_terminal: `The terminal for ${displayName} didn't start.`,
-    refused: "This server didn't let Cogpit open the new session.",
+    refused: "This server didn't let CC-Copilot open the new session.",
   }
   return { error: errors[wait.failure] }
 }

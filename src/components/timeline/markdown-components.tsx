@@ -5,13 +5,14 @@ import { useSessionContextOptional } from "@/contexts/SessionContext"
 import { openFileInWorkspace } from "@/lib/fileOpener"
 import { relativePathWithin, resolveHostPath } from "@/lib/paths"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
+import { MarkdownTable } from "./MarkdownTable"
 import { LocalImage } from "./LocalImage"
 import { LocalVideo } from "./LocalVideo"
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, hasVideoExtension, localFilePath, remarkLocalPaths } from "./localMedia"
 import { useCapability } from "@/hooks/useCapability"
 import { Separator } from "@/components/ui/separator"
+import { cn } from "@/lib/utils"
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -236,6 +237,8 @@ function MarkdownMedia({ src, alt }: { src?: string; alt?: string }): React.Reac
   return hasVideoExtension(src) ? <LocalVideo src={src} alt={alt} /> : <LocalImage src={src} alt={alt} />
 }
 
+const compactTableValue = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|[+−-]?\d[\d,.]*%?)$/
+
 export const markdownComponents: Components = {
   // ── Code ───────────────────────────────────────────────────────────────────
   code: MarkdownCodeBlock,
@@ -340,15 +343,7 @@ export const markdownComponents: Components = {
   },
 
   // ── Table (GitHub-style) ───────────────────────────────────────────────────
-  table({ children }) {
-    return (
-      <div className="my-3 overflow-x-auto rounded-lg border border-border/40">
-        <Table className="border-collapse text-sm">
-          {children}
-        </Table>
-      </div>
-    )
-  },
+  table: MarkdownTable,
   thead({ children }) {
     return (
       <TableHeader className="bg-muted/50">
@@ -366,16 +361,17 @@ export const markdownComponents: Components = {
       </TableRow>
     )
   },
-  th({ children }) {
+  th({ children, style }) {
     return (
-      <TableHead className="h-9 px-3 py-2 text-xs font-medium text-muted-foreground">
+      <TableHead scope="col" style={style} className="h-9 min-w-24 max-w-72 border-b bg-[color-mix(in_oklab,var(--muted)_75%,var(--canvas))] px-3 py-2 text-xs font-medium whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
         {children}
       </TableHead>
     )
   },
-  td({ children }) {
+  td({ children, style }) {
+    const compact = typeof children === "string" && children.length <= 24 && compactTableValue.test(children.trim())
     return (
-      <TableCell className="px-3 py-2 text-foreground/90">
+      <TableCell style={style} className={cn("min-w-24 max-w-72 border-b px-3 py-2 align-top text-foreground/90", compact ? "whitespace-nowrap tabular-nums" : "whitespace-normal [overflow-wrap:anywhere]")}>
         {children}
       </TableCell>
     )
@@ -409,4 +405,26 @@ export const markdownComponents: Components = {
   },
 }
 
-export const markdownPlugins: NonNullable<Options["remarkPlugins"]> = [remarkGfm, remarkLocalPaths]
+interface MarkdownNode {
+  type: string
+  value?: string
+  children?: MarkdownNode[]
+}
+
+/** A table cell stays on one source line, so Markdown authors use a bare <br> for a visible break. */
+function remarkTableLineBreaks() {
+  function visit(node: MarkdownNode, insideCell = false): void {
+    const inCell = insideCell || node.type === "tableCell"
+    node.children?.forEach((child, index, siblings) => {
+      if (inCell && child.type === "html" && /^<br[ \t]*\/?>$/i.test(child.value ?? "")) {
+        siblings[index] = { type: "break" }
+      } else {
+        visit(child, inCell)
+      }
+    })
+  }
+
+  return (tree: MarkdownNode) => visit(tree)
+}
+
+export const markdownPlugins: NonNullable<Options["remarkPlugins"]> = [remarkGfm, remarkLocalPaths, remarkTableLineBreaks]

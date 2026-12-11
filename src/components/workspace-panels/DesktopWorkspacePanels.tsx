@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { GroupImperativeHandle } from "react-resizable-panels"
 import { useReportFeature } from "@/hooks/useReportFeature"
 import { panelFeature } from "@/lib/telemetry"
+import { cn } from "@/lib/utils"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -61,11 +62,16 @@ export function DesktopWorkspacePanels({
   useReportFeature(panelFeature(activePanel?.id), activePanel !== null)
   const group = useRef<GroupImperativeHandle | null>(null)
   const previousLayout = useRef<Record<string, number> | null>(null)
+  // Keep the split pane registered after its first use, so its host can retain visited tools.
+  const [lastPanel, setLastPanel] = useState(activePanel)
+  if (activePanel && activePanel !== lastPanel) setLastPanel(activePanel)
+  const layoutPanel = activePanel ?? lastPanel
+
   useLayoutEffect(() => {
     if (expanded || !previousLayout.current) return
-    if (activePanel) group.current?.setLayout(previousLayout.current)
+    group.current?.setLayout(previousLayout.current)
     previousLayout.current = null
-  }, [expanded, activePanel])
+  }, [expanded])
 
   function toggleExpanded() {
     if (!expanded) previousLayout.current = group.current?.getLayout() ?? null
@@ -74,11 +80,16 @@ export function DesktopWorkspacePanels({
 
   return (
     <>
-      <ResizablePanelGroup groupRef={group} disabled={expanded} orientation="horizontal" className="min-h-0 min-w-0 w-auto flex-1">
+      <ResizablePanelGroup
+        groupRef={group}
+        disabled={expanded || !activePanel}
+        orientation="horizontal"
+        className={cn("min-h-0 min-w-0 w-auto flex-1", !activePanel && "[&>#workspace-main]:grow!")}
+      >
         <ResizablePanel
           id="workspace-main"
-          defaultSize={activePanel
-            ? mainPanelDefaultSize(activePanel.defaultSize)
+          defaultSize={layoutPanel
+            ? mainPanelDefaultSize(layoutPanel.defaultSize)
             : "100%"}
           minSize={expanded ? "0%" : "320px"}
           maxSize={expanded ? "0%" : "100%"}
@@ -86,20 +97,21 @@ export function DesktopWorkspacePanels({
           <div className="h-full min-h-0" hidden={expanded} inert={expanded}>{children}</div>
         </ResizablePanel>
 
-        {activePanel && (
+        {layoutPanel && (
           <>
-            <ResizableHandle withHandle className={expanded ? "hidden" : undefined} />
+            <ResizableHandle withHandle hidden={!activePanel || expanded} />
             <ResizablePanel
               id="workspace-panel"
-              defaultSize={activePanel.defaultSize ?? "36%"}
-              minSize={expanded ? "100%" : activePanel.minSize ?? "300px"}
-              maxSize={expanded ? "100%" : activePanel.maxSize ?? "70%"}
+              hidden={!activePanel}
+              defaultSize={layoutPanel.defaultSize ?? "36%"}
+              minSize={expanded ? "100%" : layoutPanel.minSize ?? "300px"}
+              maxSize={expanded ? "100%" : layoutPanel.maxSize ?? "70%"}
             >
               <BuiltInPanelServicesProvider value={services}>
                 <WorkspacePanelHost
                   panels={panels}
                   context={context}
-                  activePanelId={activePanel.id}
+                  activePanelId={activePanel?.id ?? null}
                   onClosePanel={onClosePanel}
                 />
               </BuiltInPanelServicesProvider>

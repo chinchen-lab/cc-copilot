@@ -12,8 +12,8 @@ describe("loadingPageUrl", () => {
   it("is a self-contained page on the window's own background", () => {
     const html = decode(loadingPageUrl(null))
 
-    expect(html).toContain("<title>Cogpit</title>")
-    expect(html).toContain("Starting Cogpit…")
+    expect(html).toContain("<title>CC-Copilot</title>")
+    expect(html).toContain("Starting CC-Copilot…")
     expect(html).toContain("background: #09090b")
     expect(html).not.toMatch(/(src|href)="https?:/)
     expect(html).not.toContain("<img")

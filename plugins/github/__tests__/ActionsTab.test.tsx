@@ -213,7 +213,7 @@ describe("GitHubPanel actions tab", () => {
     }))
     renderPanel()
 
-    expect(screen.getByText("Run `gh auth login` on the Cogpit host, then refresh.")).toBeInTheDocument()
+    expect(screen.getByText("Run `gh auth login` on the CC-Copilot host, then refresh.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
   })
 

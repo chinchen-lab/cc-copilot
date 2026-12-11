@@ -86,7 +86,7 @@ export function MobileWorkspacePanels({
           <WorkspacePanelHost
             panels={available}
             context={context}
-            activePanelId={selected?.id ?? ""}
+            activePanelId={selected?.id ?? null}
             active={active && !action}
             onClosePanel={onClosePanel}
           />

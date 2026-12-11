@@ -96,7 +96,7 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
         <ul className="flex flex-col divide-y">
           {cogpit.status === "ready" && (
             <UpdateRow
-              title={t("Cogpit v{0} is ready", { 0: cogpit.version })}
+              title={t("CC-Copilot v{0} is ready", { 0: cogpit.version })}
               detail={cogpit.asksForPassword
                 ? t("Restart and enter your password to install it.")
                 : t("Restart to finish updating, or it installs the next time you quit.")}
@@ -111,7 +111,7 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
           {cogpit.status === "failed" && (
             <UpdateRow
               tone="destructive"
-              title={t("Cogpit v{0} could not be installed", { 0: cogpit.version })}
+              title={t("CC-Copilot v{0} could not be installed", { 0: cogpit.version })}
               detail={cogpit.message}
             >
               <Button
@@ -137,8 +137,8 @@ export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
               key={info.provider}
               title={`${info.displayName} ${versionChange(info, t)}`}
               detail={info.updateCommand
-                ? t("Cogpit can run `{0}` for you.", { 0: info.updateCommand })
-                : t("Update it with whatever installed it. Cogpit could not tell.")}
+                ? t("CC-Copilot can run `{0}` for you.", { 0: info.updateCommand })
+                : t("Update it with whatever installed it. CC-Copilot could not tell.")}
             >
               {info.updateCommand && (
                 <Button

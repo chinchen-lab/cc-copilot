@@ -229,7 +229,7 @@ describe("AppMenu", () => {
       await act(async () => {})
 
       expect(screen.queryByRole("button", { name: /update/i })).not.toBeInTheDocument()
-      await choose(user, "Cogpit v3.7.0 release notes")
+      await choose(user, "CC-Copilot v3.7.0 release notes")
       expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer")
     } finally {
       open.mockRestore()

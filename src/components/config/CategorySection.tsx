@@ -62,6 +62,13 @@ export function CategorySection({
   const { t } = useTranslation()
   const meta = CATEGORY_META[category]
   const Icon = meta.icon
+  const newLabel = category === "commands"
+    ? t("New command")
+    : category === "skills"
+      ? t("New skill")
+      : category === "agents"
+        ? t("New agent")
+        : t("New {0}", { "0": category.slice(0, -1) })
 
   if (items.length === 0 && !onNewFile) return null
 
@@ -76,13 +83,13 @@ export function CategorySection({
             <TooltipTrigger render={<Button
                 variant="ghost"
                 size="icon-xs"
-                className="opacity-0 transition-opacity group-hover:opacity-100"
-                aria-label={t("New {0}", { "0": category.slice(0, -1) })}
+                className="transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100"
+                aria-label={newLabel}
                 onClick={onNewFile}
               />}>
                 <Plus data-icon="inline-start" />
             </TooltipTrigger>
-            <TooltipContent>{t("New ")}{category.slice(0, -1)}</TooltipContent>
+            <TooltipContent>{newLabel}</TooltipContent>
           </Tooltip>
         )}
       </div>

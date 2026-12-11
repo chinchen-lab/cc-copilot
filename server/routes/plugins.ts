@@ -82,7 +82,7 @@ export function registerPluginRoutes(use: UseFn): void {
         if (!canReadPluginManifest(preview.manifest, client) || preview.previousManifest && !canReadPluginManifest(preview.previousManifest, client)
           || [...preview.connectionDefinitions, ...preview.previousConnectionDefinitions ?? []].some(definition => !canReadConnection(definition, client))) {
           if (cancel) await manager.store.cancel(preview.transactionId, binding.sessionId, { authorize })
-          throw new PluginAuthorizationError(409, "INVALID_REQUEST", "Update the Cogpit client to review this package's contributions.")
+          throw new PluginAuthorizationError(409, "INVALID_REQUEST", "Update the CC-Copilot client to review this package's contributions.")
         }
         return clientImpact(preview, manager.authorization.activeClients(binding.sessionId), pluginRuntimeDescriptor())
       }
@@ -112,7 +112,7 @@ export function registerPluginRoutes(use: UseFn): void {
         if (query.size !== new Set(query.keys()).size) throw new HttpBodyError("Duplicate connection query fields", 400)
         const input = pluginConnectionTargetSchema.parse({ ...Object.fromEntries(query), projectId: query.get("projectId") })
         const result = await manager.listConnections(req, input, { authorize, signal: requestAbort.signal })
-        if (result.connections.some(connection => !canReadConnection(connection.definition, manager.authorization.clientDescriptor(binding)))) throw new PluginAuthorizationError(409, "INVALID_REQUEST", "Update the Cogpit client to configure this connection.")
+        if (result.connections.some(connection => !canReadConnection(connection.definition, manager.authorization.clientDescriptor(binding)))) throw new PluginAuthorizationError(409, "INVALID_REQUEST", "Update the CC-Copilot client to configure this connection.")
         authorize()
         sendJson(res, 200, result)
         return

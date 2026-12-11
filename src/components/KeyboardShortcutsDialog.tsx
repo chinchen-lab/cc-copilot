@@ -72,7 +72,7 @@ function KeyboardShortcutsDialogContent() {
       const shortcut = shortcutFromKeyboardEvent(event)
       const duplicate = findKeybindingConflict(shortcut, recordingCommand)
       if (duplicate) {
-        setConflict(`Already assigned to “${duplicate.label}”.`)
+        setConflict(t("Already assigned to “{0}”.", { "0": t(duplicate.label) }))
         return
       }
       setKeybinding(recordingCommand, shortcut)
@@ -82,7 +82,7 @@ function KeyboardShortcutsDialogContent() {
     }
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [recording])
+  }, [recording, t])
 
   const normalizedQuery = query.trim().toLowerCase()
   const filtered = normalizedQuery
@@ -96,7 +96,7 @@ function KeyboardShortcutsDialogContent() {
   const groups = KEYBINDING_GROUPS
 
   return (
-    <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0" showCloseButton={false}>
+    <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
       <DialogHeader className="p-4 pb-3">
         <DialogTitle className="flex items-center gap-2">
           <Keyboard data-icon="inline-start" aria-hidden="true" className="size-4" />
@@ -138,7 +138,7 @@ function KeyboardShortcutsDialogContent() {
       {conflict && (
         <Alert variant="destructive" className="mx-3 mb-2 w-auto">
           <AlertDescription>
-            {conflict} {t(" Press another shortcut or Esc to cancel.")}
+            {conflict} {t("Press another shortcut or Esc to cancel.")}
           </AlertDescription>
         </Alert>
       )}

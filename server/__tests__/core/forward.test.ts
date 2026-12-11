@@ -197,7 +197,7 @@ describe("forwardToCore without a core", () => {
     try {
       const reply = await send("/api/echo", { method: "GET" })
       expect(reply.status).toBe(503)
-      expect(JSON.parse(reply.body.toString())).toEqual({ error: "Cogpit core is not running" })
+      expect(JSON.parse(reply.body.toString())).toEqual({ error: "CC-Copilot core is not running" })
     } finally {
       core = await startCore({ dataDir: tmpdir() })
     }

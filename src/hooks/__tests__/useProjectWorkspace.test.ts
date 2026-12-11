@@ -247,6 +247,21 @@ describe("useProjectWorkspace", () => {
       expect(result.current.showProjectFiles).toBe(true)
     })
 
+    it("keeps the file root and request when toggling a project workspace off and on", () => {
+      const { result } = renderHook(() => useTestWorkspace(baseOptions))
+      setBuiltInEditorEnabled(true)
+
+      act(() => openFile("/outside/docs/README.md"))
+      const request = result.current.projectFilesRequest
+      act(() => result.current.handleToggleProjectFiles())
+      expect(result.current.showProjectFiles).toBe(false)
+
+      act(() => result.current.handleToggleProjectFiles())
+      expect(result.current.showProjectFiles).toBe(true)
+      expect(result.current.projectFilesRoot).toBe("/outside/docs")
+      expect(result.current.projectFilesRequest).toBe(request)
+    })
+
     it("opens a project with no file selected", () => {
       const { result } = renderHook(() => useTestWorkspace(baseOptions))
       setBuiltInEditorEnabled(true)

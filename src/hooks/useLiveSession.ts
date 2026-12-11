@@ -49,7 +49,11 @@ export function useLiveSession(
   const [isCompacting, setIsCompacting] = useState(false)
   // A turn that failed with no HTTP response waiting on it (see
   // streamBus.publishError). Cleared as soon as a new turn produces tokens.
-  const [turnError, setTurnError] = useState<string | null>(null)
+  // Each turn_error event gets a unique id so dismissing one does not hide an identical retry failure.
+  const turnErrorSeqRef = useRef(0)
+  const [turnErrorState, setTurnErrorState] = useState<{ id: number; message: string } | null>(null)
+  const turnError = turnErrorState?.message ?? null
+  const turnErrorId = turnErrorState?.id ?? 0
   // Latest AI-generated progress line per running subagent, keyed by the
   // Task/Agent tool_use id whose card it decorates. Absent until the first
   // ~30s fork lands, and empty for a session that spawns no subagents.
@@ -139,7 +143,7 @@ export function useLiveSession(
     if (!shownAgain) {
       setPromptSuggestion(null)
       setRateLimit(null)
-      setTurnError(null)
+      setTurnErrorState(null)
       setSignInEndsAt(null)
       setIsLive(false)
     }
@@ -388,7 +392,7 @@ export function useLiveSession(
           resetStaleTimer()
           // Tokens are flowing again — whatever failed before is now history,
           // and so is a suggestion predicting the prompt that just went out.
-          setTurnError(null)
+          setTurnErrorState(null)
           setPromptSuggestion(null)
           // A turn that streams tokens is a turn being served, whatever the
           // last rate-limit report said.
@@ -407,7 +411,11 @@ export function useLiveSession(
         } else if (data.type === "sign_in_end") {
           setSignInEndsAt(typeof data.endsAt === "string" ? data.endsAt : null)
         } else if (data.type === "turn_error") {
-          setTurnError(typeof data.message === "string" ? data.message : "The turn failed")
+          turnErrorSeqRef.current += 1
+          setTurnErrorState({
+            id: turnErrorSeqRef.current,
+            message: typeof data.message === "string" ? data.message : "The turn failed",
+          })
         } else if (data.type === "stream_clear") {
           clearOverlay()
           setIsCompacting(false)
@@ -498,5 +506,5 @@ export function useLiveSession(
     }
   }, [dirName, fileName, loadId, watchOffset, streamingOverlayStore, source?.agentKind])
 
-  return { isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, agentProgress, promptSuggestion, rateLimit, signInEndsAt }
+  return { isLive, sseState, isCompacting, streamingOverlayStore, sessionShown, turnError, turnErrorId, agentProgress, promptSuggestion, rateLimit, signInEndsAt }
 }

@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CopilotModel } from "../../agents/copilotTransport"
-import { MODEL_FETCH_TIMEOUT_MS } from "../../agents/modelCatalog"
 
 const state = vi.hoisted(() => ({
   models: [] as CopilotModel[],
@@ -52,11 +51,14 @@ describe("fetchCopilotModels", () => {
     expect(state.instances).toHaveLength(2)
   })
 
-  it("cleans up an unresponsive CLI after the catalog timeout", async () => {
+  it("waits 60 seconds before cleaning up an unresponsive CLI", async () => {
     vi.useFakeTimers()
     state.hang = true
     const result = fetchCopilotModels()
-    await vi.advanceTimersByTimeAsync(MODEL_FETCH_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(state.instances[0].shutdown).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
     await expect(result).resolves.toBeNull()
     expect(state.instances[0].shutdown).toHaveBeenCalledOnce()
   })

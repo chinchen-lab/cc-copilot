@@ -160,9 +160,9 @@ function ProductionMark() {
 }
 
 function errorHelp(error: VercelDeploymentsErrorResponse): string {
-  if (error.code === "vercel_missing") return "Install Vercel CLI on the Cogpit host, then refresh."
+  if (error.code === "vercel_missing") return "Install Vercel CLI on the CC-Copilot host, then refresh."
   if (error.code === "vercel_cli_too_old") return "Update Vercel CLI to 50.5.1 or newer, then refresh."
-  if (error.code === "vercel_auth_required") return "Run `vercel login` on the Cogpit host, then refresh."
+  if (error.code === "vercel_auth_required") return "Run `vercel login` on the CC-Copilot host, then refresh."
   if (error.code === "vercel_project_unlinked") return "Run `vercel link` in this folder or its repository root. This panel checks again automatically."
   if (error.code === "vercel_access_denied") return "Sign in to an account with access to the linked Vercel project."
   return "Check the linked project and your Vercel access, then try again."

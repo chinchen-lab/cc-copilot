@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { findFileMention, replaceFileMention } from "@/lib/fileMentions"
+import { appendFileReference, findFileMention, replaceFileMention } from "@/lib/fileMentions"
 
 describe("file mentions", () => {
   it("finds an at-mention at the end of a prompt", () => {
@@ -17,5 +17,11 @@ describe("file mentions", () => {
     const text = "Compare @src/old"
     const mention = findFileMention(text)!
     expect(replaceFileMention(text, mention, "src/new.ts")).toBe("Compare @src/new.ts ")
+  })
+
+  it("adds files on their own lines without altering the draft or path", () => {
+    expect(appendFileReference("", "README.md")).toBe("@README.md\n")
+    const text = appendFileReference("Compare  \n", "docs/First Draft.md")
+    expect(appendFileReference(text, "docs/final.md")).toBe("Compare  \n@docs/First Draft.md\n@docs/final.md\n")
   })
 })

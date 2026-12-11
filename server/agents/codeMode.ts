@@ -87,7 +87,7 @@ function assertSharedHome(descriptor: AgentDescriptor): void {
   const envVar = descriptor.cli.sdkHomeEnvVar ?? descriptor.cli.homeEnvVar
   const cliHome = (envVar && process.env[envVar]) || join(homedir(), descriptor.cli.homeDirName)
   if (!configured || physical(expandHome(configured)) === physical(cliHome)) return
-  throw new AgentRuntimeError(409, "HOME_MISMATCH", `${descriptor.displayName} keeps its sessions in ${cliHome}, but Cogpit reads ${configured}, so the chat could not follow a Code Mode session.`)
+  throw new AgentRuntimeError(409, "HOME_MISMATCH", `${descriptor.displayName} keeps its sessions in ${cliHome}, but CC-Copilot reads ${configured}, so the chat could not follow a Code Mode session.`)
 }
 
 /**

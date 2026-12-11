@@ -1,7 +1,7 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useState } from "react"
 import { copyToClipboard } from "@/lib/utils"
-import { Copy, Check, AlertCircle, ExternalLink, SquareTerminal } from "lucide-react"
+import { Copy, Check, AlertCircle, ExternalLink, SquareTerminal, X } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -30,7 +30,10 @@ export function ErrorBanner({ error, agentKind, instanceId = null, onContinueInT
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
   const [copied, setCopied] = useState<"error" | "command" | null>(null)
+
+  if (dismissed) return null
 
   // A missing login reads the same for every agent, whatever words its CLI used.
   const signedOut = classifyAgentFailure(error).reason === "not_signed_in"
@@ -49,43 +52,58 @@ export function ErrorBanner({ error, agentKind, instanceId = null, onContinueInT
 
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => setOpen(true)}
-        title={t("Click to view the full error")}
-        className="motion-enter mt-1 w-full justify-start text-destructive"
+      <div
+        role="alert"
+        className="motion-enter mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/25 bg-destructive/5 px-1.5 py-1"
       >
-        <AlertCircle data-icon="inline-start" />
-        <span className="truncate">{firstLine}</span>
-        {hasMore && <span className="shrink-0 opacity-60">{t("(details)")}</span>}
-      </Button>
-      {installPage && (
         <Button
-          variant="outline"
-          size="xs"
-          className="ml-2"
-          render={<a href={installPage} target="_blank" rel="noopener noreferrer" />}
-          nativeButton={false}
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setOpen(true)}
+          title={t("Click to view the full error")}
+          className="min-w-0 flex-1 justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
         >
-          <ExternalLink data-icon="inline-start" />
-          {t("How to install")}
+          <AlertCircle data-icon="inline-start" />
+          <span className="truncate">{firstLine}</span>
+          {hasMore && <span className="shrink-0 opacity-75">{t("(details)")}</span>}
         </Button>
-      )}
-      {invalidConfig?.backupPath && instanceId === null && <RestoreConfigAction path={invalidConfig.path} backupPath={invalidConfig.backupPath} />}
-      {onContinueInTerminal && (
-        <Button variant="outline" size="xs" className="ml-2" onClick={onContinueInTerminal}>
-          <SquareTerminal data-icon="inline-start" />
-          {t("Continue in terminal")}
+        {installPage && (
+          <Button
+            variant="outline"
+            size="xs"
+            render={<a href={installPage} target="_blank" rel="noopener noreferrer" />}
+            nativeButton={false}
+          >
+            <ExternalLink data-icon="inline-start" />
+            {t("How to install")}
+          </Button>
+        )}
+        {invalidConfig?.backupPath && instanceId === null && <RestoreConfigAction path={invalidConfig.path} backupPath={invalidConfig.backupPath} />}
+        {onContinueInTerminal && (
+          <Button variant="outline" size="xs" onClick={onContinueInTerminal}>
+            <SquareTerminal data-icon="inline-start" />
+            {t("Continue in terminal")}
+          </Button>
+        )}
+        {terminalCommand !== null && (
+          <Button variant="outline" size="xs" onClick={() => copy("command", terminalCommand)}>
+            {copied === "command" ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
+            {copied === "command" ? t("Copied") : t("Copy command")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => setDismissed(true)}
+          className="shrink-0 text-destructive/80 hover:bg-destructive/10 hover:text-destructive"
+          title={t("Dismiss error")}
+          aria-label={t("Dismiss error")}
+        >
+          <X data-icon="icon" />
         </Button>
-      )}
-      {terminalCommand !== null && (
-        <Button variant="outline" size="xs" className="ml-2" onClick={() => copy("command", terminalCommand)}>
-          {copied === "command" ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-          {copied === "command" ? t("Copied") : t("Copy command")}
-        </Button>
-      )}
+      </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl">

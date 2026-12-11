@@ -20,7 +20,7 @@ import type {
 
 vi.mock("@/components/ui/resizable", () => ({
   ResizablePanelGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  ResizablePanel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ResizablePanel: ({ children, hidden }: { children: ReactNode; hidden?: boolean }) => <div hidden={hidden}>{children}</div>,
   ResizableHandle: () => <div />,
 }))
 
@@ -70,7 +70,7 @@ describe("WorkspaceActivityBar", () => {
       {id:"config",title:"Config",icon:Circle,active:false,onSelect:vi.fn()},
       {id:"plugins",title:"Plugins",icon:Circle,active:false,onSelect:vi.fn()},
     ]} />)
-    for (const name of ["設置", "外掛", "瀏覽器"]) expect(screen.getByRole("button", {name})).toBeInTheDocument()
+    for (const name of ["設定", "外掛", "瀏覽器"]) expect(screen.getByRole("button", {name})).toBeInTheDocument()
   })
   it("filters unavailable panels and reports the active selection", () => {
     const onTogglePanel = vi.fn()
@@ -233,6 +233,10 @@ describe("WorkspaceActivityBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Count 0" }))
     rerender(<DesktopWorkspacePanels {...props} activePanel={panels[1]} />)
     expect(screen.getByText("Second panel")).toBeVisible()
+
+    rerender(<DesktopWorkspacePanels {...props} activePanel={null} />)
+    expect(screen.getByText("Count 1")).not.toBeVisible()
+    expect(screen.queryByText("Second panel")).not.toBeInTheDocument()
 
     rerender(<DesktopWorkspacePanels {...props} activePanel={panels[0]} />)
     expect(screen.getByRole("button", { name: "Count 1" })).toBeVisible()

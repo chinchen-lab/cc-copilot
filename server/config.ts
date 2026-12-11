@@ -413,7 +413,7 @@ export async function validateClaudeDir(dirPath: string): Promise<ValidationResu
       valid: false,
       error: (error as NodeJS.ErrnoException).code === "ENOENT"
         ? "No folder at that path."
-        : "Cogpit cannot open that folder.",
+        : "CC-Copilot cannot open that folder.",
     }
   }
 

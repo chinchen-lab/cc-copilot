@@ -25,7 +25,7 @@ const bridge = String.raw`(() => {
   window.parent.postMessage({ cogpitView: 1, type: "ready" }, "*")
 })()`
 
-export const VIEW_SHELL_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Cogpit view</title></head><body><script>${bridge}</script></body></html>`
+export const VIEW_SHELL_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>CC-Copilot view</title></head><body><script>${bridge}</script></body></html>`
 
 export const VIEW_SHELL_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Content-Type": "text/html; charset=utf-8",

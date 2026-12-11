@@ -85,7 +85,7 @@ export function NoAgentReady({ className }: { className?: string }) {
       <span className="min-w-0 flex-1">
         <span className="font-medium">{t("No AI is ready here yet.")}</span>{" "}
         <span className="text-muted-foreground">
-          {ownsMachine ? t("Install one, or sign in to one you have.") : t("Ask the person who runs Cogpit to sign one in.")}
+          {ownsMachine ? t("Install one, or sign in to one you have.") : t("Ask the person who runs CC-Copilot to sign one in.")}
         </span>
       </span>
       {ownsMachine && <Button size="sm" onClick={openAgentCheck}>{t("Set up")}</Button>}
@@ -116,7 +116,7 @@ export function AgentSignInCard({ target, detail, unanswered = false, className 
   const other = unanswered ? another : null
   useEffect(() => { void refreshAgentAvailability() }, [target.kind])
 
-  let advice = t("Ask the person who runs Cogpit to sign this account in.")
+  let advice = t("Ask the person who runs CC-Copilot to sign this account in.")
   if (started) advice = t("Finish signing in in the terminal below, then send your message again.")
   else if (other) advice = t("Your message wasn't answered. Send it to {0} instead.", { 0: agentShortName(other.kind) })
   else if (canRun || ownsMachine && (command || !target.instanceId)) advice = t("Sign in once, then send your message again.")
@@ -152,7 +152,7 @@ export function AgentSignInCard({ target, detail, unanswered = false, className 
       )}
       {!canRun && ownsMachine && command && (
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">{t("Run this on the computer running Cogpit:")}</span>
+          <span className="text-xs text-muted-foreground">{t("Run this on the computer running CC-Copilot:")}</span>
           <CopyableCommand command={command} />
         </div>
       )}

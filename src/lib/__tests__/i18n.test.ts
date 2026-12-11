@@ -57,7 +57,7 @@ describe("interface language", () => {
   })
 
   it("translates UI messages with interpolation while retaining English fallback and JSX spacing", () => {
-    for (const [source, translated] of [["Config", "設置"], ["Plugin", "外掛"], ["Plugins", "外掛"], ["Browser", "瀏覽器"], ["Running", "執行中"], ["Archive session", "封存對話"]]) {
+    for (const [source, translated] of [["Config", "設定"], ["Plugin", "外掛"], ["Plugins", "外掛"], ["Browser", "瀏覽器"], ["Running", "執行中"], ["Archive session", "封存對話"]]) {
       expect(translate(source, undefined, "zh-TW")).toBe(translated)
       expect(translate(source, undefined, "en")).toBe(source)
     }
@@ -102,5 +102,14 @@ describe("interface language", () => {
     }
     expect(translate("Looking for {0} in your local Claude, Codex, and Copilot history.", { 0: "abc" }, "zh-TW"))
       .toBe("正在本機 Claude、Codex 與 Copilot 歷史記錄中尋找 abc。")
+    expect(translate("CC-Copilot v{0} release notes", { 0: "3.7.0" }, "en"))
+      .toBe("CC-Copilot v3.7.0 release notes")
+    expect(translate("CC-Copilot v{0} release notes", { 0: "3.7.0" }, "zh-TW"))
+      .toBe("CC-Copilot v3.7.0 版本說明")
+  })
+
+  it("translates the full and compact follow-up placeholders in Traditional Chinese", () => {
+    expect(translate("Add to what it's working on… (Enter to send)", undefined, "zh-TW")).toBe("後續跟進⋯（Enter 傳送）")
+    expect(translate("Steer…", undefined, "zh-TW")).toBe("後續跟進⋯")
   })
 })

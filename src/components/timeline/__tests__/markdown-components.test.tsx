@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import ReactMarkdown from "react-markdown"
 import { authUrl, jsonFetch } from "@/lib/auth"
 import {
@@ -26,6 +26,88 @@ const mockedAuthUrl = vi.mocked(authUrl)
 afterEach(() => {
   __resetCapabilitiesForTest()
   __resetFileOpenerForTest()
+})
+
+describe("Markdown tables", () => {
+  const markdown = "| Name | Notes | Date | Change |\n| - | - | - | -: |\n| First | This description can wrap over multiple lines. | 2026-12-11 | 12% |"
+
+  it("renders HTML break tags as line breaks inside a cell", () => {
+    const source = [
+      "| 判斷 | 做法 |",
+      "| --- | --- |",
+      "| 處理方式 | • 自己處理：「我會做、現場安全」<br>• 請人接手：「先停下來，把狀況告訴主管或同事」<br>• 立刻停工：「有危險！停手、退開、馬上說」 |",
+    ].join("\n")
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{source}</ReactMarkdown>)
+
+    const cell = screen.getByRole("cell", { name: /自己處理/ })
+    expect(cell.querySelectorAll("br")).toHaveLength(2)
+    expect(cell).not.toHaveTextContent("<br>")
+    expect(cell).toHaveTextContent("• 立刻停工：「有危險！停手、退開、馬上說」")
+  })
+
+  it("accepts break tag variants and preserves literal examples", () => {
+    const source = [
+      "| Example |",
+      "| --- |",
+      "| **One<BR />Two**<br/>Three |",
+      "| `<br>` &lt;br&gt; <br class=\"example\"> |",
+      "",
+      "Before<br>After",
+    ].join("\n")
+    const { container } = render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{source}</ReactMarkdown>)
+
+    const rendered = screen.getByRole("cell", { name: /One\s+Two\s+Three/ })
+    expect(rendered.querySelectorAll("br")).toHaveLength(2)
+    expect(rendered.querySelector("strong br")).toBeInTheDocument()
+    const literal = screen.getByRole("cell", { name: /example/ })
+    expect(literal.querySelector("code")).toHaveTextContent("<br>")
+    expect(literal).toHaveTextContent('<br class="example">')
+    expect(literal.querySelector("br")).toBeNull()
+    expect(container.querySelector("p")).toHaveTextContent("Before<br>After")
+  })
+
+  it("wraps prose and keeps short dates and numbers on one line", () => {
+    render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{markdown}</ReactMarkdown>)
+
+    expect(screen.getByRole("cell", { name: /This description/ })).toHaveClass("whitespace-normal")
+    expect(screen.getByRole("cell", { name: "2026-12-11" })).toHaveClass("whitespace-nowrap")
+    expect(screen.getByRole("cell", { name: "12%" })).toHaveStyle({ textAlign: "right" })
+    expect(screen.queryByRole("button", { name: "Expand table" })).not.toBeInTheDocument()
+  })
+
+  it("pins and expands an overflowing table, and removes the controls once it fits", async () => {
+    let remeasure: (() => void) | undefined
+    const widths = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400)
+    const viewportWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300)
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(measure: () => void) { remeasure ??= measure }
+      observe() {}
+      disconnect() {}
+    })
+
+    try {
+      render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{markdown}</ReactMarkdown>)
+
+      const embedded = screen.getByRole("region", { name: "Table contents" })
+      expect(within(embedded).getByRole("table")).toHaveAttribute("data-pinned-column", "first")
+      expect(embedded).toHaveAttribute("tabindex", "0")
+
+      fireEvent.click(screen.getByRole("button", { name: "Expand table" }))
+      const expanded = await screen.findByRole("dialog", { name: "Table" })
+      expect(within(expanded).getAllByRole("columnheader")).toHaveLength(4)
+      expect(within(expanded).getByRole("cell", { name: "12%" })).toBeInTheDocument()
+      fireEvent.click(within(expanded).getByRole("button", { name: "Close" }))
+
+      viewportWidth.mockReturnValue(450)
+      act(() => remeasure?.())
+      expect(screen.queryByRole("button", { name: "Expand table" })).not.toBeInTheDocument()
+      expect(within(embedded).getByRole("table")).not.toHaveAttribute("data-pinned-column")
+    } finally {
+      widths.mockRestore()
+      viewportWidth.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("markdown file links", () => {

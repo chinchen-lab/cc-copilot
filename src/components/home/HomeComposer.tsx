@@ -2,6 +2,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 import { ArrowUp, ChevronDown, FolderOpen } from "lucide-react"
 import { ChatInputSettings } from "@/components/ChatInput/ChatInputSettings"
+import { ComposerAttachmentMenu } from "@/components/ChatInput/ComposerAttachmentMenu"
 import { ImageDropOverlay, ImageNotice, ImageThumbnails } from "@/components/ChatInput/ImageAttachments"
 import { useImageUpload } from "@/components/ChatInput/useImageUpload"
 import { ProjectFavicon } from "@/components/ProjectFavicon"
@@ -17,6 +18,7 @@ import { projectName } from "@/lib/format"
 import type { PermissionMode } from "@/lib/permissions"
 import { useImeComposition } from "@/hooks/useImeComposition"
 import { ExpandablePromptEditor } from "@/components/ExpandablePromptEditor"
+import { appendFileReference } from "@/lib/fileMentions"
 import { instanceDirName, splitInstanceDirName } from "../../../shared/session/instances"
 
 export interface HomeProject {
@@ -93,7 +95,7 @@ export function HomeComposer({
     : projectKind
   const noAgent = instanceId === "default" && noAgentSetUp(availability)
   const { imageInput, options: modelOptions } = useModelCapabilities(agentKind, start.model.selectedModel, instanceId)
-  const { images, uploading, isDragOver, imageError, hasUnsupportedAttachments, dismissImageError, removeImage, clearImages, handleDragOver, handleDragLeave, handleDrop, handlePaste } = useImageUpload(imageInput)
+  const { images, uploading, isDragOver, imageError, hasUnsupportedAttachments, dismissImageError, removeImage, clearImages, addImageFiles, handleDragOver, handleDragLeave, handleDrop, handlePaste } = useImageUpload(imageInput)
   const canStart = Boolean(project && (message || images.length > 0)) && !noAgent && !uploading && !hasUnsupportedAttachments
 
   // A model chosen for another agent is not one this agent has.
@@ -189,6 +191,13 @@ export function HomeComposer({
             className="max-h-72 min-h-20 w-full resize-none rounded-none border-0 bg-transparent px-4 pb-1 pt-3.5 text-[15px] shadow-none focus-visible:border-transparent focus-visible:ring-0"
           />
           <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
+            <ComposerAttachmentMenu
+              allowImages={imageInput}
+              projectCwd={cwd}
+              onPickImages={(files) => { holdProject(); addImageFiles(files) }}
+              onReferenceFile={(path) => { holdProject(); setText((draft) => appendFileReference(draft, path)) }}
+              messageRef={fieldRef}
+            />
             {picker(false)}
             <ChatInputSettings
               isNewSession

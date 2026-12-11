@@ -113,7 +113,7 @@ export function createRemoteHost(deviceId: string): SessionHost {
     if (settled.some(isParked)) throw parkedError()
     return settled
   }
-  const parkedError = () => new DeviceRequestError(deviceId, 409, `${registered(deviceId).name} lost track of a message and holds back the ones after it. Update Cogpit there.`, "DEVICE_TOO_OLD")
+  const parkedError = () => new DeviceRequestError(deviceId, 409, `${registered(deviceId).name} lost track of a message and holds back the ones after it. Update CC-Copilot there.`, "DEVICE_TOO_OLD")
 
   return {
     id: deviceId,

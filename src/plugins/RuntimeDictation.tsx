@@ -31,7 +31,7 @@ interface Take { abort: AbortController; recording?: Recording; wav?: Blob; send
 
 function microphoneFailure(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ""
-  if (name === "NotAllowedError" || name === "SecurityError") return "Microphone access is blocked. Allow Cogpit to use the microphone, then try again."
+  if (name === "NotAllowedError" || name === "SecurityError") return "Microphone access is blocked. Allow CC-Copilot to use the microphone, then try again."
   if (name === "NotFoundError") return "No microphone was found."
   if (name === "NotReadableError") return "Another app is using the microphone."
   return "The microphone could not be started."

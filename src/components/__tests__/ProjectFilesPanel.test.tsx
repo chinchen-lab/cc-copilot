@@ -126,6 +126,27 @@ describe("ProjectFilesPanel", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
+  it("numbers source lines, including blank lines, and updates as the file changes", async () => {
+    render(
+      <ProjectFilesPanel
+        cwd="/workspace/cogpit"
+        onClose={vi.fn()}
+        openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }}
+      />,
+    )
+
+    const editor = await screen.findByRole("textbox", { name: "Editing src/App.tsx" })
+    expect(editor).toHaveAttribute("wrap", "off")
+    expect(screen.getByText("1 2").parentElement).toHaveAttribute("aria-hidden", "true")
+
+    fireEvent.change(editor, { target: { value: "const value = 1\n\nexport { value }" } })
+    expect(screen.getByText("1 2 3").textContent).toBe("1\n2\n3")
+
+    fireEvent.change(editor, { target: { value: "" } })
+    expect(screen.queryByText("1 2 3")).not.toBeInTheDocument()
+    expect(screen.getByText("1")).toBeInTheDocument()
+  })
+
   it("searches, opens, edits, and saves project files", async () => {
     const user = userEvent.setup()
     render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()} />)
@@ -213,6 +234,7 @@ describe("ProjectFilesPanel", () => {
     expect(onClose).not.toHaveBeenCalled()
     await user.click(screen.getByRole("button", { name: "Discard changes" }))
     expect(onClose).toHaveBeenCalledOnce()
+    expect(readmeEditor).toHaveValue("# Cogpit\n\nSome *docs*.\n")
   })
 
   it("filters the browser to whole-worktree changes", async () => {

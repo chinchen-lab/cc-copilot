@@ -613,7 +613,7 @@ describe("ChatInputSettings", () => {
       />
     )
     rerender(withMode("bypassPermissions"))
-    expect(screen.getByRole("button", { name: "Permissions: Full access" })).toHaveClass("text-warning")
+    expect(screen.getByRole("button", { name: "Permissions: Full access" })).not.toHaveClass("text-warning")
 
     rerender(withMode("default"))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())

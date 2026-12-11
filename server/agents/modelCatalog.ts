@@ -7,7 +7,7 @@ import type { ModelOption } from "../../shared/session/agent-descriptors"
 
 export type { ModelOption }
 
-export const MODEL_FETCH_TIMEOUT_MS = 20_000
+export const MODEL_FETCH_TIMEOUT_MS = 60_000
 
 export function effortLabel(effort: string): string {
   switch (effort.toLowerCase()) {

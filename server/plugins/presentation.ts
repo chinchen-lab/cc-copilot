@@ -35,6 +35,6 @@ export function pluginSnapshotForClient(snapshot: PluginStoreSnapshot, client?: 
   const availableSeeds = snapshot.availableSeeds?.filter(seed => canReadPluginManifest(seed.manifest, client))
   const hidden = plugins.length !== snapshot.plugins.length || availableSeeds?.length !== snapshot.availableSeeds?.length
   return { ...snapshot, plugins, ...(availableSeeds ? { availableSeeds } : {}),
-    ...(hidden ? { error: snapshot.error ?? "Some plugins require a newer Cogpit client. Existing compatible panels remain available." } : {}),
+    ...(hidden ? { error: snapshot.error ?? "Some plugins require a newer CC-Copilot client. Existing compatible panels remain available." } : {}),
   }
 }

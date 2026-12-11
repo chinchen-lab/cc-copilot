@@ -10,7 +10,6 @@ import {
   GitBranch,
   Play,
   Users,
-  X,
 } from "lucide-react"
 import { SessionStatusLine, useStatusLinkBoard } from "@/components/board/StatusLink"
 import { Badge } from "@/components/ui/badge"
@@ -25,6 +24,7 @@ import { formatRelativeTime } from "@/lib/format"
 import { getStatusColor } from "./sessionStatusPresentation"
 import { archivedReasonLabel, isUntitledSession, sessionHeadline } from "./sessionListView"
 import { describeSessionRow } from "./sessionRowState"
+import { KillProcessButton } from "./KillProcessButton"
 import { SessionPreview } from "./SessionPreview"
 import type { SessionRowProps } from "./SessionRow"
 import { STATUS_DOT } from "./statusDot"
@@ -351,7 +351,7 @@ export const SessionCard = memo(function SessionCard({
           size="icon-xs"
           onClick={archiveAction.run}
           className={cn(
-            "absolute right-1.5 bg-popover text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground",
+            "absolute right-1.5 bg-popover text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 hover:text-foreground",
             corner,
           )}
           title={t(archiveAction.label)}
@@ -362,21 +362,12 @@ export const SessionCard = memo(function SessionCard({
       )}
 
       {proc && onKill && isRunning && !isArchived && !isReadOnly && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={(event) => onKill(proc.pid, event)}
+        <KillProcessButton
+          pid={proc.pid}
           disabled={killingPids.has(proc.pid)}
-          className={cn(
-            "absolute right-1.5 bg-popover text-destructive opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-            corner,
-          )}
-          title={t("Kill PID {0}", { "0": proc.pid })}
-          aria-label={t("Kill process {0}", { "0": proc.pid })}
-        >
-          <X data-icon="inline-start" />
-        </Button>
+          onKill={onKill}
+          className={cn("absolute right-1.5 bg-popover", corner)}
+        />
       )}
     </div>
   )

@@ -61,7 +61,7 @@ describe("AgentSignInCard", () => {
     render(<AgentSignInCard target={DEFAULT_CLAUDE} />)
     await waitFor(() => expect(screen.getByTitle(`${BUNDLED} auth login`)).toBeInTheDocument())
     expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument()
-    expect(screen.getByText("Run this on the computer running Cogpit:")).toBeInTheDocument()
+    expect(screen.getByText("Run this on the computer running CC-Copilot:")).toBeInTheDocument()
   })
 
   it("shows an account instance's own command, which points at its home", async () => {
@@ -75,7 +75,7 @@ describe("AgentSignInCard", () => {
   it("sends someone who may not see an instance's command to whoever runs Cogpit", async () => {
     mocks.authFetch.mockResolvedValue(instancesAnswer([{ id: "work", agent: "claude", label: "Work" }]))
     render(<AgentSignInCard target={WORK_CLAUDE} />)
-    expect(await screen.findByText("Ask the person who runs Cogpit to sign this account in.")).toBeInTheDocument()
+    expect(await screen.findByText("Ask the person who runs CC-Copilot to sign this account in.")).toBeInTheDocument()
   })
 })
 
@@ -138,7 +138,7 @@ describe("AgentSignInCard for someone who does not run the server", () => {
     render(<AgentSignInCard target={DEFAULT_CLAUDE} detail="Invalid API key · Fix external API key" />)
     await waitFor(() => expect(mocks.fetchProviderUpdates).toHaveBeenCalled())
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Claude Code isn't signed in.Ask the person who runs Cogpit to sign this account in.")
+    expect(screen.getByRole("alert")).toHaveTextContent("Claude Code isn't signed in.Ask the person who runs CC-Copilot to sign this account in.")
     expect(screen.queryByText(/It said/)).not.toBeInTheDocument()
     expect(screen.queryByTitle(/auth login/)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Copy command/ })).not.toBeInTheDocument()

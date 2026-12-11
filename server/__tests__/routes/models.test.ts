@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk"
 
 import { mapClaudeModels } from "../../agents/claudeModels"
-import { mapCodexModels, type CodexModel } from "../../agents/codexModels"
+import { codexAppServer } from "../../agents/codexAppServer"
+import { fetchCodexModels, mapCodexModels, type CodexModel } from "../../agents/codexModels"
 import { mapCopilotModels } from "../../agents/copilotModels"
 
 describe("mapClaudeModels", () => {
@@ -113,6 +114,18 @@ describe("mapClaudeModels", () => {
       ...sdkModels,
     ])!
     expect(options.map((o) => o.value)).toEqual(["", "claude-fable-5[1m]", "sonnet", "haiku"])
+  })
+})
+
+describe("fetchCodexModels", () => {
+  it("gives the model/list RPC the full 60-second catalog timeout", async () => {
+    const call = vi.spyOn(codexAppServer, "call").mockResolvedValue({ data: [] })
+    try {
+      await fetchCodexModels()
+      expect(call).toHaveBeenCalledWith("model/list", { includeHidden: false }, { timeoutMs: 60_000 })
+    } finally {
+      call.mockRestore()
+    }
   })
 })
 

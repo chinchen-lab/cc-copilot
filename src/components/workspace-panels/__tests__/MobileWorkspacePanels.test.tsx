@@ -32,11 +32,11 @@ describe("MobileWorkspacePanels", () => {
     const actions = [{id:"config",title:"Config",icon:Circle,active:false,onSelect:vi.fn()}]
     const view = render(<MobileWorkspacePanels {...props} actions={actions} />)
     expect(screen.getByRole("button", {name:"瀏覽器"})).toBeInTheDocument()
-    expect(screen.getByRole("button", {name:/設置/})).toBeInTheDocument()
+    expect(screen.getByRole("button", {name:/設定/})).toBeInTheDocument()
     view.rerender(<MobileWorkspacePanels {...props} activePanelId="test.browser" />)
     expect(screen.getByRole("heading", {name:"瀏覽器"})).toBeInTheDocument()
     view.rerender(<MobileWorkspacePanels {...props} actions={[{...actions[0],active:true}]} />)
-    expect(screen.getByRole("heading", {name:"設置"})).toBeInTheDocument()
+    expect(screen.getByRole("heading", {name:"設定"})).toBeInTheDocument()
   })
   it("uses the desktop registry and capability rules, including plugin panels", () => {
     render(<MobileWorkspacePanels {...props} />)

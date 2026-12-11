@@ -413,7 +413,7 @@ export class OrchestrationStore {
       this.db.prepare("INSERT INTO dispatcher VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,epoch=excluded.epoch,expires_at=excluded.expires_at").run(owner, epoch, this.now() + ttl)
       for (const command of this.pending()) {
         if (command.receipt.state === "delivered") this.update(command, "completed", { error: undefined })
-        else if (command.receipt.state === "dispatching") this.update(command, "failed", { error: "Cogpit restarted while sending this message. If it is missing from the conversation, send it again." })
+        else if (command.receipt.state === "dispatching") this.update(command, "failed", { error: "CC-Copilot restarted while sending this message. If it is missing from the conversation, send it again." })
         // A grant outlives the host, so work admitted under one stays queued and is re-authorized when it is claimed.
         else if (command.receipt.state === "queued" && !command.payload.executionGrant) this.update(command, "held", { error: "Host restarted; resume this queue after reviewing it." })
       }

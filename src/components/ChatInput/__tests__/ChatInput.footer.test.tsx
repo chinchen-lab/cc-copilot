@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import userEvent from "@testing-library/user-event"
 import type { SlashSuggestion } from "../../../../shared/contracts/projectTools"
 import { makeTurn } from "@/__tests__/fixtures"
 
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   images: [] as Array<{ id: string; data: string; mediaType: string }>,
   pendingMessages: [] as string[],
   slashSuggestions: [] as SlashSuggestion[],
+  projectFiles: [] as string[],
   promptSuggestion: null as string | null,
 }))
 vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch }))
@@ -39,7 +41,7 @@ vi.mock("@/contexts/SessionContext", async () => (await import("@/__tests__/sess
 vi.mock("@/hooks/useCapability", () => ({ useCapability: () => true }))
 vi.mock("@/hooks/useElapsedTimer", () => ({ useElapsedTimer: () => 0 }))
 vi.mock("@/hooks/useProjectFileSuggestions", () => ({
-  useProjectFileSuggestions: () => ({ files: [], loading: false }),
+  useProjectFileSuggestions: (_cwd: string | null, _query: string, enabled: boolean) => ({ files: enabled ? mocks.projectFiles : [], loading: false }),
 }))
 vi.mock("../useImageUpload", async (original) => {
   const actual = await original<typeof import("../useImageUpload")>()
@@ -57,7 +59,9 @@ import { ChatInput } from "../index"
 import { resetUnsentRecoveriesForTest } from "../unsentRecovery"
 import { showSession } from "@/__tests__/sessionContextMock"
 
-beforeEach(() => { localStorage.clear(); resetUnsentRecoveriesForTest(); mocks.promptSuggestion = null })
+Element.prototype.scrollIntoView = vi.fn()
+
+beforeEach(() => { localStorage.clear(); resetUnsentRecoveriesForTest(); mocks.promptSuggestion = null; mocks.projectFiles = [] })
 
 describe("ChatInput footer", () => {
   it("stacks the message above a control row that ends with Send", () => {
@@ -82,6 +86,34 @@ describe("ChatInput footer", () => {
 
     expect(message.parentElement).toHaveClass("grid")
     expect(message.parentElement).not.toHaveClass("flex-col")
+  })
+
+  it("shows the attachment label on hover instead of in the composer row", async () => {
+    const user = userEvent.setup()
+    render(<ChatInput footer={<span>session controls</span>} />)
+    const add = screen.getByRole("button", { name: "Add attachments" })
+    expect(add.textContent).toBe("")
+    expect(add).toHaveClass("rounded-full", "size-7")
+    expect(screen.getByRole("button", { name: "Send message" })).toHaveClass("size-7")
+
+    await user.hover(add)
+    expect(await screen.findByText("Add attachments")).toHaveAttribute("data-slot", "tooltip-content")
+  })
+
+  it("lets a text-only composer browse and reference project files from the attachment menu", async () => {
+    mocks.projectFiles = ["docs/Getting Started.md"]
+    render(<ChatInput projectCwd="/workspace" allowImages={false} footer={<span>session controls</span>} />)
+    const message = screen.getByRole("combobox", { name: "Message" })
+    fireEvent.change(message, { target: { value: "Review this" } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Add attachments" }))
+    expect(await screen.findByRole("menuitem", { name: /Add images/ })).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("menuitem", { name: /Reference project files/ }))
+
+    expect(await screen.findByRole("dialog", { name: "Reference project files" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("option", { name: "docs/Getting Started.md" }))
+    expect(message).toHaveValue("Review this\n@docs/Getting Started.md\n")
+    await waitFor(() => expect(message).toHaveFocus())
   })
 })
 

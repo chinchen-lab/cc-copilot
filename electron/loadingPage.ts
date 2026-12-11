@@ -11,7 +11,7 @@ export function loadingPageUrl(markSvg: string | null): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cogpit</title>
+<title>CC-Copilot</title>
 <style>
   html, body { height: 100%; margin: 0; }
   body {
@@ -25,7 +25,7 @@ export function loadingPageUrl(markSvg: string | null): string {
   @media (prefers-reduced-motion: reduce) { .mark { animation: none; } }
 </style>
 </head>
-<body>${mark}<p>Starting Cogpit…</p></body>
+<body>${mark}<p>Starting CC-Copilot…</p></body>
 </html>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }

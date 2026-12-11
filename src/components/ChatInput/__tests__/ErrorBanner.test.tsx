@@ -106,4 +106,12 @@ describe("ErrorBanner for a session that can only go on in the agent's terminal"
     // The copyable command stays for a terminal elsewhere.
     expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument()
   })
+
+  it("renders inside an alert container and can be dismissed", () => {
+    render(<ErrorBanner error={error} agentKind="claude" />)
+
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
 })

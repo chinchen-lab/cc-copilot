@@ -84,7 +84,7 @@ function CopyButton({ text }: { text: string }): React.ReactElement {
 
 function LineNumber({ num }: { num: number }): React.ReactElement {
   return (
-    <span className="mr-3 inline-block w-8 select-none text-right text-xs text-muted-foreground/60">
+    <span className="mr-3 inline-block w-8 select-none text-right text-xs text-muted-foreground/80">
       {num}
     </span>
   )
@@ -172,7 +172,7 @@ export function HighlightedCodeBlock({
               size="icon-xs"
               onClick={() => setCollapsed(!collapsed)}
               className="text-muted-foreground"
-              aria-label={collapsed ? "Expand code" : "Collapse code"}
+              aria-label={collapsed ? t("Expand code") : t("Collapse code")}
             >
               <Chevron data-icon="icon" />
             </Button>
@@ -184,7 +184,7 @@ export function HighlightedCodeBlock({
           )}
           {isLong && (
             <span className="text-xs text-muted-foreground">
-              {lineCount} {t(" lines")}
+              {t("{0} lines", { "0": lineCount })}
             </span>
           )}
         </div>

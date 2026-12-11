@@ -123,7 +123,7 @@ describe("CloudflarePanel workspace view", () => {
   it("explains setup errors and keeps a gentle tone for a Worker that is not deployed yet", () => {
     mockState({ error: { error: "Sign in with `wrangler login`", code: "cloudflare_auth_required" } })
     const { rerender } = renderPanel()
-    expect(screen.getByRole("alert")).toHaveTextContent("Run `wrangler login` on the Cogpit host")
+    expect(screen.getByRole("alert")).toHaveTextContent("Run `wrangler login` on the CC-Copilot host")
     mockState({ workspace, error: { error: "Not deployed", code: "cloudflare_worker_missing" } })
     rerender(<CloudflarePanel context={{ projectPath: "/repo" }} active openExternal={openExternal} account={account} />)
     expect(screen.getByRole("alert")).toHaveTextContent("Deploy this Worker once with `wrangler deploy`")

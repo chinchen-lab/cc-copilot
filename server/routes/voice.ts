@@ -21,7 +21,7 @@ function failure(error: unknown): [number, string, string] {
   if (error instanceof PluginAuthorizationError) return [error.status, error.code, error.message]
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined
   if (code === "CONNECTION_REQUIRED" || code === "RESOURCE_REQUIRED" || code === "STALE_ACTIVATION" || code === "PERMISSION_REQUIRED")
-    return [503, "voice_not_configured", "Set up Text to speech in Plugins to use the Cogpit voice"]
+    return [503, "voice_not_configured", "Set up Text to speech in Plugins to use the CC-Copilot voice"]
   if (code === "RATE_LIMITED") return [429, "voice_rate_limited", "Too many speech requests; try again shortly"]
   if (code === "INVALID_REQUEST") return [400, "voice_invalid_request", "The speech service rejected this request"]
   return [502, "voice_failed", "The speech service did not answer"]

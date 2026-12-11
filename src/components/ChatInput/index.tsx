@@ -11,6 +11,7 @@ import { PlanApprovalBar } from "./PlanApprovalBar"
 import { PermissionRequestBar } from "./PermissionRequestBar"
 import { useImageUpload } from "./useImageUpload"
 import { ImageDropOverlay, ImageNotice, ImageThumbnails } from "./ImageAttachments"
+import { ComposerAttachmentMenu } from "./ComposerAttachmentMenu"
 import { useDeviceScopedKey } from "@/contexts/DevicePaneContext"
 import { combineContext } from "./composerEditing"
 import { unsentRecovery, downloadUnsentBackup } from "./unsentRecovery"
@@ -29,7 +30,7 @@ import { capabilitiesFor, DEFAULT_AGENT_KIND, descriptorFor, type AgentKind } fr
 import { isAgentInstalled, noAgentSetUp, useAgentAvailability } from "@/lib/agents/availability"
 import { signInTargetFor, startAgentSignIn } from "@/lib/agents/signIn"
 import { AgentInstallHelp, AgentSignInCard, AgentSignInEndingNotice, NoAgentReady } from "@/components/AgentSetupHelp"
-import { findFileMention, replaceFileMention } from "@/lib/fileMentions"
+import { appendFileReference, findFileMention, replaceFileMention } from "@/lib/fileMentions"
 import { useProjectFileSuggestions } from "@/hooks/useProjectFileSuggestions"
 import { submitUserQuestionAnswers } from "@/lib/askUserApi"
 import { submitCopilotPlanResponse } from "@/lib/copilotPlanApi"
@@ -206,6 +207,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     slashSuggestions,
     slashSuggestionsLoading,
     turnError,
+    turnErrorId = 0,
     promptSuggestion,
     signInEndsAt,
   } = useSessionControls()
@@ -234,7 +236,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
 
   const updateMultiline = useCallback((v: boolean) => { isMultilineRef.current = v; setIsMultiline(v) }, [])
 
-  const { images, isDragOver, imageError, hasUnsupportedAttachments, uploading, dismissImageError, removeImage, clearImages, restoreImages, attachImages, removeContextImages, handleDragOver, handleDragLeave, handleDrop, handlePaste: handleImagePaste } = useImageUpload(allowImages, initial.attachments)
+  const { images, isDragOver, imageError, hasUnsupportedAttachments, uploading, dismissImageError, removeImage, clearImages, restoreImages, attachImages, addImageFiles, removeContextImages, handleDragOver, handleDragLeave, handleDrop, handlePaste: handleImagePaste } = useImageUpload(allowImages, initial.attachments)
   const imagesRef = useRef(images)
   imagesRef.current = images
   const [context, setContext] = useState<ComposerContextItem[]>(initial.context)
@@ -297,7 +299,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
 
   const addContext = useCallback((item: ComposerContextItem, attachments: ComposerAttachment[] = []): string | null => {
     const refusal = attachments.length > 0 && !allowImages
-      ? "The selected model does not accept images, so this capture cannot be attached. Switch models and try again."
+      ? t("The selected model does not accept images, so this capture cannot be attached. Switch models and try again.")
       : contextRefusal(contextRef.current, item)
     if (refusal) {
       setContextError(refusal)
@@ -309,7 +311,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     attachImages(attachments.map((attachment) => ({ ...attachment, contextId: item.id })))
     setContextError(null)
     return null
-  }, [attachImages, allowImages])
+  }, [attachImages, allowImages, t])
 
   const removeContext = useCallback((id: string) => {
     contextRef.current = contextRef.current.filter((item) => item.id !== id)
@@ -481,6 +483,15 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
     })
   }, [fileMention, text, updateMultiline, resetHistory])
 
+  const referenceProjectFile = useCallback((path: string) => {
+    resetHistory()
+    const nextText = appendFileReference(textRef.current, path)
+    textRef.current = nextText
+    setText(nextText)
+    setFileSuggestionsDismissed(true)
+    requestAnimationFrame(() => updateMultiline(autoResize(textareaRef.current, isMultilineRef.current)))
+  }, [resetHistory, updateMultiline])
+
   const submitText = useCallback(async (message: string) => {
     const trimmed = message.trim()
     if (!trimmed && images.length === 0 && context.length === 0) return
@@ -638,6 +649,16 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
   const stacked = Boolean(footer)
   const hasContent = (text.trim().length > 0 || images.length > 0 || context.length > 0) && !hasUnsupportedAttachments
   const isSteering = capabilitiesFor(agentKind ?? DEFAULT_AGENT_KIND).midTurnSteering && canInterrupt
+  const attachments = (
+    <ComposerAttachmentMenu
+      allowImages={allowImages}
+      projectCwd={projectCwd}
+      onPickImages={addImageFiles}
+      onReferenceFile={referenceProjectFile}
+      messageRef={textareaRef}
+      className={stacked ? "mr-auto" : undefined}
+    />
+  )
   const suggestionListId = showFiles ? "file-suggestions" : showSlash ? "slash-suggestions" : undefined
   const activeSuggestionId = showFiles && fileSuggestions.files[fileSelectedIndex]
     ? `file-suggestion-${fileSelectedIndex}`
@@ -750,11 +771,12 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
                 requestAnimationFrame(() => updateMultiline(autoResize(textareaRef.current, isMultilineRef.current)))
               }}
             />
-            {leadingAccessory && (
+            {(!stacked || leadingAccessory) && (
               <div className={cn(
-                "flex shrink-0 items-center",
-                isMultiline ? "col-start-1 row-start-2 pl-0.5 pb-0.5" : "col-start-1 row-start-1",
+                "flex shrink-0 items-center gap-1",
+                !stacked && (isMultiline ? "col-start-1 row-start-2 pl-1.5 pb-1.5" : "col-start-1 row-start-1 pl-1.5 pb-1.5"),
               )}>
+                {!stacked && attachments}
                 {leadingAccessory}
               </div>
             )}
@@ -788,6 +810,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
               "flex shrink-0 items-center justify-end",
               getActionRowClass(stacked, isMultiline),
             )}>
+              {stacked && attachments}
               {footer}
               {dictation && dictationStatus !== "idle" ? <DictationBar dictation={dictation} /> : <>
                 <RuntimePluginActions />
@@ -815,7 +838,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
         {/* Failures with no HTTP response behind them arrive over SSE instead.
             Mutually exclusive with the banner above: the server only publishes
             when nothing is waiting on a response. */}
-        {turnError && <ErrorBanner key={turnError} error={turnError} agentKind={agentKind ?? DEFAULT_AGENT_KIND} instanceId={signInTarget.instanceId} onContinueInTerminal={terminalAction(turnError)} />}
+        {turnError && <ErrorBanner key={`${turnErrorId}:${turnError}`} error={turnError} agentKind={agentKind ?? DEFAULT_AGENT_KIND} instanceId={signInTarget.instanceId} onContinueInTerminal={terminalAction(turnError)} />}
       </div>
     </div>
   )

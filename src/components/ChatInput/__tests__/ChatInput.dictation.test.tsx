@@ -50,6 +50,7 @@ vi.mock("../useImageUpload", () => ({
     removeImage: vi.fn(),
     clearImages: mocks.clearImages,
     restoreImages: mocks.restoreImages,
+    addImageFiles: vi.fn(),
     handleDragOver: vi.fn(),
     handleDragLeave: vi.fn(),
     handleDrop: vi.fn(),

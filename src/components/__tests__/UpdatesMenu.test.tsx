@@ -167,7 +167,7 @@ describe("UpdatesMenu", () => {
     await renderMenu()
 
     await openMenu(user)
-    expect(screen.getByText("Cogpit v3.5.0 is ready")).toBeInTheDocument()
+    expect(screen.getByText("CC-Copilot v3.5.0 is ready")).toBeInTheDocument()
     expect(screen.getByText(/installs the next time you quit/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /restart now/i }))
 
@@ -192,7 +192,7 @@ describe("UpdatesMenu", () => {
 
     await openMenu(user)
 
-    expect(screen.getByText("Cogpit v3.5.0 could not be installed")).toBeInTheDocument()
+    expect(screen.getByText("CC-Copilot v3.5.0 could not be installed")).toBeInTheDocument()
     expect(screen.getByText("pkexec was dismissed")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Download" })).toHaveAttribute("href", RELEASE)
   })
