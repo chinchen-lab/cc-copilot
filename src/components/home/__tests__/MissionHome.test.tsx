@@ -497,7 +497,7 @@ describe("MissionHome", () => {
       state.agents = [agent("Claude Code", true)]
       render(<MissionHome onOpenSession={vi.fn()} start={start()} freshInstall />)
       const guide = screen.getByRole("region", { name: "Get started" })
-      expect(guide).toHaveTextContent("Cogpit lets an AI coding agent work on a project folder on your computer")
+      expect(guide).toHaveTextContent("CC-Copilot lets an AI coding agent work on a project folder on your computer")
       expect(within(guide).getByText("Claude Code is ready.")).toBeInTheDocument()
       expect(within(guide).getAllByLabelText("Done")).toHaveLength(1)
       expect(within(guide).getByRole("link", { name: /first-session guide/ })).toHaveAttribute("href", expect.stringContaining("docs/first-session.md"))
