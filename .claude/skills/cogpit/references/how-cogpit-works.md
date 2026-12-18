@@ -90,6 +90,8 @@
   often not developers: answer in plain words.
 - The sidebar keeps **All projects** selected when you open a session, so you
   can switch between sessions from different projects without resetting the list.
+  If the session list refresh fails during a disconnect, the sidebar keeps the
+  last list and tries again when the connection returns or the tab is shown.
 - Search in the sidebar (the magnifier in its header row opens the field) and in a
   project’s dashboard filters session names immediately.
   With at least two characters, **In conversations** also finds stored conversation

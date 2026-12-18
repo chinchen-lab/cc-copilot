@@ -69,6 +69,7 @@ interface Served {
   epoch?: string
   /** What the stream's probe answers. */
   streamStatus?: number
+  listStatus?: number
 }
 
 let served: Served
@@ -78,6 +79,7 @@ function serve(): void {
   mocks.authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === "/api/session-list/events") return new Response("{}", { status: served.streamStatus ?? 404 })
     if (url === "/api/running-processes") return Response.json(served.processes)
+    if (served.listStatus) return new Response(null, { status: served.listStatus })
     const archived = url.includes("archived=include")
     const etag = served.etag && `${served.etag}${archived ? "-a" : ""}`
     const asked = new Headers(init?.headers).get("If-None-Match")
@@ -252,6 +254,72 @@ describe("SessionInventoryProvider push and revalidation", () => {
     act(() => setVisibility("visible"))
     await settle()
     expect(listCalls()).toHaveLength(reads + 1)
+  })
+
+  it("clears a failed refresh after the stream reconnects with the same list version", async () => {
+    served.version = 1
+    served.epoch = "run-1"
+    const inventory = renderInventory()
+    await settle()
+    const previousRows = inventory.current().sessions
+    const stream = FakeEventSource.last!
+    await act(async () => stream.open())
+
+    served.listStatus = 503
+    await act(async () => inventory.current().refresh())
+    expect(inventory.current().error).toBe("Failed to fetch live data")
+    expect(inventory.current().sessions).toBe(previousRows)
+    const reads = listCalls().length
+
+    served.listStatus = undefined
+    await act(async () => {
+      stream.open()
+      stream.version(1, "run-1")
+    })
+    expect(listCalls()).toHaveLength(reads + 1)
+    expect(listCalls().at(-1)?.ifNoneMatch).toBe("v1")
+    expect(inventory.current().error).toBeNull()
+    expect(inventory.current().sessions).toBe(previousRows)
+  })
+
+  it.each(["online", "visible"] as const)("retries an in-flight refresh once when the tab goes %s before it fails", async (signal) => {
+    const inventory = renderInventory()
+    await settle()
+    const reads = listCalls().length
+    let fail!: (reason: Error) => void
+    mocks.authFetch.mockImplementationOnce(() => new Promise<Response>((_, reject) => { fail = reject }))
+    await act(async () => inventory.current().refresh())
+    act(() => {
+      if (signal === "online") {
+        window.dispatchEvent(new Event("online"))
+      } else {
+        setVisibility("hidden")
+        setVisibility("visible")
+      }
+    })
+    expect(listCalls()).toHaveLength(reads + 1)
+
+    served.listStatus = 503
+    await act(async () => fail(new TypeError("Failed to fetch")))
+    await settle()
+    expect(listCalls()).toHaveLength(reads + 2)
+    expect(inventory.current().error).toBe("Failed to fetch live data")
+  })
+
+  it("waits until the tab is visible to retry after reconnecting in the background", async () => {
+    served.listStatus = 503
+    const inventory = renderInventory()
+    await settle()
+    const reads = listCalls().length
+    act(() => setVisibility("hidden"))
+    served.listStatus = undefined
+
+    await act(async () => { window.dispatchEvent(new Event("online")) })
+    expect(listCalls()).toHaveLength(reads)
+    act(() => setVisibility("visible"))
+    await settle()
+    expect(listCalls()).toHaveLength(reads + 1)
+    expect(inventory.current().error).toBeNull()
   })
 
   it("reads the list again after the server restarted and its versions started over", async () => {

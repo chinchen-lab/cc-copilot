@@ -15,6 +15,8 @@ import {
 
 export interface SessionListEventHandlers {
   onVersion: (event: SessionListVersionEvent) => void
+  /** The stream opened, including after a dropped connection. */
+  onConnect?: () => void
   /** No list stream for this caller (an older hub device, or a server that refuses it): the caller polls. */
   onUnsupported: () => void
   /** The stream a server refused came back: the caller stops polling. */
@@ -65,10 +67,13 @@ class ListEventsOwner {
     const source = new EventSource(this.url)
     this.source = source
     source.addEventListener("open", () => {
+      if (source !== this.source) return
       this.attempts = 0
-      if (source !== this.source || this.availability !== "refused") return
-      this.availability = "available"
-      for (const handlers of [...this.handlers]) handlers.onSupported()
+      if (this.availability === "refused") {
+        this.availability = "available"
+        for (const handlers of [...this.handlers]) handlers.onSupported()
+      }
+      for (const handlers of [...this.handlers]) handlers.onConnect?.()
     })
     source.addEventListener(SESSION_LIST_VERSION_EVENT, (event) => {
       const parsed = parseSessionListVersion((event as MessageEvent).data)

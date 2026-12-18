@@ -178,6 +178,7 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
   const heldVersionRef = useRef(0)
   const epochRef = useRef<string | null>(null)
   const staleRef = useRef(false)
+  const recoveryRevisionRef = useRef(0)
   const lastListFetchRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const processAbortRef = useRef<AbortController | null>(null)
@@ -251,6 +252,7 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
       ? { "If-None-Match": validator.etag }
       : undefined
     const versionAtStart = announcedVersionRef.current
+    const recoveryAtStart = recoveryRevisionRef.current
     if (loadedKeyRef.current !== cacheKey) setLoading(true)
     lastListFetchRef.current = Date.now()
     staleRef.current = false
@@ -298,6 +300,13 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
     } catch (err) {
       if (!isCurrentRequest()) return
       setError(err instanceof Error ? err.message : "Failed to load data")
+      staleRef.current = true
+      // The browser may have reconnected or returned to the tab while this
+      // request was failing. Give that recovery signal one fresh attempt.
+      if (recoveryRevisionRef.current !== recoveryAtStart && document.visibilityState === "visible") {
+        abortRef.current = null
+        void fetchInventory("list")
+      }
     } finally {
       if (abortRef.current === ac) abortRef.current = null
       if (abortRef.current === null && mountedRef.current) setLoading(false)
@@ -308,6 +317,12 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     fetchRef.current = fetchInventory
   }, [fetchInventory])
+  const recoverList = useCallback(() => {
+    recoveryRevisionRef.current += 1
+    if (document.visibilityState === "visible" && staleRef.current && !abortRef.current) {
+      void fetchRef.current("list")
+    }
+  }, [])
   const refresh = useCallback(() => { void fetchInventory("full") }, [fetchInventory])
 
   // A new filter shows its own cached list while the refresh for it runs.
@@ -342,6 +357,7 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
     if (gated) return
     setPushUnsupported(false)
     return subscribeSessionListEvents({
+      onConnect: recoverList,
       onVersion: ({ version, epoch }) => {
         // The server restarted: its versions count from 0 again.
         const restarted = epoch === undefined
@@ -358,15 +374,19 @@ export function SessionInventoryProvider({ children }: { children: ReactNode }) 
       onUnsupported: () => setPushUnsupported(true),
       onSupported: () => setPushUnsupported(false),
     })
-  }, [gated])
+  }, [gated, recoverList])
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible" && staleRef.current) void fetchRef.current("list")
+      if (document.visibilityState === "visible") recoverList()
     }
     document.addEventListener("visibilitychange", onVisible)
-    return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [])
+    window.addEventListener("online", recoverList)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("online", recoverList)
+    }
+  }, [recoverList])
 
   const procBySession = useMemo(() => buildProcMap(processes), [processes])
 
