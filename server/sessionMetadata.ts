@@ -52,7 +52,7 @@ export function sessionMetaTitle(meta: SessionMeta): string {
   return meta.customTitle || meta.aiTitle || meta.firstUserMessage || meta.slug || ""
 }
 
-const EFFORT_CHUNK = 65536
+const SCAN_CHUNK = 65536
 const NEWLINE_BYTE = 0x0a
 
 /**

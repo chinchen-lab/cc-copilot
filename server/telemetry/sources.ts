@@ -31,6 +31,12 @@ export const readSessionTurns: ReadSessionTurns = async (sessionId, knownMtimeMs
   }
 }
 
+/** The model a session's transcript says it last ran on. */
+export async function readSessionModel(sessionId: string): Promise<string | null> {
+  const filePath = await findJsonlPath(sessionId)
+  return filePath ? readTranscriptModel(filePath) : null
+}
+
 export async function readAgentStatus(): Promise<TelemetryEvents["agent.status"][]> {
   return (await sharedAgentCheck()).map((check) => {
     const version = check.version?.match(/\d+(?:\.\d+){1,2}/)?.[0]
