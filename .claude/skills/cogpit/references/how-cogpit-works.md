@@ -32,6 +32,9 @@
   file paths and commands keep their original content.
 - **Refresh models** asks the installed agents for their model catalogs with a
   60-second timeout per catalog.
+- In a Codex conversation, `/usage` shows the active account's quota. When
+  Codex reports a personal monthly spend limit, it shows the amount used, the
+  cap and its reset time when available. This is the signed-in member's usage.
 - Messages sent from the composer keep their line breaks in the timeline.
 - The composer's **+** button (**Add attachments**) lets users choose images
   from their device and search the current project for files to reference.

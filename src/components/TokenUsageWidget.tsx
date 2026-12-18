@@ -50,11 +50,11 @@ function creditsPct({ usedCredits, monthlyLimit, utilization }: Credits): number
 
 /** Plan utilization, credits spent for an account without plan windows, or explicit unavailable state. */
 function headline(usage: UsageData): { text: string; pct?: number } | null {
-  const planPct = usage.fiveHour?.utilization ?? usage.sevenDay?.utilization
+  const planPct = usage.fiveHour?.utilization ?? usage.sevenDay?.utilization ?? usage.monthlyUsage?.utilization
   if (planPct != null) return { text: `${planPct.toFixed(0)}%`, pct: planPct }
   const credits = usage.extraUsage
   if (isSpendingCredits(credits)) return { text: formatMinorUnits(credits.usedCredits, credits.currency), pct: creditsPct(credits) }
-  if (usage.quotaUnavailable) return { text: "—" }
+  if (usage.monthlyUsage || usage.creditBalance || usage.creditsUnlimited || usage.quotaUnavailable) return { text: "—" }
   return null
 }
 
@@ -83,13 +83,39 @@ function CreditsSection({ credits }: { credits: Credits }) {
 }
 
 export function TokenUsageDetails({ usage }: { usage: UsageData }) {
-  const { t } = useTranslation()
-  const rows: { label: string; pct: number; resetsAt?: string; remaining?: number; limit?: number }[] = []
+  const { language, t } = useTranslation()
+  const rows: {
+    label: string
+    pct?: number
+    resetsAt?: string
+    remaining?: number
+    limit?: number
+    detail?: string
+    note?: string
+  }[] = []
 
   if (usage.fiveHour) rows.push({ label: usage.fiveHour.label ?? "5-hour", pct: usage.fiveHour.utilization, resetsAt: usage.fiveHour.resetsAt, remaining: usage.fiveHour.remaining, limit: usage.fiveHour.limit })
   if (usage.sevenDay) rows.push({ label: usage.sevenDay.label ?? "7-day", pct: usage.sevenDay.utilization, resetsAt: usage.sevenDay.resetsAt })
   if (usage.sevenDayOpus) rows.push({ label: "Opus", pct: usage.sevenDayOpus.utilization, resetsAt: usage.sevenDayOpus.resetsAt })
   if (usage.sevenDaySonnet) rows.push({ label: "Sonnet", pct: usage.sevenDaySonnet.utilization, resetsAt: usage.sevenDaySonnet.resetsAt })
+  const monthly = usage.monthlyUsage
+  if (monthly) {
+    const amount = (value: number) => monthly.unit === "usd"
+      ? new Intl.NumberFormat(language, { style: "currency", currency: "USD", maximumFractionDigits: 6 }).format(value)
+      : t("{0} credits", { "0": value.toLocaleString(language, { maximumFractionDigits: 3 }) })
+    const detail = monthly.used === undefined
+      ? undefined
+      : monthly.limit === undefined
+        ? t("{0} spent", { "0": amount(monthly.used) })
+        : t("{0} of {1} used", { "0": amount(monthly.used), "1": amount(monthly.limit) })
+    rows.push({
+      label: t("Personal monthly usage"),
+      pct: monthly.utilization,
+      resetsAt: monthly.unlimited ? undefined : monthly.resetsAt,
+      detail,
+      note: monthly.unlimited ? t("No monthly limit") : undefined,
+    })
+  }
 
   return (
     <div className="flex min-w-[200px] flex-col gap-2">
@@ -122,16 +148,17 @@ export function TokenUsageDetails({ usage }: { usage: UsageData }) {
         const resetLabel = resetDays > 0
           ? `${t(resetDays === 1 ? "{0} Day" : "{0} Days", { "0": resetDays })}${resetHours % 24 ? ` ${resetHours % 24}h` : ""}`
           : `${resetHours}h`
-        const level = usageLevel(r.pct)
         return (
           <div key={r.label} className="flex flex-col gap-1">
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted-foreground">{r.label}</span>
-              <span className={cn("font-semibold", USAGE_TEXT_COLOR[level])}>
-                {r.pct.toFixed(1)}%
-              </span>
+              {r.pct != null && (
+                <span className={cn("font-semibold", levelColor(r.pct))}>{r.pct.toFixed(1)}%</span>
+              )}
             </div>
-            <Progress value={Math.min(r.pct, 100)} />
+            {r.pct != null && <Progress value={Math.min(r.pct, 100)} />}
+            {r.detail && <div className="text-xs text-muted-foreground">{r.detail}</div>}
+            {r.note && <div className="text-xs text-muted-foreground">{r.note}</div>}
             {r.remaining != null && r.limit != null && <div className="text-xs text-muted-foreground">{t("Remaining: {0} / {1}", { "0": r.remaining.toLocaleString(undefined, { maximumFractionDigits: 3 }), "1": r.limit.toLocaleString() })}</div>}
             {resetH != null && (
               <div className="text-xs text-muted-foreground">{t("Resets in ")}{resetLabel}</div>

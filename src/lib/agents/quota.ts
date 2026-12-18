@@ -15,6 +15,15 @@ export interface UsageBucket {
   limit?: number
 }
 
+interface MonthlyUsage {
+  used?: number
+  limit?: number
+  unit?: "credit" | "usd"
+  unlimited: boolean
+  utilization?: number
+  resetsAt?: string
+}
+
 export interface UsageData {
   /** Agent this snapshot came from; names and colours are derived from it. */
   agentKind?: AgentKind
@@ -24,6 +33,7 @@ export interface UsageData {
   sevenDay?: UsageBucket
   sevenDayOpus?: UsageBucket
   sevenDaySonnet?: UsageBucket
+  monthlyUsage?: MonthlyUsage
   /** Usage credits; amounts are in minor units of `currency` (cents for USD). */
   extraUsage?: {
     isEnabled: boolean
@@ -124,10 +134,11 @@ export function mapClaudeRuntimeResponse(data: Record<string, unknown>): UsageDa
 
 function codexResetTime(value: unknown): string | undefined {
   const seconds = num(value)
-  if (seconds === undefined) return undefined
+  if (seconds === undefined || seconds <= 0) return undefined
   // App-server reports Unix seconds; tolerate milliseconds for forwards
   // compatibility with alternate providers.
-  return new Date(seconds < 10_000_000_000 ? seconds * 1000 : seconds).toISOString()
+  const date = new Date(seconds < 10_000_000_000 ? seconds * 1000 : seconds)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined
 }
 
 function codexWindowLabel(minutes: unknown, fallback: string): string {
@@ -148,6 +159,26 @@ function codexBucket(
     codexResetTime(raw.resetsAt),
     codexWindowLabel(raw.windowDurationMins, fallbackLabel),
   )
+}
+
+function codexAmount(value: unknown): number | undefined {
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) return undefined
+  return num(Number(value))
+}
+
+function codexMonthlyUsage(raw: Record<string, unknown> | undefined): MonthlyUsage | undefined {
+  if (!raw) return undefined
+  // Older app servers omit the unit for limits billed in workspace credits.
+  const unit = raw.unit == null || raw.unit === "credit" ? "credit" : raw.unit === "usd" ? "usd" : undefined
+  const used = unit ? codexAmount(raw.used) : undefined
+  const limit = unit ? codexAmount(raw.limit) : undefined
+  const unlimited = raw.limit === "unlimited"
+  const remaining = num(raw.remainingPercent)
+  const utilization = unlimited || remaining === undefined
+    ? undefined
+    : Math.min(100, Math.max(0, 100 - remaining))
+  if (!unlimited && used === undefined && utilization === undefined) return undefined
+  return { unit, used, limit, unlimited, utilization, resetsAt: codexResetTime(raw.resetsAt) }
 }
 
 /** Plan ids as Codex 0.167's `/status` names them; an id missing here is shown as it is. */
@@ -176,29 +207,40 @@ const CODEX_PLAN_NAMES: Record<string, string> = {
 /** Map the app-server runtime response into the shared header UI. */
 export function mapCodexRuntimeResponse(data: Record<string, unknown>): UsageData | null {
   if (data.available !== true) return null
-  const snapshot = asObject(asObject(data.rateLimits)?.rateLimits)
+  const rateLimits = asObject(data.rateLimits)
+  const snapshot = asObject(rateLimits?.rateLimits)
+  const byLimitId = asObject(rateLimits?.rateLimitsByLimitId)
+  const defaultBucket = asObject(byLimitId?.codex)
+  // The default entry can carry quota details missing from the legacy snapshot.
+  const field = (key: string) => defaultBucket?.[key] ?? snapshot?.[key]
   const account = asObject(asObject(data.account)?.account)
   const summary = asObject(asObject(data.usage)?.summary)
-  const credits = asObject(snapshot?.credits)
-  const primary = codexBucket(asObject(snapshot?.primary), "Primary")
-  const secondary = codexBucket(asObject(snapshot?.secondary), "Secondary")
+  const credits = asObject(field("credits"))
+  const creditBalance = str(credits?.balance)
+  const creditsUnlimited = credits?.unlimited === true
+  const primary = codexBucket(asObject(field("primary")), "Primary")
+  const secondary = codexBucket(asObject(field("secondary")), "Secondary")
+  const monthlyUsage = codexMonthlyUsage(asObject(field("individualLimit")))
   const lifetime = summary?.lifetimeTokens
   const lifetimeTokens = num(lifetime)
     ?? (typeof lifetime === "string" && Number.isSafeInteger(Number(lifetime))
       ? Number(lifetime)
       : undefined)
 
-  const planType = str(snapshot?.planType) ?? str(account?.planType)
+  const planType = str(field("planType")) ?? str(account?.planType)
+  const hasQuota = !!(primary || secondary || monthlyUsage || creditBalance || creditsUnlimited)
 
-  if (!primary && !secondary && lifetimeTokens === undefined) return null
+  if (!hasQuota && lifetimeTokens === undefined && account?.type !== "chatgpt") return null
   return {
     fiveHour: primary,
     sevenDay: secondary,
+    ...(monthlyUsage ? { monthlyUsage } : {}),
+    ...(!hasQuota ? { quotaUnavailable: true } : {}),
     subscriptionType: planType ? CODEX_PLAN_NAMES[planType] ?? planType : undefined,
     workspaceName: str(account?.workspaceName),
     lifetimeTokens,
-    creditBalance: str(credits?.balance),
-    creditsUnlimited: credits?.unlimited === true,
+    creditBalance,
+    creditsUnlimited,
   }
 }
 

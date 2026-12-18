@@ -210,6 +210,48 @@ describe("TokenUsageIndicator", () => {
     expect(tooltip).toHaveTextContent("Academic Researchers Plus")
   })
 
+  it("shows the Enterprise monthly spend and reset time when there are no rolling windows", async () => {
+    vi.mocked(authFetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        available: true,
+        account: { account: { type: "chatgpt", planType: "enterprise", workspaceName: "Example Workspace" } },
+        rateLimits: { rateLimits: {
+          primary: null,
+          secondary: null,
+          individualLimit: {
+            used: "32.125",
+            limit: "100",
+            unit: "usd",
+            remainingPercent: 68,
+            resetsAt: Math.floor(Date.now() / 1000) + 7200,
+          },
+        } },
+      }),
+    } as Response)
+
+    render(<TokenUsageIndicator agentKind="codex" />)
+    const button = await screen.findByRole("button", { name: /usage/i })
+    expect(button).toHaveTextContent("32%")
+    const tooltip = await openTooltip(button)
+    expect(tooltip).toHaveTextContent("Personal monthly usage")
+    expect(tooltip).toHaveTextContent("$32.125 of $100.00 used")
+    expect(tooltip).toHaveTextContent(/Resets in \dh/)
+    expect(tooltip).toHaveTextContent("Example Workspace")
+  })
+
+  it("shows the amount spent and no percentage bar for an uncapped monthly plan", async () => {
+    setUsage({ monthlyUsage: { unit: "credit", used: 12, unlimited: true } })
+    render(<TokenUsageIndicator />)
+    const button = screen.getByRole("button", { name: /usage/i })
+    expect(button).toHaveTextContent("—")
+    const tooltip = await openTooltip(button)
+    expect(tooltip).toHaveTextContent("12 credits spent")
+    expect(tooltip).toHaveTextContent("No monthly limit")
+    expect(tooltip).not.toHaveTextContent("%")
+  })
+
   it("renders nothing for an account with neither plan windows nor credits", async () => {
     claudeRuntime({ extra_usage: { is_enabled: false, used_credits: null, monthly_limit: null } })
 

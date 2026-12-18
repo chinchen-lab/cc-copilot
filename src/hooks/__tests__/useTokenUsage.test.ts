@@ -91,6 +91,56 @@ describe("mapCodexRuntimeResponse", () => {
     expect(usage?.fiveHour?.resetsAt).toBe("2027-01-15T08:00:00.000Z")
   })
 
+  it("reads the workspace monthly cap from the default bucket when the legacy snapshot has no windows", () => {
+    const usage = mapCodexRuntimeResponse({
+      available: true,
+      account: { account: { type: "chatgpt", planType: "enterprise_cbp_usage_based", workspaceName: "Example Research" } },
+      rateLimits: {
+        rateLimits: { primary: null, secondary: null, individualLimit: null },
+        rateLimitsByLimitId: {
+          codex: { individualLimit: { limit: "25000", used: "8000.5", remainingPercent: 68, resetsAt: 1_800_000_000 } },
+          codex_other: { primary: { usedPercent: 1 } },
+        },
+      },
+    })
+
+    expect(usage).toMatchObject({
+      subscriptionType: "Enterprise",
+      workspaceName: "Example Research",
+      monthlyUsage: { used: 8000.5, limit: 25000, unit: "credit", utilization: 32, resetsAt: "2027-01-15T08:00:00.000Z" },
+    })
+    expect(usage?.fiveHour).toBeUndefined()
+  })
+
+  it("keeps spend for an uncapped workspace without treating its placeholder percentage as a quota", () => {
+    const usage = mapCodexRuntimeResponse({
+      available: true,
+      rateLimits: { rateLimits: {
+        individualLimit: { unit: "usd", limit: "unlimited", used: "42.10", remainingPercent: 100, resetsAt: 0 },
+      } },
+    })
+
+    expect(usage?.monthlyUsage).toMatchObject({ unit: "usd", used: 42.1, unlimited: true })
+    expect(usage?.monthlyUsage?.utilization).toBeUndefined()
+  })
+
+  it("keeps reported credits even when there are no usage windows", () => {
+    expect(mapCodexRuntimeResponse({
+      available: true,
+      rateLimits: { rateLimits: { credits: { hasCredits: true, balance: "25.5" } } },
+    })).toMatchObject({ creditBalance: "25.5" })
+  })
+
+  it("keeps the workspace identity when no quota is reported", () => {
+    const usage = mapCodexRuntimeResponse({
+      available: true,
+      account: { account: { type: "chatgpt", planType: "enterprise", workspaceName: "Example Research" } },
+      rateLimits: { rateLimits: { primary: null, secondary: null, individualLimit: null } },
+    })
+
+    expect(usage).toMatchObject({ subscriptionType: "Enterprise", workspaceName: "Example Research", quotaUnavailable: true })
+  })
+
   it("returns null when Codex is unavailable or has no usage information", () => {
     expect(mapCodexRuntimeResponse({ available: false })).toBeNull()
     expect(mapCodexRuntimeResponse({ available: true })).toBeNull()
