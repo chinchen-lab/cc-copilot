@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { HighlightedEditor } from "@/components/shared/HighlightedEditor"
 
@@ -59,4 +59,25 @@ describe("HighlightedEditor", () => {
     await waitFor(() => expect(mocks.highlightCode).toHaveBeenCalledTimes(1))
     expect(mocks.highlightCode).toHaveBeenCalledWith(small, "typescript", expect.any(Boolean), expect.any(AbortSignal))
   })
+  it("renders only nearby highlighted lines and follows scrolling without re-tokenizing", async () => {
+    const lines = Array.from({ length: 10_000 }, (_, i) => `line ${i + 1}`)
+    mocks.highlightCode.mockResolvedValue(lines.map(content => [{ content, color: "#79c0ff", offset: 0 }]))
+    const { container } = render(<HighlightedEditor value={lines.join("\n")} onChange={vi.fn()} readOnly={false} filePath="app.ts" showLineNumbers />)
+    await waitFor(() => expect(container.querySelectorAll("span[style]").length).toBeGreaterThan(0))
+    expect(container.querySelectorAll("span[style]").length).toBeLessThan(100)
+    expect(screen.queryByText("line 5001")).not.toBeInTheDocument()
+    const editor = screen.getByRole("textbox")
+    fireEvent.scroll(editor, { target: { scrollTop: 5000 * 21.125 } })
+    expect(screen.getByText("line 5001")).toBeInTheDocument()
+    expect(container.querySelectorAll("span[style]").length).toBeLessThan(100)
+    expect(mocks.highlightCode).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the active search result visible across syntax token boundaries", async () => {
+    mocks.highlightCode.mockResolvedValue([[{ content: "const", offset: 0, color: "red" }, { content: " value", offset: 5, color: "blue" }]])
+    const { container } = render(<HighlightedEditor value="const value" onChange={vi.fn()} readOnly={false} filePath="app.ts" searchMatch={{ start: 3, end: 8 }} />)
+    await waitFor(() => expect(container.querySelectorAll("mark")).toHaveLength(2))
+    expect([...container.querySelectorAll("mark")].map(mark => mark.textContent).join("")).toBe("st va")
+  })
+
 })

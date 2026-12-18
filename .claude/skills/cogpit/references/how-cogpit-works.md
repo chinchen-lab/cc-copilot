@@ -63,6 +63,16 @@
   integrations such as GitHub pull requests, ClickUp, Vercel and Cloudflare.
 - The file workspace reads folders one level at a time, including empty folders.
   Its ignored-files toggle includes ignored files in both the tree and search.
+  In the browser, the File changes panel opens files and Git diffs in Project
+  files. On mobile, these actions switch to the workspace tab and close the
+  File changes sheet. The local desktop app follows its editor preference.
+  The path field opens relative or absolute file paths, including files outside
+  the project. Suggestions list one directory at a time; Tab completes a path,
+  arrow keys choose a suggestion, and Enter opens a file or completes a folder.
+  The source editor's Find button or Cmd/Ctrl+F searches the current file's
+  unsaved text (switching previews/diffs to source). Search is literal and
+  case-insensitive; Enter/Shift+Enter moves forward/backward with wraparound,
+  and Escape closes search. Source highlighting paints only nearby lines.
   File links in replies prefer the right-side Project files panel, including
   `file:///` URLs (also when bare), absolute paths and files outside the project.
   `:42` and `#L42` locations open the source at that line; Markdown without a

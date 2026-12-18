@@ -37,18 +37,20 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { LineCounts } from "@/components/shared/ChangeCounts"
+import { FileSearch } from "@/components/shared/FileSearch"
+import { ProjectFilePathInput } from "@/components/ProjectFilePathInput"
 import { HighlightedEditor } from "@/components/shared/HighlightedEditor"
 import { EditDiffView } from "@/components/timeline/EditDiffView"
 import { LocalImage } from "@/components/timeline/LocalImage"
 import { MarkdownLinkBaseDirContext, markdownComponents, markdownPlugins, markdownUrlTransform } from "@/components/timeline/markdown-components"
-import { parentDirectory, resolveHostPath } from "@/lib/paths"
+import { parentDirectory, relativePathWithin, resolveHostPath } from "@/lib/paths"
 import { ProjectFileTree, type FileStatusMark } from "@/components/ProjectFileTree"
 import { Spinner } from "@/components/ui/Spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { authFetch } from "@/lib/auth"
-import type { BuiltInEditorRequest, ProjectFilesNavigationGuard } from "@/lib/fileOpener"
+import { openFileInWorkspace, type BuiltInEditorRequest, type ProjectFilesNavigationGuard } from "@/lib/fileOpener"
 import { fileTypeIcon } from "@/lib/fileTypeColors"
 import { matchesKeybinding } from "@/lib/keybindings"
 import { cn } from "@/lib/utils"
@@ -183,7 +185,13 @@ export function ProjectFilesPanel({
   const includeIgnored = storedIncludeIgnored === true
   const panelRef = useRef<HTMLElement>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
-  const pendingFocusRef = useRef<{ text: string; line?: number } | null>(null)
+  const pendingFocusRef = useRef<{ line?: number } | null>(null)
+  const fileReadRef = useRef<AbortController | null>(null)
+  const diffReadRef = useRef<AbortController | null>(null)
+  const diffTargetRef = useRef<{ path: string; originalPath?: string } | null>(null)
+  const selectionRevisionRef = useRef(0)
+  const [searchMatch, setSearchMatch] = useState<{ start: number; end: number } | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [files, setFiles] = useState<string[]>([])
   const [filesLoading, setFilesLoading] = useState(true)
@@ -294,6 +302,13 @@ export function ProjectFilesPanel({
   }, [cwd, query, reloadToken, showTree, includeIgnored])
 
   const appliedRequestRef = useRef(0)
+  const cancelFileReads = useCallback(() => {
+    fileReadRef.current?.abort()
+    diffReadRef.current?.abort()
+    diffTargetRef.current = null
+    pendingFocusRef.current = null
+    selectionRevisionRef.current += 1
+  }, [])
 
   useEffect(() => {
     appliedRequestRef.current = 0
@@ -306,8 +321,12 @@ export function ProjectFilesPanel({
     setViewMode("edit")
     setDiff(null)
     setDiffError(null)
+    setFileLoading(false)
+    setDiffLoading(false)
+    setSaving(false)
     setPendingDiscard(null)
-  }, [cwd])
+    return cancelFileReads
+  }, [cwd, cancelFileReads])
 
   useEffect(() => {
     if (!dirty) return
@@ -321,14 +340,15 @@ export function ProjectFilesPanel({
    * set while the textarea is blurred because browsers only scroll a caret into
    * view when focus lands on an existing selection.
    */
-  const focusEditorAt = useCallback((text: string, line?: number) => {
+  const focusEditorAt = useCallback((line?: number) => {
     const editor = editorRef.current
     if (!editor) return
     if (!line || line < 1) {
       editor.focus()
       return
     }
-    const offset = offsetOfLine(text, line)
+    // Textareas normalize line endings, even when the file was read as CRLF.
+    const offset = offsetOfLine(editor.value, line)
     editor.blur()
     editor.setSelectionRange(offset, offset)
     editor.focus()
@@ -343,10 +363,13 @@ export function ProjectFilesPanel({
     const pending = pendingFocusRef.current
     if (!active || !pending || !editorRef.current) return
     pendingFocusRef.current = null
-    focusEditorAt(pending.text, pending.line)
+    if (!searchOpen) focusEditorAt(pending.line)
   })
 
   const loadFile = useCallback(async (path: string, line?: number) => {
+    fileReadRef.current?.abort()
+    const controller = new AbortController()
+    fileReadRef.current = controller
     setFileLoading(true)
     setFileError(null)
     setSavedNotice(false)
@@ -354,25 +377,32 @@ export function ProjectFilesPanel({
     try {
       const response = await authFetch(
         `/api/project-file?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`,
+        { signal: controller.signal },
       )
       if (!response.ok) throw new Error(await responseError(response, "Unable to open file"))
       const data = await response.json() as ProjectFileData
+      if (controller.signal.aborted) return
       setContent(data.content)
       setSavedContent(data.content)
       setMtimeMs(data.mtimeMs)
       setSize(data.size)
-      pendingFocusRef.current = { text: data.content, line }
+      pendingFocusRef.current = { line }
     } catch (error) {
+      if (controller.signal.aborted) return
       setContent("")
       setSavedContent("")
       setMtimeMs(null)
       setFileError(error instanceof Error ? error.message : "Unable to open file")
     } finally {
-      setFileLoading(false)
+      if (!controller.signal.aborted) setFileLoading(false)
     }
   }, [cwd])
 
   const loadDiff = useCallback(async (path: string, originalPath?: string) => {
+    diffReadRef.current?.abort()
+    const controller = new AbortController()
+    diffReadRef.current = controller
+    diffTargetRef.current = { path, originalPath }
     setDiffLoading(true)
     setDiffError(null)
     setDiff(null)
@@ -380,17 +410,26 @@ export function ProjectFilesPanel({
       const renamedFrom = originalPath ? `&originalPath=${encodeURIComponent(originalPath)}` : ""
       const response = await authFetch(
         `/api/git-diff?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}${renamedFrom}`,
+        { signal: controller.signal },
       )
       if (!response.ok) throw new Error(await responseError(response, "Unable to diff file"))
-      setDiff(await response.json() as GitFileDiff)
+      const data = await response.json() as GitFileDiff
+      if (!controller.signal.aborted) setDiff(data)
     } catch (error) {
-      setDiffError(error instanceof Error ? error.message : "Unable to diff file")
+      if (!controller.signal.aborted) setDiffError(error instanceof Error ? error.message : "Unable to diff file")
     } finally {
-      setDiffLoading(false)
+      if (!controller.signal.aborted) setDiffLoading(false)
     }
   }, [cwd])
 
   const openFile = useCallback(({ path, mode, line }: OpenTarget) => {
+    cancelFileReads()
+    setFileLoading(false)
+    setDiffLoading(false)
+    setDiff(null)
+    setDiffError(null)
+    setSaving(false)
+    setSearchOpen(false)
     setSelectedPath(path)
     setMobileBrowse(false)
     if (mode === "edit") {
@@ -409,7 +448,7 @@ export function ProjectFilesPanel({
     setSavedNotice(false)
     setSelectedExcerpt(null)
     void loadDiff(path, changedFiles.get(path)?.originalPath)
-  }, [changedFiles, loadDiff, loadFile])
+  }, [cancelFileReads, changedFiles, loadDiff, loadFile])
 
   /** Route a file through the unsaved-changes guard before opening it. */
   const requestOpen = useCallback((target: OpenTarget) => {
@@ -438,19 +477,37 @@ export function ProjectFilesPanel({
     requestOpen({ path: openRequest.file, mode: openRequest.mode, line: openRequest.line })
   }, [openRequest, requestOpen])
 
+  // A routed diff can start before git status arrives. Use the old path as
+  // soon as status identifies a rename, superseding the incomplete diff.
+  const selectedOriginalPath = selectedPath ? changedFiles.get(selectedPath)?.originalPath : undefined
+  useEffect(() => {
+    const request = diffTargetRef.current
+    if (viewMode === "diff" && selectedPath && request?.path === selectedPath && request.originalPath !== selectedOriginalPath) {
+      void loadDiff(selectedPath, selectedOriginalPath)
+    }
+  }, [viewMode, selectedPath, selectedOriginalPath, loadDiff])
+
   const showDiff = useCallback(() => {
     if (!selectedPath || viewMode === "diff") return
     setViewMode("diff")
-    if (diff?.path !== selectedPath && !diffLoading) {
-      void loadDiff(selectedPath, changedFiles.get(selectedPath)?.originalPath)
+    if ((diff?.path !== selectedPath && !diffLoading) || diffTargetRef.current?.originalPath !== selectedOriginalPath) {
+      void loadDiff(selectedPath, selectedOriginalPath)
     }
-  }, [changedFiles, diff?.path, diffLoading, loadDiff, selectedPath, viewMode])
+  }, [diff?.path, diffLoading, loadDiff, selectedOriginalPath, selectedPath, viewMode])
 
   const showContent = useCallback((mode: "edit" | "preview") => {
     if (!selectedPath || viewMode === mode) return
     setViewMode(mode)
     if (mtimeMs === null && !fileLoading) void loadFile(selectedPath)
   }, [fileLoading, loadFile, mtimeMs, selectedPath, viewMode])
+
+  const openSearch = useCallback(() => {
+    showContent("edit")
+    setSearchOpen(true)
+    const input = panelRef.current?.querySelector<HTMLInputElement>("[data-file-search]")
+    input?.focus()
+    input?.select()
+  }, [showContent])
 
   const reloadSelected = useCallback(() => {
     if (!selectedPath) return
@@ -470,6 +527,7 @@ export function ProjectFilesPanel({
 
   const saveFile = useCallback(async () => {
     if (!selectedPath || mtimeMs === null || !dirty || saving) return
+    const revision = selectionRevisionRef.current
     setSaving(true)
     setFileError(null)
     setSavedNotice(false)
@@ -481,6 +539,7 @@ export function ProjectFilesPanel({
       })
       if (!response.ok) throw new Error(await responseError(response, "Unable to save file"))
       const data = await response.json() as { mtimeMs: number; size: number }
+      if (selectionRevisionRef.current !== revision) return
       setSavedContent(content)
       setMtimeMs(data.mtimeMs)
       setSize(data.size)
@@ -488,15 +547,15 @@ export function ProjectFilesPanel({
       setDiff(null)
       void loadGitStatus()
     } catch (error) {
-      setFileError(error instanceof Error ? error.message : "Unable to save file")
+      if (selectionRevisionRef.current === revision) setFileError(error instanceof Error ? error.message : "Unable to save file")
     } finally {
-      setSaving(false)
+      if (selectionRevisionRef.current === revision) setSaving(false)
     }
   }, [content, cwd, dirty, loadGitStatus, mtimeMs, saving, selectedPath])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (!panelRef.current?.contains(document.activeElement)) return
+      if (!active || !panelRef.current?.contains(document.activeElement)) return
       if (matchesKeybinding("projectFileSave", event)) {
         event.preventDefault()
         void saveFile()
@@ -504,7 +563,7 @@ export function ProjectFilesPanel({
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [saveFile])
+  }, [active, saveFile])
 
   const closePanel = useCallback(() => {
     if (dirty) {
@@ -528,7 +587,7 @@ export function ProjectFilesPanel({
     const target = event.currentTarget
     const start = target.selectionStart
     const end = target.selectionEnd
-    const next = `${content.slice(0, start)}  ${content.slice(end)}`
+    const next = `${target.value.slice(0, start)}  ${target.value.slice(end)}`
     setContent(next)
     setSavedNotice(false)
     setSelectedExcerpt(null)
@@ -536,7 +595,7 @@ export function ProjectFilesPanel({
       target.selectionStart = start + 2
       target.selectionEnd = start + 2
     })
-  }, [content])
+  }, [])
 
   const captureEditorSelection = useCallback((event: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const target = event.currentTarget
@@ -544,11 +603,11 @@ export function ProjectFilesPanel({
       setSelectedExcerpt(null)
       return
     }
-    const text = content.slice(target.selectionStart, target.selectionEnd)
-    const startLine = content.slice(0, target.selectionStart).split("\n").length
+    const text = target.value.slice(target.selectionStart, target.selectionEnd)
+    const startLine = target.value.slice(0, target.selectionStart).split("\n").length
     const endLine = startLine + text.split("\n").length - 1
     setSelectedExcerpt({ text, startLine, endLine })
-  }, [content])
+  }, [])
 
   const selectedName = useMemo(() => selectedPath?.split("/").at(-1) ?? null, [selectedPath])
   const selectedGitFile = selectedPath ? changedFiles.get(selectedPath) : undefined
@@ -600,6 +659,14 @@ export function ProjectFilesPanel({
     <aside
       ref={panelRef}
       aria-label={t("Project files")}
+      onKeyDownCapture={(event) => {
+        if (!active || !selectedPath || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+          event.preventDefault()
+          event.stopPropagation()
+          openSearch()
+        }
+      }}
       className="relative flex size-full min-h-0 flex-col bg-canvas"
     >
       <div className="flex h-10 shrink-0 items-center gap-2 px-3">
@@ -631,6 +698,14 @@ export function ProjectFilesPanel({
           <Separator />
         </>
       )}
+
+      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+        <ProjectFilePathInput cwd={cwd} onOpen={(absolutePath) => {
+          const relative = relativePathWithin(cwd, absolutePath)
+          if (relative) requestOpen({ path: relative, mode: "edit" })
+          else openFileInWorkspace(absolutePath)
+        }} />
+      </div>
 
       <div className="flex min-h-0 flex-1">
         <section aria-label={t("File browser")} className={cn("min-h-0 shrink-0 flex-col md:flex md:w-56", selectedPath && !mobileBrowse ? "hidden" : "flex w-full")}>
@@ -799,6 +874,9 @@ export function ProjectFilesPanel({
                 {viewMode !== "diff" && mtimeMs !== null && (
                   <span className="hidden text-xs text-muted-foreground md:inline">{displayBytes(size)}</span>
                 )}
+                <Button variant="ghost" size="icon-sm" aria-label={t("Find in file")} title={t("Find in file")} onClick={openSearch}>
+                  <Search />
+                </Button>
                 {onAddToPrompt && (
                   <Button
                     variant="outline"
@@ -837,6 +915,9 @@ export function ProjectFilesPanel({
                 )}
               </div>
               <Separator />
+              {searchOpen && viewMode === "edit" && !fileLoading && mtimeMs !== null && (
+                <FileSearch content={content} editorRef={editorRef} onMatchChange={setSearchMatch} onClose={() => setSearchOpen(false)} />
+              )}
               {viewMode !== "diff" && fileError && (
                 <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
                   <AlertTriangle data-icon="inline-start" aria-hidden="true" className="size-4 shrink-0" />
@@ -923,6 +1004,7 @@ export function ProjectFilesPanel({
                     ariaLabel={`Editing ${selectedPath}`}
                     filePath={selectedPath}
                     showLineNumbers
+                    searchMatch={searchOpen ? searchMatch : null}
                     value={content}
                     readOnly={false}
                     onChange={(next) => {

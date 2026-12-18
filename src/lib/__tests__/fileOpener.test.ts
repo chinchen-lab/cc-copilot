@@ -14,6 +14,7 @@ import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
 import {
   __resetFileOpenerForTest,
   isBuiltInEditorEnabled,
+  openChangedFile,
   openFile,
   openFileInWorkspace,
   openProject,
@@ -235,6 +236,29 @@ describe("openFile", () => {
     expect(isBuiltInEditorEnabled()).toBe(false)
     expect(opener).not.toHaveBeenCalled()
     expect(mockJsonFetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("openChangedFile", () => {
+  it.each([false, true])("honors the configured editor on local desktop (built-in: %s)", (builtIn) => {
+    vi.stubGlobal("electronPerformance", {})
+    try {
+      const opener = vi.fn(() => true)
+      registerBuiltInFileOpener(opener)
+      setBuiltInEditorEnabled(builtIn)
+
+      openChangedFile("/repo/src/app.ts", { mode: "diff" })
+
+      if (builtIn) {
+        expect(opener).toHaveBeenCalledWith({ kind: "file", path: "/repo/src/app.ts", mode: "diff" })
+        expect(mockJsonFetch).not.toHaveBeenCalled()
+      } else {
+        expect(opener).not.toHaveBeenCalled()
+        expect(mockJsonFetch).toHaveBeenCalledWith("/api/open-in-editor", expect.objectContaining({ mode: "diff" }))
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

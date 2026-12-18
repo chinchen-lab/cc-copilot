@@ -246,10 +246,14 @@ export default function App() {
   }, [configAdminEnabled, slashSuggestions.suggestions, currentAgentKind])
 
   // Project-scoped process panel, terminal/editor actions, and right workspace.
+  const [showMobileFileChanges, setShowMobileFileChanges] = useState(false)
   const openWorkspacePanel = panels.openWorkspacePanel
   const openProjectWorkspacePanel = useCallback((panelId: string) => {
     openWorkspacePanel(panelId)
-    if (isMobile) dispatch({ type: "SET_MOBILE_TAB", tab: "workspace" })
+    if (isMobile) {
+      if (panelId === BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles) setShowMobileFileChanges(false)
+      dispatch({ type: "SET_MOBILE_TAB", tab: "workspace" })
+    }
   }, [openWorkspacePanel, isMobile, dispatch])
   const openCrewPanel = useCallback(
     () => openProjectWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.crew),
@@ -338,9 +342,6 @@ export default function App() {
   const workflowBadgeCount = sessionWorkflows.workflows.length || workflowToolCallCount
   const setShowWorkflows = panels.setShowWorkflows
   const handleShowWorkflows = useCallback(() => setShowWorkflows(true), [setShowWorkflows])
-
-  // Mobile file changes bottom sheet
-  const [showMobileFileChanges, setShowMobileFileChanges] = useState(false)
 
   // Force-show file changes panel when a file is clicked in TurnChangedFiles
   useEffect(() => {

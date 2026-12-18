@@ -2,14 +2,13 @@
  * Shared Shiki highlighter singleton.
  *
  * Uses shiki/core with the JavaScript regex engine (no WASM) and
- * only the 2 themes + 11 default languages needed by the app.
+ * two themes; each language is loaded only when first requested.
  * All themes and languages are dynamically imported to keep the
  * initial bundle small.
  */
 import {
   createHighlighterCore,
   type HighlighterCore,
-  type LanguageInput,
   type ThemedToken,
 } from "shiki/core"
 import { createJavaScriptRegexEngine, defaultJavaScriptRegexConstructor } from "shiki/engine/javascript"
@@ -26,11 +25,6 @@ const regexConstructor = (pattern: string): RegExp =>
 let highlighterPromise: Promise<HighlighterCore> | null = null
 const loadedLangs = new Set<string>()
 const loadingLangs = new Map<string, Promise<void>>()
-
-const DEFAULT_LANG_IDS = [
-  "typescript", "tsx", "javascript", "jsx", "json",
-  "css", "html", "python", "bash", "yaml", "markdown",
-] as const
 
 /** On-demand language loaders — only fetched when actually needed. */
 const LANG_IMPORT_MAP: Record<string, () => Promise<{ default: unknown }>> = {
@@ -64,18 +58,16 @@ const LANG_IMPORT_MAP: Record<string, () => Promise<{ default: unknown }>> = {
 function getHighlighter(): Promise<HighlighterCore> {
   if (!highlighterPromise) {
     highlighterPromise = (async () => {
-      // Load themes + default languages in parallel
-      const [themeDark, themeLight, ...defaultLangs] = await Promise.all([
+      // Avoid compiling unrelated grammars before the first file can be colored.
+      const [themeDark, themeLight] = await Promise.all([
         import("@shikijs/themes/github-dark").then(m => m.default),
         import("@shikijs/themes/github-light").then(m => m.default),
-        ...DEFAULT_LANG_IDS.map(id => LANG_IMPORT_MAP[id]().then(m => m.default)),
       ])
       const hl = await createHighlighterCore({
         themes: [themeDark, themeLight],
-        langs: defaultLangs as LanguageInput[],
+        langs: [],
         engine: createJavaScriptRegexEngine({ regexConstructor }),
       })
-      for (const id of DEFAULT_LANG_IDS) loadedLangs.add(id)
       return hl
     })()
   }
@@ -100,7 +92,15 @@ async function ensureLang(
   await promise
 }
 
+const LANGUAGE_ALIASES: Record<string, string> = {
+  ts: "typescript", cts: "typescript", mts: "typescript",
+  js: "javascript", cjs: "javascript", mjs: "javascript",
+  md: "markdown", yml: "yaml", py: "python",
+  sh: "bash", shell: "bash", shellscript: "bash", zsh: "bash",
+}
+
 export async function tokenize(code: string, lang: string, isDark: boolean): Promise<ThemedToken[][] | null> {
+  lang = LANGUAGE_ALIASES[lang] ?? lang
   const hl = await getHighlighter()
   await ensureLang(hl, lang)
   if (!hl.getLoadedLanguages().includes(lang)) return null

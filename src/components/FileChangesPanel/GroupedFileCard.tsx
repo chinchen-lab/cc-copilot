@@ -10,7 +10,7 @@ import { SessionFileDiffDialog } from "@/components/diff/SessionFileDiffDialog"
 import { cn } from "@/lib/utils"
 import { fileExtension } from "@/lib/fileTypeColors"
 import { ChangeBar, LineCounts } from "@/components/shared/ChangeCounts"
-import { openFile } from "@/lib/fileOpener"
+import { openChangedFile } from "@/lib/fileOpener"
 import { OpIndicator, SubAgentIndicator } from "./file-change-indicators"
 import type { GroupedFile, IndividualEdit } from "./useFileChangesData"
 
@@ -128,7 +128,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => openFile(file.filePath)}
+                  onClick={() => openChangedFile(file.filePath)}
                   aria-label={t("Open file in editor")}
                 />}>
                   <Code2 data-icon="inline-start" />
@@ -140,7 +140,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => openFile(file.filePath, { mode: "diff" })}
+                  onClick={() => openChangedFile(file.filePath, { mode: "diff" })}
                   aria-label={t("View git diff")}
                 />}>
                   <GitCompareArrows data-icon="inline-start" />

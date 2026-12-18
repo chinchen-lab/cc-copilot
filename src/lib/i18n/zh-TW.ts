@@ -1,5 +1,11 @@
 /** Traditional Chinese interface messages; English source text is the fallback. */
 export const zhTW: Readonly<Record<string, string>> = {
+  "Open file by path": "輸入路徑開啟檔案",
+  "Enter a file path…": "輸入檔案路徑…",
+  "No matches": "沒有符合項目",
+  "Path suggestions": "路徑建議",
+  "Find in file": "在檔案中搜尋",
+  "Close file search": "關閉檔案搜尋",
   "Show ignored files": "顯示忽略檔案",
   "Enable notifications": "啟用通知",
   "Desktop notifications": "桌面通知",

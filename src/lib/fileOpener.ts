@@ -142,6 +142,12 @@ export function openFile(path: string, options: FileOpenOptions = {}): void {
   routeFileOpen(path, options, false)
 }
 
+/** Keep file changes on screen in web clients and when browsing another device. */
+export function openChangedFile(path: string, options: FileOpenOptions = {}): void {
+  const localDesktop = typeof window !== "undefined" && !!window.electronPerformance && !isRemoteDeviceActive()
+  routeFileOpen(path, options, !localDesktop)
+}
+
 /** Reply links open beside the conversation, falling back when the shell has no file workspace. */
 export function openFileInWorkspace(path: string, options: FileOpenOptions = {}): void {
   routeFileOpen(path, options, true)

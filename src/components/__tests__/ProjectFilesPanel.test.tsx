@@ -3,14 +3,16 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useState } from "react"
 import ReactMarkdown from "react-markdown"
+import { GroupedFileCard } from "@/components/FileChangesPanel/GroupedFileCard"
 import { ProjectFilesPanel } from "@/components/ProjectFilesPanel"
 import { markdownComponents, markdownPlugins, markdownUrlTransform } from "@/components/timeline/markdown-components"
 import { useProjectWorkspace } from "@/hooks/useProjectWorkspace"
-import { __resetFileOpenerForTest, openFile, setBuiltInEditorEnabled } from "@/lib/fileOpener"
+import { __resetFileOpenerForTest, openFile, openFileInWorkspace, setBuiltInEditorEnabled } from "@/lib/fileOpener"
 import readme from "../../../README.md?raw"
 
-const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }))
-vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch, authUrl: (path: string) => path }))
+const mocks = vi.hoisted(() => ({ authFetch: vi.fn(), jsonFetch: vi.fn().mockResolvedValue({}) }))
+vi.mock("@/lib/auth", () => ({ authFetch: mocks.authFetch, jsonFetch: mocks.jsonFetch, authUrl: (path: string) => path }))
+vi.mock("@/hooks/useRevealNearViewport", () => ({ useRevealNearViewport: () => ({ ref: null, revealed: false }) }))
 
 function jsonResponse(data: unknown, ok = true, status = ok ? 200 : 500) {
   return { ok, status, json: async () => data }
@@ -42,6 +44,7 @@ const PROJECT_FILES = ["src/App.tsx", "README.md"]
 describe("ProjectFilesPanel", () => {
   beforeEach(() => {
     localStorage.clear()
+    mocks.jsonFetch.mockClear()
     mocks.authFetch.mockReset()
     mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith("/api/git-status")) {
@@ -124,6 +127,141 @@ describe("ProjectFilesPanel", () => {
     expect(editor).toHaveValue("unsaved draft")
     expect(screen.getByText("Unsaved")).toBeInTheDocument()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("finds literal text in edited source, navigates both directions and wraps", async () => {
+    const user = userEvent.setup()
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }} />)
+    const editor = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Editing src/App.tsx" })
+    fireEvent.change(editor, { target: { value: "a.b\nA.B\naXb" } })
+    editor.focus()
+    const globalFind = vi.fn()
+    window.addEventListener("keydown", globalFind)
+    await user.keyboard("{Control>}f{/Control}")
+    window.removeEventListener("keydown", globalFind)
+    expect(globalFind.mock.calls.some(([event]) => event.key === "f")).toBe(false)
+    const search = screen.getByRole("textbox", { name: "Find in file" })
+    await user.type(search, "a.b")
+    expect(screen.getByText("1 / 2")).toBeInTheDocument()
+    expect(editor.selectionStart).toBe(0)
+    expect(editor.selectionEnd).toBe(3)
+    expect(document.querySelector("mark")).toHaveTextContent("a.b")
+    expect(search).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(editor.selectionStart).toBe(4)
+    await user.keyboard("{Enter}")
+    expect(editor.selectionStart).toBe(0)
+    await user.keyboard("{Shift>}{Enter}{/Shift}")
+    expect(editor.selectionStart).toBe(4)
+    await user.clear(search)
+    await user.type(search, "absent")
+    expect(screen.getByText("No matches")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("textbox", { name: "Find in file" })).not.toBeInTheDocument()
+    expect(editor).toHaveFocus()
+    expect(editor).toHaveValue("a.b\nA.B\naXb")
+  })
+
+  it("opens source search from a Markdown preview", async () => {
+    const user = userEvent.setup()
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "README.md", mode: "edit", token: 1 }} />)
+    await screen.findByLabelText("Preview of README.md")
+    await user.click(screen.getByRole("button", { name: "Find in file" }))
+    await user.type(await screen.findByRole("textbox", { name: "Find in file" }), "docs")
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Editing README.md" })
+    expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe("docs")
+  })
+
+  it("focuses search when the editor is loaded from a cold diff view", async () => {
+    const user = userEvent.setup()
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode: "diff", token: 1 }} />)
+    await waitFor(() => expect(getCodeLine("const value = 2")).toBeInTheDocument())
+    await user.click(screen.getByRole("button", { name: "Find in file" }))
+    expect(await screen.findByRole("textbox", { name: "Find in file" })).toHaveFocus()
+  })
+
+  it("selects the right text in a CRLF file and supports keyboard activation of the search controls", async () => {
+    const fetch = mocks.authFetch.getMockImplementation()!
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => url.startsWith("/api/project-file?")
+      ? Promise.resolve(jsonResponse({ content: "one\r\ntwo\r\ntarget", mtimeMs: 1, size: 16 }))
+      : fetch(url, init))
+    const user = userEvent.setup()
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }} />)
+    const editor = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Editing src/App.tsx" })
+    await user.click(screen.getByRole("button", { name: "Find in file" }))
+    await user.type(screen.getByRole("textbox", { name: "Find in file" }), "target")
+    expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe("target")
+    expect(document.querySelector("mark")).toHaveTextContent("target")
+    screen.getByRole("button", { name: "Close file search" }).focus()
+    await user.keyboard("{Enter}")
+    expect(screen.queryByRole("textbox", { name: "Find in file" })).not.toBeInTheDocument()
+  })
+
+  it.each(["edit", "diff"] as const)("ignores a delayed %s response when another file has been opened", async mode => {
+    let resolveOld!: (data: ReturnType<typeof jsonResponse>) => void
+    const pending = new Promise<ReturnType<typeof jsonResponse>>((resolve) => { resolveOld = resolve })
+    const fetch = mocks.authFetch.getMockImplementation()!
+    const oldEndpoint = mode === "diff" ? "/api/git-diff?" : "/api/project-file?"
+    const oldRead = vi.fn<(signal?: AbortSignal | null) => Promise<ReturnType<typeof jsonResponse>>>(() => pending)
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) =>
+      url.startsWith(oldEndpoint) && url.includes("old.ts") ? oldRead(init?.signal) : fetch(url, init))
+    const { rerender } = render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "old.ts", mode, token: 1 }} />)
+    await waitFor(() => expect(oldRead).toHaveBeenCalled())
+    rerender(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode, token: 2 }} />)
+    expect(oldRead).toHaveBeenCalledWith(expect.objectContaining({ aborted: true }))
+    const editor = () => screen.getByRole("textbox", { name: "Editing src/App.tsx" })
+    if (mode === "edit") await waitFor(() => expect(editor()).toHaveValue("const value = 1\n"))
+    else await waitFor(() => expect(getCodeLine("const value = 2")).toBeInTheDocument())
+
+    await act(async () => resolveOld(jsonResponse({
+      path: "old.ts", content: "old content", mtimeMs: 10, size: 11,
+      original: "", current: "old content", binary: false, tooLarge: false,
+    })))
+    if (mode === "edit") expect(editor()).toHaveValue("const value = 1\n")
+    else expect(getCodeLine("const value = 2")).toBeInTheDocument()
+  })
+
+  it("uses the pre-rename path in a routed diff once git status arrives", async () => {
+    let finishStatus!: (data: ReturnType<typeof jsonResponse>) => void
+    const status = new Promise<ReturnType<typeof jsonResponse>>((resolve) => { finishStatus = resolve })
+    const fetch = mocks.authFetch.getMockImplementation()!
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) =>
+      url.startsWith("/api/git-status?") ? status : fetch(url, init))
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode: "diff", token: 1 }} />)
+    await waitFor(() => expect(mocks.authFetch.mock.calls.some(([url]) =>
+      String(url).startsWith("/api/git-diff?") && !String(url).includes("originalPath="),
+    )).toBe(true))
+
+    await act(async () => finishStatus(jsonResponse({
+      isRepository: true,
+      files: [{ path: "src/App.tsx", originalPath: "src/Old.tsx", indexStatus: "R", workTreeStatus: " " }],
+    })))
+    await waitFor(() => expect(mocks.authFetch.mock.calls.some(([url]) =>
+      String(url).startsWith("/api/git-diff?") && String(url).includes("originalPath=src%2FOld.tsx"),
+    )).toBe(true))
+  })
+
+  it("guards opening a typed absolute path inside the project when edits are unsaved", async () => {
+    const user = userEvent.setup()
+    render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}
+      openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }} />)
+    const editor = await screen.findByRole("textbox", { name: "Editing src/App.tsx" })
+    fireEvent.change(editor, { target: { value: "unsaved" } })
+    const path = screen.getByRole("combobox", { name: "Open file by path" })
+    fireEvent.change(path, { target: { value: "/workspace/cogpit/README.md" } })
+    fireEvent.keyDown(path, { key: "Enter" })
+    await user.click(await screen.findByRole("button", { name: "Keep editing" }))
+    expect(editor).toHaveValue("unsaved")
+    fireEvent.keyDown(path, { key: "Enter" })
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }))
+    expect(await screen.findByLabelText("Preview of README.md")).toBeInTheDocument()
   })
 
   it("numbers source lines, including blank lines, and updates as the file changes", async () => {
@@ -573,6 +711,83 @@ describe("ProjectFilesPanel", () => {
   })
 
   describe("routed open requests", () => {
+    it.each([
+      ["Open file in editor", "/api/project-file?"],
+      ["View git diff", "/api/git-diff?"],
+    ])("opens %s inside the browser even with the external editor preference", async (action, endpoint) => {
+      function Workspace() {
+        const [activeWorkspacePanel, openWorkspacePanel] = useState<string | null>(null)
+        const project = useProjectWorkspace({
+          sessionId: null, sessionCwd: "/workspace/cogpit", pendingPath: null, sessionDirName: null,
+          pendingDirName: null, dashboardProject: null, supportsFileWorkspace: true, activeWorkspacePanel,
+          openWorkspacePanel, closeWorkspacePanel: () => openWorkspacePanel(null),
+        })
+        const root = project.projectFilesRoot
+        return <>
+          <GroupedFileCard
+            defaultOpen={false}
+            diffMode="net"
+            file={{
+              filePath: "/workspace/cogpit/src/App.tsx", shortPath: "src/App.tsx", editCount: 1, turnRange: [0, 0],
+              opTypes: ["Edit"], netOriginal: "", netCurrent: "", addCount: 1, delCount: 1, subAgentId: null,
+              edits: [], netStartLine: 1,
+            }}
+          />
+          {project.showProjectFiles && root && <ProjectFilesPanel
+            cwd={root} onClose={() => openWorkspacePanel(null)}
+            navigationRef={project.projectFilesNavigationRef} openRequest={project.projectFilesRequest}
+          />}
+        </>
+      }
+
+      setBuiltInEditorEnabled(false)
+      try {
+        render(<Workspace />)
+        fireEvent.click(screen.getByRole("button", { name: action }))
+        await waitFor(() => expect(mocks.authFetch.mock.calls.some(([url]) =>
+          String(url).startsWith(endpoint) && String(url).includes("path=src%2FApp.tsx"),
+        )).toBe(true))
+        expect(mocks.jsonFetch).not.toHaveBeenCalled()
+        if (endpoint === "/api/project-file?") {
+          expect(await screen.findByRole("textbox", { name: "Editing src/App.tsx" })).toBeInTheDocument()
+        } else {
+          await waitFor(() => expect(getCodeLine("const value = 2")).toBeInTheDocument())
+          expect(screen.queryByRole("textbox", { name: "Editing src/App.tsx" })).not.toBeInTheDocument()
+        }
+      } finally {
+        __resetFileOpenerForTest()
+      }
+    })
+
+    it("opens typed paths outside the project through the workspace navigation guard", async () => {
+      function Workspace() {
+        const [activeWorkspacePanel, openWorkspacePanel] = useState<string | null>(null)
+        const project = useProjectWorkspace({
+          sessionId: null, sessionCwd: "/workspace/cogpit", pendingPath: null, sessionDirName: null,
+          pendingDirName: null, dashboardProject: null, supportsFileWorkspace: true, activeWorkspacePanel,
+          openWorkspacePanel, closeWorkspacePanel: () => openWorkspacePanel(null),
+        })
+        return project.showProjectFiles && project.projectFilesRoot && <ProjectFilesPanel key={project.projectFilesRoot}
+          cwd={project.projectFilesRoot} onClose={() => openWorkspacePanel(null)}
+          navigationRef={project.projectFilesNavigationRef} openRequest={project.projectFilesRequest} />
+      }
+      const user = userEvent.setup()
+      render(<Workspace />)
+      act(() => openFileInWorkspace("/workspace/cogpit/src/App.tsx"))
+      const editor = await screen.findByRole("textbox", { name: "Editing src/App.tsx" })
+      fireEvent.change(editor, { target: { value: "unsaved" } })
+      const input = screen.getByRole("combobox", { name: "Open file by path" })
+      fireEvent.change(input, { target: { value: "/outside/config.ts" } })
+      fireEvent.keyDown(input, { key: "Enter" })
+      await user.click(await screen.findByRole("button", { name: "Keep editing" }))
+      expect(editor).toHaveValue("unsaved")
+      fireEvent.keyDown(input, { key: "Enter" })
+      await user.click(await screen.findByRole("button", { name: "Discard changes" }))
+      expect(await screen.findByRole("textbox", { name: "Editing config.ts" })).toBeInTheDocument()
+      const request = mocks.authFetch.mock.calls.map(([url]) => String(url)).find(url => url.includes("path=config.ts"))!
+      expect(new URL(request, "http://localhost").searchParams.get("cwd")).toBe("/outside")
+    })
+
     it("keeps unsaved edits until a cross-root markdown link is confirmed", async () => {
       function Workspace() {
         const [activeWorkspacePanel, openWorkspacePanel] = useState<string | null>(null)
