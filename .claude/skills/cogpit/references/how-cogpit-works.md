@@ -88,6 +88,8 @@
   without worktrees, session details or scheduled tasks, and no speed, context
   or goal controls. Do not send them to a panel they cannot see. They are
   often not developers: answer in plain words.
+- The sidebar keeps **All projects** selected when you open a session, so you
+  can switch between sessions from different projects without resetting the list.
 - Search in the sidebar (the magnifier in its header row opens the field) and in a
   project’s dashboard filters session names immediately.
   With at least two characters, **In conversations** also finds stored conversation

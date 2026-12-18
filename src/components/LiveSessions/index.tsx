@@ -142,7 +142,7 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
   const chatTarget = pendingSession
     ? `pending:${pendingSession.dirName}:${pendingSession.cwd ?? ""}`
     : activeSessionKey
-  // Follow navigation, while allowing an explicit scope choice in this chat.
+  // Follow navigation when focused. All projects remains selected across chats.
   // Inventory polling creates new objects without changing this identity.
   const followedChat = useRef<{ target: string; scope: string } | null>(null)
   useEffect(() => {
@@ -153,8 +153,8 @@ export const LiveSessions = memo(function LiveSessions({ activeSessionKey, activ
     if (!chatScope) return
     if (followedChat.current?.target === chatTarget && followedChat.current.scope === chatScope) return
     followedChat.current = { target: chatTarget, scope: chatScope }
-    setProjectScope(chatScope)
-  }, [chatTarget, chatScope, setProjectScope])
+    if (projectScope !== null && projectScope !== chatScope) setProjectScope(chatScope)
+  }, [chatTarget, chatScope, projectScope, setProjectScope])
   // Sessions another session started through Cogpit fold under it; a search lists every match on its own.
   const [groupCrewsSetting, setGroupCrews] = useLocalStorage<boolean>(
     useDeviceScopedKey("live-sessions-group-crews"),

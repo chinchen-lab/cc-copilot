@@ -265,7 +265,8 @@ afterEach(() => {
 })
 
 describe("LiveSessions committed-state synchronization", () => {
-  it("follows the open chat across projects while preserving manual scope changes until navigation", async () => {
+  it("keeps All projects selected while switching chats across projects", async () => {
+    mocks.projectScope = "me/app"
     const app = { ...session("app"), dirName: "-home-me-app", cwd: "/home/me/app" }
     const lib = { ...session("lib"), dirName: "-home-me-lib", cwd: "/home/me/lib" }
     writeCachedList(activeSessionsCacheKey(null), [app, lib])
@@ -282,8 +283,14 @@ describe("LiveSessions committed-state synchronization", () => {
     expect(screen.getByRole("button", { name: "Choose a project to focus on" })).toBeInTheDocument()
 
     rerender(<LiveSessions activeSessionKey={`${lib.dirName}/${lib.fileName}`} onSelectSession={select} />)
-    expect(screen.getByRole("button", { name: "Focused on me/lib. Change project" })).toBeInTheDocument()
-    expect(screen.queryByTestId("card-app")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Choose a project to focus on" })).toHaveTextContent("All projects")
+    expect(screen.getByTestId("card-lib")).toHaveAttribute("data-active", "true")
+    expect(screen.getByTestId("card-app")).toBeInTheDocument()
+
+    rerender(<LiveSessions activeSessionKey={`${app.dirName}/${app.fileName}`} onSelectSession={select} />)
+    expect(screen.getByTestId("card-app")).toHaveAttribute("data-active", "true")
+    expect(screen.getByTestId("card-lib")).toBeInTheDocument()
+    expect(localStorage.getItem("live-sessions-project-scope")).toBe("null")
   })
 
   it("waits for the inventory before following a restored chat", async () => {
@@ -296,6 +303,7 @@ describe("LiveSessions committed-state synchronization", () => {
   })
 
   it("groups an open worktree with its parent and follows a new session before it is listed", () => {
+    mocks.projectScope = "me/previous"
     const { rerender } = renderLive(<LiveSessions activeSessionKey="worktree/old.jsonl" activeProject={{ dirName: "worktree", cwd: "/home/me/app/.worktrees/feature" }} onSelectSession={vi.fn()} />)
     expect(mocks.setProjectScope).toHaveBeenLastCalledWith("me/app")
     rerender(<LiveSessions activeSessionKey={null} pendingSession={{ dirName: "-home-me-lib", cwd: "/home/me/lib" }} onSelectSession={vi.fn()} />)
