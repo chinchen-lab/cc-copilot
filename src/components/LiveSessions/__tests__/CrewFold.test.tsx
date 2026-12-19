@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { projectDirNameFor } from "@/lib/agents"
 import { CrewFold } from "../CrewFold"
 import type { MemberStatus } from "../crew"
 import type { ActiveSessionInfo } from "../types"
@@ -62,5 +63,11 @@ describe("CrewFold", () => {
     const members = Array.from({ length: 200 }, (_, index) => row(`m-${index}`, "host", index + 1))
     const { statusOf } = renderFold(members, {})
     expect(statusOf).toHaveBeenCalledTimes(200)
+  })
+
+  it("shows each crew member's provider icon", () => {
+    const codexWorker = { ...row("worker", "host", 1), dirName: projectDirNameFor("codex", "/work") }
+    renderFold([codexWorker], { worker: { state: "working" } })
+    expect(document.querySelector('[data-crew-member="worker"] [data-session-provider="codex"]')).not.toBeNull()
   })
 })

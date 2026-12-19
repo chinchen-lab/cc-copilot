@@ -1464,7 +1464,6 @@ export const zhTW: Readonly<Record<string, string>> = {
   "Copy network URL": "複製網路網址",
   "Help & docs": "說明與文件",
   "Documentation": "說明文件",
-  "Report an issue": "回報問題",
   "CC-Copilot v{0} release notes": "CC-Copilot v{0} 版本說明",
   "an older build": "較舊版本",
   "1 update": "1 個更新",

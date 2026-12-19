@@ -39,6 +39,8 @@ bun run electron:package
 
 Desktop packages carry a release build of `cogpit-core` in `resources/bin/`. The packaging commands build it and stage it in `core-dist/<platform>-<arch>/` first (`bun run build:core --release --stage`); electron-builder refuses to package an app without it.
 
+Both renderers use the ES2021 target in `build/rendererTarget.ts`. Lower targets trigger an esbuild minification bug in xterm 6's mode-query handler, freezing Vim's display in production while development still works. `server/__tests__/build/terminalBundle.test.ts` builds the installed xterm dependency with each renderer's settings and checks that queries and subsequent output still parse.
+
 `bun run electron:package:signed` uses a local Developer ID and builds the host targets. It requires a paid Apple Developer account and signing credentials. The [release workflow](../.github/workflows/release.yml) builds the distribution artifacts for each supported platform.
 
 ### Portable self-hosted server

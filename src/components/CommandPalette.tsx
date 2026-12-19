@@ -4,7 +4,6 @@ import { defaultFilter, useCommandState } from "cmdk"
 import {
   BarChart3,
   BookOpen,
-  Bug,
   ChevronsDownUp,
   ChevronsUpDown,
   Code2,
@@ -47,7 +46,7 @@ import {
 } from "@/components/ui/command"
 import { Spinner } from "@/components/ui/Spinner"
 import { DEVICE_SWITCH_COMMANDS, shortcutLabel } from "@/lib/keybindings"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../shared/helpLinks"
+import { DOCUMENTATION_URL } from "../../shared/helpLinks"
 import { useReportFeature } from "@/hooks/useReportFeature"
 
 export interface CommandPaletteProject {
@@ -453,13 +452,6 @@ export function CommandPalette(props: CommandPaletteProps) {
       "keys hotkeys keybindings cheat sheet customize",
       Keyboard,
       props.onOpenKeyboardShortcuts,
-    ),
-    helpAction(
-      "report-issue",
-      t("Report an issue"),
-      "bug problem feedback support github",
-      Bug,
-      () => window.open(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer"),
     ),
   )
 

@@ -6,7 +6,7 @@ import { AppMenu } from "@/components/AppMenu"
 import { __resetCapabilitiesForTest, setMe } from "@/lib/capabilities"
 import { __resetIdentityForTest, setActiveIdentity } from "@/lib/device"
 import { NO_CAPABILITIES } from "../../../shared/contracts/identity"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../../shared/helpLinks"
+import { DOCUMENTATION_URL } from "../../../shared/helpLinks"
 
 const mocks = vi.hoisted(() => ({
   networkUrl: null as string | null,
@@ -182,11 +182,9 @@ describe("AppMenu", () => {
 
       await openMenu(user)
       expect(screen.getByText("Help & docs")).toBeInTheDocument()
+      expect(screen.queryByRole("menuitem", { name: "Report an issue" })).not.toBeInTheDocument()
       await user.click(screen.getByRole("menuitem", { name: "Documentation" }))
       expect(open).toHaveBeenCalledWith(DOCUMENTATION_URL, "_blank", "noopener,noreferrer")
-
-      await choose(user, "Report an issue")
-      expect(open).toHaveBeenCalledWith(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer")
     } finally {
       open.mockRestore()
     }

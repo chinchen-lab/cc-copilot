@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { render, screen } from "@testing-library/react"
+import { projectDirNameFor } from "@/lib/agents"
 import { SessionPreview } from "../SessionPreview"
 import type { ActiveSessionInfo } from "../types"
 
@@ -100,5 +101,11 @@ describe("SessionPreview prompts and project", () => {
   it("names the project when the list around it does not", () => {
     render(<SessionPreview session={makeSession()} projectLabel="me/app" />)
     expect(screen.getByText("me/app")).toBeInTheDocument()
+  })
+
+  it("shows the session's provider icon and name", () => {
+    const { container } = render(<SessionPreview session={makeSession({ dirName: projectDirNameFor("codex", "/work/app") })} />)
+    expect(container.querySelector('[data-session-provider="codex"]')).not.toBeNull()
+    expect(container.querySelector("[data-session-provider-label]")).toHaveTextContent("Codex")
   })
 })

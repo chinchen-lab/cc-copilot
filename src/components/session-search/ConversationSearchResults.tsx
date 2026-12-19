@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Archive, Sparkles } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { SessionProviderMark } from "@/components/LiveSessions/SessionProviderMark"
 import { useTranslation } from "@/hooks/useTranslation"
 import { formatRelativeTime, projectName } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -49,6 +50,14 @@ export function ConversationSearchResults({ response, onSelectSession, onOpenQuo
           <div key={result.sessionId} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex min-w-0 flex-col gap-1 px-3 pt-2.5 pb-1.5">
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                {result.dirName && (
+                  <SessionProviderMark
+                    dirName={result.dirName}
+                    showTitle
+                    className="size-3"
+                    iconClassName="size-3"
+                  />
+                )}
                 <span className="min-w-0 flex-1 truncate" title={result.cwd}>{projectName(result.cwd) || t("Unknown project")}</span>
                 {result.archived && <span className="inline-flex items-center gap-1"><Archive className="size-3" />{t("Archived")}</span>}
                 {date && <time dateTime={date} title={new Date(date).toLocaleString()}>{formatRelativeTime(date)}</time>}

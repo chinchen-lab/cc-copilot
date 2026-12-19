@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { Users } from "lucide-react"
 import { CommandPalette } from "@/components/CommandPalette"
 import { createCommandPaletteProps as createProps } from "./commandPaletteProps"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../../shared/helpLinks"
+import { DOCUMENTATION_URL } from "../../../shared/helpLinks"
 
 Element.prototype.scrollIntoView = vi.fn()
 
@@ -66,8 +66,8 @@ describe("CommandPalette", () => {
 
       await user.type(screen.getByRole("combobox", { name: "Search commands" }), "help")
 
-      expect(screen.getAllByRole("option").slice(0, 3).map((option) => option.textContent))
-        .toEqual(["Documentation", "Keyboard shortcuts", "Report an issue"])
+      expect(screen.getAllByRole("option").slice(0, 2).map((option) => option.textContent))
+        .toEqual(["Documentation", "Keyboard shortcuts"])
 
       await user.keyboard("{Enter}")
       expect(open).toHaveBeenCalledWith(DOCUMENTATION_URL, "_blank", "noopener,noreferrer")
@@ -77,21 +77,14 @@ describe("CommandPalette", () => {
     }
   })
 
-  it("opens the keyboard shortcuts and the issue tracker from help", async () => {
+  it("opens the keyboard shortcuts from help", async () => {
     const user = userEvent.setup()
-    const open = vi.spyOn(window, "open").mockReturnValue(null)
-    try {
-      const props = { ...createProps(), onOpenKeyboardShortcuts: vi.fn() }
-      render(<CommandPalette {...props} />)
+    const props = { ...createProps(), onOpenKeyboardShortcuts: vi.fn() }
+    render(<CommandPalette {...props} />)
 
-      await user.click(screen.getByText("Keyboard shortcuts"))
-      await user.click(screen.getByText("Report an issue"))
-
-      expect(props.onOpenKeyboardShortcuts).toHaveBeenCalledOnce()
-      expect(open).toHaveBeenCalledWith(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer")
-    } finally {
-      open.mockRestore()
-    }
+    expect(screen.queryByRole("option", { name: "Report an issue" })).not.toBeInTheDocument()
+    await user.click(screen.getByText("Keyboard shortcuts"))
+    expect(props.onOpenKeyboardShortcuts).toHaveBeenCalledOnce()
   })
 
   it("reopens the agent check when searched by what a newcomer would type", async () => {

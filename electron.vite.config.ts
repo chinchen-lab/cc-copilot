@@ -7,6 +7,7 @@ import { editionAliases } from "./build/editionAliases"
 import { VIEW_LIBRARY_IDS, viewLibraryAliases } from "./build/viewLibraryAliases"
 import { chunkFileNames, editionUiBanner, manualChunks } from "./build/manualChunks"
 import { themeBootstrap } from "./build/themeBootstrap"
+import { RENDERER_BUILD_TARGET } from "./build/rendererTarget"
 
 export default defineConfig({
   main: {
@@ -40,6 +41,7 @@ export default defineConfig({
     optimizeDeps: { exclude: VIEW_LIBRARY_IDS },
     root: ".",
     build: {
+      target: RENDERER_BUILD_TARGET,
       outDir: "out/renderer",
       sourcemap: false,
       rollupOptions: {

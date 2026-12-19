@@ -1,5 +1,6 @@
+import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog"
 import {
@@ -100,8 +101,24 @@ describe("KeyboardShortcutsDialog", () => {
     expect(getKeybinding("findInConversation")).toMatchObject({ key: "g", ctrlKey: true, altKey: true })
   })
 
-  it("renders a visible close button for pointer users", () => {
-    render(<KeyboardShortcutsDialog open onOpenChange={vi.fn()} />)
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
+  it.each(["Close", "Escape"])("removes the dialog and backdrop when dismissed with %s", async (method) => {
+    const user = userEvent.setup()
+    function Host() {
+      const [open, setOpen] = useState(true)
+      return <KeyboardShortcutsDialog open={open} onOpenChange={setOpen} />
+    }
+
+    render(<Host />)
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+
+    if (method === "Close") {
+      await user.click(screen.getByRole("button", { name: "Close" }))
+    } else {
+      await user.keyboard("{Escape}")
+    }
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="dialog-portal"]')).not.toBeInTheDocument()
+    })
   })
 })

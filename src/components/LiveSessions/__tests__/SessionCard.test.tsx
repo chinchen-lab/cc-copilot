@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { __installEditionUiForTest, __resetEditionUiForTest } from "@/edition/registry"
+import { AGENT_KINDS, projectDirNameFor } from "@/lib/agents"
+import { agentMarkColor, agentShortName } from "@/lib/agents/presentation"
+import { instanceDirName } from "../../../../shared/session/instances"
 import { SessionCard } from "../SessionCard"
 import type { ActiveSessionInfo, RunningProcess } from "../types"
 
@@ -196,6 +199,31 @@ describe("SessionCard", () => {
     expect(onResumeSession).toHaveBeenCalledWith("s1", "/work/app", "-work-app")
     fireEvent.click(screen.getByRole("button", { name: "Show 2 team agents" }))
     expect(onToggleTeammates).toHaveBeenCalledOnce()
+  })
+
+  it.each(AGENT_KINDS)("shows the %s provider icon on the card and names it in the preview", (kind) => {
+    renderCard({ dirName: projectDirNameFor(kind, "/work/app") })
+
+    const mark = document.querySelector(`[data-live-session] [data-session-provider="${kind}"]`) as HTMLElement | null
+    expect(mark).not.toBeNull()
+    expect(mark?.querySelector("svg")).not.toBeNull()
+
+    const brand = agentMarkColor(kind)
+    if (brand) {
+      expect(mark?.style.getPropertyValue("--mark")).toBe(brand)
+    } else {
+      expect(mark).toHaveClass("text-muted-foreground")
+    }
+
+    const preview = screen.getByTestId("preview")
+    expect(preview.querySelector("[data-session-provider-label]")).toHaveTextContent(agentShortName(kind))
+  })
+
+  it("resolves the provider icon through instance-scoped dirNames", () => {
+    const scoped = instanceDirName("work", projectDirNameFor("codex", "/work/app"))
+    renderCard({ dirName: scoped })
+
+    expect(document.querySelector('[data-live-session] [data-session-provider="codex"]')).not.toBeNull()
   })
 })
 

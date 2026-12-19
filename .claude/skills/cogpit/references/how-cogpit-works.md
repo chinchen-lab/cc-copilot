@@ -67,10 +67,14 @@
 - Panels beside the chat show the files you changed per turn, git worktrees,
   terminals and project scripts, the [Browser panel](browser.md), and
   integrations such as GitHub pull requests, ClickUp, Vercel and Cloudflare.
+  The integrated terminal supports interactive full-screen tools such as Vim.
+  In their alternate screen, ordinary keys and Ctrl shortcuts go to the tool;
+  macOS Command shortcuts remain available to the app.
 - The file workspace reads folders one level at a time, including empty folders.
   Its ignored-files toggle includes ignored files in both the tree and search.
-  In the browser, the File changes panel opens files and Git diffs in Project
-  files. On mobile, these actions switch to the workspace tab and close the
+  Each file in the File changes panel shows buttons to expand the session diff,
+  open the file and view the Git diff. The browser opens files and Git diffs in
+  Project files. On mobile, these actions switch to the workspace tab and close the
   File changes sheet. The local desktop app follows its editor preference.
   The path field opens relative or absolute file paths, including files outside
   the project. Suggestions list one directory at a time; Tab completes a path,

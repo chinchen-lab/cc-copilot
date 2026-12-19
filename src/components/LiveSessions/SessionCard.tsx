@@ -26,8 +26,9 @@ import { archivedReasonLabel, isUntitledSession, sessionHeadline } from "./sessi
 import { describeSessionRow } from "./sessionRowState"
 import { KillProcessButton } from "./KillProcessButton"
 import { SessionPreview } from "./SessionPreview"
+import { SessionProviderMark } from "./SessionProviderMark"
 import type { SessionRowProps } from "./SessionRow"
-import { STATUS_DOT } from "./statusDot"
+import type { STATUS_DOT } from "./statusDot"
 import { useHoverPrefetch } from "./useHoverPrefetch"
 import { CrewFold } from "./CrewFold"
 import type { CrewCounts, MemberStatus } from "./crew"
@@ -167,7 +168,7 @@ export const SessionCard = memo(function SessionCard({
           data-crew-lineage
           onClick={lineage.onOpenParent}
           aria-label={t("Open {0}, which started this session", { "0": lineage.parentTitle })}
-          className="flex min-w-0 items-center gap-1.5 rounded-t-lg px-2.5 pl-6 pt-2 text-left text-[0.6875rem] leading-tight outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 items-center gap-1.5 rounded-t-lg px-2.5 pl-8 pt-2 text-left text-[0.6875rem] leading-tight outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowUp className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="truncate text-foreground/90">{lineage.parentTitle}</span>
@@ -198,14 +199,7 @@ export const SessionCard = memo(function SessionCard({
           }
         >
         <span className="flex items-start gap-2">
-          <span className="mt-[7px] flex w-1.5 shrink-0 justify-center" aria-hidden="true">
-            {shownDot && (
-              <span
-                data-status-dot={shownDot}
-                className={cn("size-1.5 rounded-full", STATUS_DOT[shownDot])}
-              />
-            )}
-          </span>
+          <SessionProviderMark dirName={s.dirName} dot={shownDot} className="mt-[3px]" />
           <span
             className={cn(
               "line-clamp-1 flex-1 text-sm leading-snug",
@@ -215,7 +209,7 @@ export const SessionCard = memo(function SessionCard({
             {headline}
           </span>
         </span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-3.5 text-[0.6875rem] text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-[22px] text-[0.6875rem] text-muted-foreground">
           {projectEyebrow && (
             <span data-session-project className="flex min-w-0 items-center gap-1">
               <ProjectFavicon
@@ -287,7 +281,7 @@ export const SessionCard = memo(function SessionCard({
       {statusBoard && <SessionStatusLine board={statusBoard} />}
 
       {hasFooter && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2 pl-6">
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2 pl-8">
           {s.matchedPullRequestNumber ? (
             <Badge variant="outline" className="px-1">
               {t("Matched #")}{s.matchedPullRequestNumber}

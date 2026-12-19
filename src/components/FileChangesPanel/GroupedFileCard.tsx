@@ -85,7 +85,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
           : "border-border",
       )}
     >
-      <div className="group sticky top-0 z-10 flex w-full items-center rounded-t-lg bg-popover">
+      <div className="sticky top-0 z-10 flex w-full items-center rounded-t-lg bg-popover">
         <Button
           type="button"
           variant="ghost"
@@ -118,11 +118,20 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
           )}
         </Button>
         <div className="flex items-center gap-1.5 pr-2 shrink-0">
-          <Button type="button" variant="ghost" size="icon-xs" onClick={() => setDiffOpen(true)} title={t("View session file diff")} aria-label={t("View session file diff")}>
-            <Maximize2 data-icon="icon" />
-          </Button>
           {file.subAgentId && <SubAgentIndicator agentId={file.subAgentId} />}
-          <div className="flex items-center gap-0.5 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 transition-opacity">
+          <div className="flex items-center gap-0.5">
+            <Tooltip>
+              <TooltipTrigger render={<Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setDiffOpen(true)}
+                  aria-label={t("View session file diff")}
+                />}>
+                  <Maximize2 data-icon="icon" />
+              </TooltipTrigger>
+              <TooltipContent>{t("View session file diff")}</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger render={<Button
                   type="button"
@@ -131,7 +140,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
                   onClick={() => openChangedFile(file.filePath)}
                   aria-label={t("Open file in editor")}
                 />}>
-                  <Code2 data-icon="inline-start" />
+                  <Code2 data-icon="icon" />
               </TooltipTrigger>
               <TooltipContent>{t("Open in editor")}</TooltipContent>
             </Tooltip>
@@ -143,7 +152,7 @@ export const GroupedFileCard = memo(function GroupedFileCard({ file, defaultOpen
                   onClick={() => openChangedFile(file.filePath, { mode: "diff" })}
                   aria-label={t("View git diff")}
                 />}>
-                  <GitCompareArrows data-icon="inline-start" />
+                  <GitCompareArrows data-icon="icon" />
               </TooltipTrigger>
               <TooltipContent>{t("View git diff")}</TooltipContent>
             </Tooltip>

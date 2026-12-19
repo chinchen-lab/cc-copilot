@@ -16,6 +16,7 @@ import type { AttentionGroups, AttentionItem } from "./attentionGroups"
 import { workingChip } from "./attentionGroups"
 import { sessionTitle, projectGroupKey } from "./sessionListView"
 import { SessionPreview } from "./SessionPreview"
+import { SessionProviderMark } from "./SessionProviderMark"
 import { KillProcessButton } from "./KillProcessButton"
 import { STATUS_DOT } from "./statusDot"
 import { useHoverPrefetch } from "./useHoverPrefetch"
@@ -145,7 +146,10 @@ function StripRow({
           }
         >
           <span className="flex items-center gap-1.5">
-            <span className={cn("size-1.5 shrink-0 rounded-full", dotClassName, compact && "ring-0")} aria-hidden="true" />
+            <SessionProviderMark
+              dirName={s.dirName}
+              dotClassName={cn(dotClassName, compact && "ring-1 ring-background")}
+            />
             <span className="min-w-0 flex-1 truncate text-xs leading-tight text-foreground">
               {sessionTitle(s, customName)}
             </span>

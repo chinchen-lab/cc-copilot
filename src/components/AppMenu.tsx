@@ -3,7 +3,6 @@ import {
   Activity,
   ArrowUpRight,
   BookOpen,
-  Bug,
   ChartColumn,
   Check,
   Globe,
@@ -36,7 +35,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { shortcutLabel } from "@/lib/keybindings"
 import { useSimpleView } from "@/lib/simpleView"
 import { copyToClipboard } from "@/lib/utils"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../shared/helpLinks"
+import { DOCUMENTATION_URL } from "../../shared/helpLinks"
 
 interface AppMenuProps {
   killing: boolean
@@ -151,10 +150,6 @@ export function AppMenu({
             <DropdownMenuItem onClick={onOpenKeyboardShortcuts}>
               <Keyboard />
               {t("Keyboard shortcuts")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => window.open(REPORT_ISSUE_URL, "_blank", "noopener,noreferrer")}>
-              <Bug />
-              {t("Report an issue")}
             </DropdownMenuItem>
             {update.status === "available" && (
               <DropdownMenuItem onClick={() => window.open(update.url, "_blank", "noopener,noreferrer")}>

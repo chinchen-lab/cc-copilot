@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../shared/helpLinks"
+import { DOCUMENTATION_URL } from "../shared/helpLinks"
 
 export interface AppMenuActions {
   openExternal(url: string): void
@@ -44,8 +44,6 @@ export function appMenuTemplate(platform: NodeJS.Platform, actions: AppMenuActio
       submenu: [
         { label: "Documentation", click: () => actions.openExternal(DOCUMENTATION_URL) },
         { label: "Keyboard Shortcuts", click: () => actions.openKeyboardShortcuts() },
-        { type: "separator" },
-        { label: "Report an Issue", click: () => actions.openExternal(REPORT_ISSUE_URL) },
       ],
     },
   ]

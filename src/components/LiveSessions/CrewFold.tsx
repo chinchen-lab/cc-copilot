@@ -7,6 +7,7 @@ import { formatRelativeTime } from "@/lib/format"
 import { workingChip } from "./attentionGroups"
 import { memberName, reportCounts, type CrewCounts, type MemberNeed, type MemberStatus } from "./crew"
 import { STATUS_DOT } from "./statusDot"
+import { SessionProviderMark } from "./SessionProviderMark"
 import type { ActiveSessionInfo } from "./types"
 
 /** Done members shown before the rest fold into a link. */
@@ -56,7 +57,7 @@ export function CrewFold({
   const summary = `Crew of ${counts.size}${counts.needsYou ? `, ${counts.needsYou} need you` : ""}${counts.working ? `, ${counts.working} working` : ""}`
 
   return (
-    <div data-crew-fold className="mx-3 mb-2 ml-[26px] border-t border-border/60 pt-1.5">
+    <div data-crew-fold className="mx-3 mb-2 ml-8 border-t border-border/60 pt-1.5">
       <button
         type="button"
         onClick={onToggle}
@@ -132,7 +133,13 @@ function FoldList({
                 isActive && "bg-accent",
               )}
             >
-              <span className={cn("size-1.5 shrink-0 rounded-full", memberDot(status))} aria-hidden="true" />
+              <SessionProviderMark
+                dirName={value.dirName}
+                dotClassName={memberDot(status)}
+                showTitle
+                className="size-3"
+                iconClassName="size-3"
+              />
               <span className="min-w-0 flex-1 truncate">
                 {name}
                 {reportsLabel && <span className="text-muted-foreground/70">{reportsLabel}</span>}

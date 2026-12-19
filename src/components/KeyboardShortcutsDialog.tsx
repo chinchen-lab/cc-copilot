@@ -42,7 +42,10 @@ export function KeyboardShortcutsDialog({ open, onOpenChange }: KeyboardShortcut
   useReportFeature("keyboard_shortcuts.open", open)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <KeyboardShortcutsDialogContent key={open ? "open" : "closed"} />
+      <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
+        {/* Keep the popup mounted while Base UI finishes its exit animation. */}
+        <KeyboardShortcutsDialogContent key={open ? "open" : "closed"} />
+      </DialogContent>
     </Dialog>
   )
 }
@@ -96,7 +99,7 @@ function KeyboardShortcutsDialogContent() {
   const groups = KEYBINDING_GROUPS
 
   return (
-    <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
+    <>
       <DialogHeader className="p-4 pb-3">
         <DialogTitle className="flex items-center gap-2">
           <Keyboard data-icon="inline-start" aria-hidden="true" className="size-4" />
@@ -196,6 +199,6 @@ function KeyboardShortcutsDialogContent() {
           })}
         </div>
       </ScrollArea>
-    </DialogContent>
+    </>
   )
 }

@@ -2,7 +2,6 @@
 import type { MenuItemConstructorOptions } from "electron"
 import { describe, expect, it, vi } from "vitest"
 import { appMenuTemplate } from "../appMenu"
-import { DOCUMENTATION_URL, REPORT_ISSUE_URL } from "../../shared/helpLinks"
 
 function helpMenu(platform: NodeJS.Platform, actions = { openExternal: vi.fn(), openKeyboardShortcuts: vi.fn() }) {
   const help = appMenuTemplate(platform, actions).find((menu) => menu.role === "help")
@@ -12,20 +11,17 @@ function helpMenu(platform: NodeJS.Platform, actions = { openExternal: vi.fn(), 
 }
 
 describe("appMenuTemplate", () => {
-  it("adds a Help menu with the docs, the shortcuts and the issue tracker", () => {
+  it("adds a Help menu with the project docs and keyboard shortcuts", () => {
     const { items, click, actions } = helpMenu("darwin")
 
     expect(items.filter((item) => item.label).map((item) => item.label))
-      .toEqual(["Documentation", "Keyboard Shortcuts", "Report an Issue"])
+      .toEqual(["Documentation", "Keyboard Shortcuts"])
 
     click("Documentation")
-    click("Report an Issue")
     click("Keyboard Shortcuts")
 
-    expect(actions.openExternal.mock.calls).toEqual([[DOCUMENTATION_URL], [REPORT_ISSUE_URL]])
+    expect(actions.openExternal.mock.calls).toEqual([["https://github.com/chinchen-lab/cc-copilot#readme"]])
     expect(actions.openKeyboardShortcuts).toHaveBeenCalledOnce()
-    expect(DOCUMENTATION_URL).toBe("https://github.com/gentritbiba/cogpit#readme")
-    expect(REPORT_ISSUE_URL).toBe("https://github.com/gentritbiba/cogpit/issues/new")
   })
 
   it("keeps Windows on a File menu without the macOS-only zoom role", () => {

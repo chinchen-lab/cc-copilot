@@ -9,6 +9,7 @@ import { editionAliases } from './build/editionAliases'
 import { VIEW_LIBRARY_IDS, viewLibraryAliases } from './build/viewLibraryAliases'
 import { chunkFileNames, editionUiBanner, manualChunks } from './build/manualChunks'
 import { themeBootstrap } from './build/themeBootstrap'
+import { RENDERER_BUILD_TARGET } from './build/rendererTarget'
 
 export default defineConfig({
   worker: { format: "es" },
@@ -34,6 +35,7 @@ export default defineConfig({
     ],
   },
   build: {
+    target: RENDERER_BUILD_TARGET,
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: { manualChunks, chunkFileNames },

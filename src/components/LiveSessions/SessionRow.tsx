@@ -10,10 +10,10 @@ import { cn } from "@/lib/utils"
 import { formatRelativeTime } from "@/lib/format"
 import { KillProcessButton } from "./KillProcessButton"
 import { SessionPreview } from "./SessionPreview"
+import { SessionProviderMark } from "./SessionProviderMark"
 import { getStatusColor } from "./sessionStatusPresentation"
 import { archivedReasonLabel, sessionTitle } from "./sessionListView"
 import { describeSessionRow } from "./sessionRowState"
-import { STATUS_DOT } from "./statusDot"
 import { useHoverPrefetch } from "./useHoverPrefetch"
 import type { ActiveSessionInfo, RunningProcess } from "./types"
 
@@ -130,11 +130,7 @@ export const SessionRow = memo(function SessionRow({
             />
           }
         >
-          <span className="flex w-1.5 shrink-0 items-center justify-center" aria-hidden="true">
-            {dotState && (
-              <span data-status-dot={dotState} className={cn("size-1.5 rounded-full", STATUS_DOT[dotState])} />
-            )}
-          </span>
+          <SessionProviderMark dirName={s.dirName} dot={dotState} />
           <span className="flex-1 truncate text-sm leading-tight text-foreground">{title}</span>
           {isTeammate && (
             <Badge variant="outline">

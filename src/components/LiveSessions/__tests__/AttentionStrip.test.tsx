@@ -1,6 +1,7 @@
 import * as React from "react"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { projectDirNameFor } from "@/lib/agents"
 import { AttentionStrip } from "../AttentionStrip"
 import type { ActiveSessionInfo, RunningProcess } from "../types"
 
@@ -116,6 +117,29 @@ describe("AttentionStrip working list", () => {
     expect(screen.getByText("Approve the plan")).toBeInTheDocument()
     expect(screen.getByText("Review plan")).toBeInTheDocument()
     expect(screen.queryByText("Thinking")).not.toBeInTheDocument()
+  })
+
+  it("shows each session's provider icon in both needs-you and working rows", () => {
+    const waiting = makeSession({
+      sessionId: "w-codex",
+      dirName: projectDirNameFor("codex", "/work/app"),
+      fileName: "w.jsonl",
+      firstUserMessage: "Approve codex plan",
+    })
+    const working = makeSession({
+      sessionId: "w-copilot",
+      dirName: projectDirNameFor("copilot", "/work/app"),
+      fileName: "c.jsonl",
+      firstUserMessage: "Run tests",
+    })
+    const { container } = renderWorking([working], {
+      groups: { needsYou: [{ session: waiting, reason: "plan" }], working: [working] },
+    })
+
+    expect(container.querySelector('[data-attention-session] [data-session-provider="codex"]')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /Working/ }))
+    expect(container.querySelector('[data-working-list] [data-session-provider="copilot"]')).not.toBeNull()
   })
 
   it("opens a session that needs Copilot plan review", () => {

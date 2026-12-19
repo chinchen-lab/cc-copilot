@@ -88,7 +88,6 @@ describe("interface language", () => {
       ["Help & docs", "說明與文件"],
       ["Documentation", "說明文件"],
       ["Keyboard shortcuts", "鍵盤快捷鍵"],
-      ["Report an issue", "回報問題"],
       ["Stop all agent processes", "停止所有代理程序"],
       ["Library", "收藏庫"],
       ["Status", "狀態"],

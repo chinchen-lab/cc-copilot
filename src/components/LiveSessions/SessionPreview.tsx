@@ -1,12 +1,15 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { Archive, Cpu, Folder, GitBranch, MessageSquare, Users } from "lucide-react"
 import { PullRequestChips } from "@/components/PullRequestChips"
+import { agentKindForDirName } from "@/lib/agents"
+import { agentShortName } from "@/lib/agents/presentation"
 import { cn } from "@/lib/utils"
 import { formatFileSize, formatRelativeTime } from "@/lib/format"
 import { resolveTurnCount } from "@/lib/turnCountCache"
 import { useDeviceId } from "@/contexts/DevicePaneContext"
 import { getStatusColor } from "./sessionStatusPresentation"
 import { archivedReasonLabel } from "./sessionListView"
+import { SessionProviderMark } from "./SessionProviderMark"
 import type { ActiveSessionInfo, RunningProcess } from "./types"
 
 interface SessionPreviewProps {
@@ -87,6 +90,10 @@ export function SessionPreview({
       )}
       <PullRequestChips pullRequests={s.pullRequests} layout="list" />
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+        <span data-session-provider-label className="flex items-center gap-1">
+          <SessionProviderMark dirName={s.dirName} className="size-2.5" iconClassName="size-2.5" />
+          {agentShortName(agentKindForDirName(s.dirName))}
+        </span>
         {s.gitBranch && (
           <span className="flex items-center gap-0.5">
             <GitBranch className="size-2.5" />
