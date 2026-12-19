@@ -1,5 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { lazy, Suspense, useState, type MutableRefObject, type ReactNode } from "react"
+import { lazy, Suspense, useState, type MutableRefObject } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dashboard } from "@/components/Dashboard"
@@ -57,14 +57,12 @@ interface ShellNavigation {
 interface PrimarySessionBrowserProps {
   navigation: ShellNavigation
   mobile?: boolean
-  headerActions?: ReactNode
 }
 
 /** Canonical primary session navigation shared by desktop and mobile shells. */
 export function PrimarySessionBrowser({
   navigation,
   mobile = false,
-  headerActions,
 }: PrimarySessionBrowserProps) {
   const { sessionSource, actions } = useSessionControls()
   const sessionCwd = useOpenSession((open) => (open ? open.cwd : null))
@@ -90,7 +88,6 @@ export function PrimarySessionBrowser({
       liveSessionsRefreshRef={navigation.liveSessionsRefreshRef}
       onPrefetchSession={navigation.onPrefetchSession}
       isMobile={mobile}
-      headerActions={headerActions}
     />
   )
 }
@@ -123,7 +120,7 @@ export function MissionControlView({ navigation, showProjectHistory = false }: {
       <div className="motion-session-enter flex min-h-0 flex-1 flex-col">
         {browsing || (showProjectHistory && state.dashboardProject) ? (
           <>
-            <div className="px-4 pt-12">
+            <div className="px-4 pt-3">
               <Button variant="ghost" size="sm" onClick={() => { navigation.onSelectProject(null); setBrowsing(false) }}>
                 <ArrowLeft data-icon="inline-start" /> {t(" Mission Control")}
               </Button>

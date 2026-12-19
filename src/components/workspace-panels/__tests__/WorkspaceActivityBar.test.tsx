@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Circle } from "lucide-react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { setLanguage } from "@/lib/i18n/language"
-import { cleanup } from "@testing-library/react"
 
 afterEach(() => { cleanup(); setLanguage("en") })
 import {
@@ -11,6 +11,8 @@ import {
   WorkspaceActivityBar,
   WorkspacePanelHost,
 } from "../WorkspaceActivityBar"
+import { builtInWorkspacePlugin } from "../builtInWorkspacePlugin"
+import { collectWorkspacePanels } from "@/plugin-api"
 import { DesktopWorkspacePanels } from "../DesktopWorkspacePanels"
 import type {
   RegisteredWorkspacePanel,
@@ -18,8 +20,40 @@ import type {
   WorkspacePanelProps,
 } from "@/plugin-api"
 
+const resizableMock = vi.hoisted(() => ({
+  setLayout: vi.fn(),
+}))
+
 vi.mock("@/components/ui/resizable", () => ({
-  ResizablePanelGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ResizablePanelGroup: ({
+    children,
+    groupRef,
+    disabled,
+    onLayoutChanged,
+  }: {
+    children: ReactNode
+    groupRef?: { current: { getLayout: () => Record<string, number>; setLayout: (layout: Record<string, number>) => void } | null }
+    disabled?: boolean
+    onLayoutChanged?: (layout: Record<string, number>) => void
+  }) => {
+    const prevDisabled = useRef(disabled)
+    if (groupRef) {
+      groupRef.current = {
+        getLayout: () => ({ "workspace-main": 55, "workspace-panel": 45 }),
+        setLayout: resizableMock.setLayout,
+      }
+    }
+    useLayoutEffect(() => {
+      if (prevDisabled.current && !disabled) {
+        // Simulates react-resizable-panels emitting a clamped maxSize layout during un-expand.
+        onLayoutChanged?.({ "workspace-main": 30, "workspace-panel": 70 })
+      } else if (!disabled && prevDisabled.current === disabled) {
+        onLayoutChanged?.({ "workspace-main": 55, "workspace-panel": 45 })
+      }
+      prevDisabled.current = disabled
+    }, [disabled, onLayoutChanged])
+    return <div>{children}</div>
+  },
   ResizablePanel: ({ children, hidden }: { children: ReactNode; hidden?: boolean }) => <div hidden={hidden}>{children}</div>,
   ResizableHandle: () => <div />,
 }))
@@ -64,15 +98,52 @@ const panels: RegisteredWorkspacePanel[] = [
 ]
 
 describe("WorkspaceActivityBar", () => {
-  it("translates right-side browser, config and plugin controls", () => {
+  it("translates header browser and Tools menu items", async () => {
+    const user = userEvent.setup()
     setLanguage("zh-TW")
-    render(<WorkspaceActivityBar panels={[{...panels[0],title:"Browser"}]} context={context} activePanelId={null} onTogglePanel={vi.fn()} actions={[
-      {id:"config",title:"Config",icon:Circle,active:false,onSelect:vi.fn()},
-      {id:"plugins",title:"Plugins",icon:Circle,active:false,onSelect:vi.fn()},
-    ]} />)
-    for (const name of ["設定", "外掛", "瀏覽器"]) expect(screen.getByRole("button", {name})).toBeInTheDocument()
+    render(
+      <WorkspaceActivityBar
+        panels={[{ ...panels[0], id: "cogpit.browser", title: "Browser" }]}
+        context={context}
+        activePanelId={null}
+        onTogglePanel={vi.fn()}
+        actions={[
+          { id: "config", title: "Config", icon: Circle, active: false, onSelect: vi.fn() },
+          { id: "plugins", title: "Plugins", icon: Circle, active: false, onSelect: vi.fn() },
+        ]}
+      />,
+    )
+    expect(screen.getByRole("button", { name: "瀏覽器" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "工具" }))
+    expect(await screen.findByRole("menuitem", { name: "設定" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "外掛" })).toBeInTheDocument()
   })
-  it("filters unavailable panels and reports the active selection", () => {
+
+  it("keeps Crew icon-only alongside Browser even when members need attention", () => {
+    const onTogglePanel = vi.fn()
+    const crew = { rootId: "root", size: 14, working: 3, needsYou: 2 }
+    render(
+      <WorkspaceActivityBar
+        panels={[
+          collectWorkspacePanels([builtInWorkspacePlugin]).find(panel => panel.id === "cogpit.crew")!,
+          { ...panels[1], id: "cogpit.browser", title: "Browser" },
+        ]}
+        context={{ ...context, crew }}
+        activePanelId="cogpit.crew"
+        onTogglePanel={onTogglePanel}
+      />,
+    )
+    const button = screen.getByRole("button", { name: "Crew", pressed: true })
+    expect(button.querySelector("svg")).toBeInTheDocument()
+    expect(button.textContent).toBe("")
+    expect(screen.getByRole("status", { name: "2 blocked · 3 running" })).toHaveClass("bg-warning")
+    fireEvent.click(button)
+    expect(onTogglePanel).toHaveBeenCalledWith("cogpit.crew")
+    expect(screen.getByRole("button", { name: "Browser" })).toBeInTheDocument()
+  })
+
+  it("puts non-primary panels behind Tools and excludes unavailable panels", async () => {
+    const user = userEvent.setup()
     const onTogglePanel = vi.fn()
     const filtered = [
       ...panels,
@@ -89,13 +160,15 @@ describe("WorkspaceActivityBar", () => {
       />,
     )
 
-    expect(screen.queryByRole("button", { name: "Hidden panel" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "First panel" })).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(screen.getByRole("button", { name: "Second panel" }))
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    expect(screen.queryByRole("menuitem", { name: "Hidden panel" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: /First panel.*Close/ })).toBeInTheDocument()
+    await user.click(screen.getByRole("menuitem", { name: "Second panel" }))
     expect(onTogglePanel).toHaveBeenCalledWith("test.second")
   })
 
-  it("renders global destinations with the same active treatment as panels", () => {
+  it("renders Home directly and places other global destinations in Tools", async () => {
+    const user = userEvent.setup()
     const openConfig = vi.fn()
     render(
       <WorkspaceActivityBar
@@ -104,47 +177,19 @@ describe("WorkspaceActivityBar", () => {
         activePanelId={null}
         onTogglePanel={vi.fn()}
         actions={[
-          { id: "mission", title: "Mission Control", icon: Circle, active: true, onSelect: vi.fn() },
+          { id: "mission-control", title: "Mission Control", icon: Circle, active: true, onSelect: vi.fn() },
           { id: "config", title: "Config", icon: Circle, active: false, onSelect: openConfig },
         ]}
       />,
     )
 
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveClass("bg-sidebar-primary")
-    fireEvent.click(screen.getByRole("button", { name: "Config" }))
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "true")
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Config" }))
     expect(openConfig).toHaveBeenCalledOnce()
   })
 
-  it("names its buttons under their icons when labelled, the shorter name where there is one", () => {
-    const openHome = vi.fn()
-    const onTogglePanel = vi.fn()
-    const rail = (labelled: boolean) => (
-      <WorkspaceActivityBar
-        panels={panels}
-        context={context}
-        activePanelId="test.first"
-        onTogglePanel={onTogglePanel}
-        labelled={labelled}
-        actions={[{ id: "mission", title: "Mission Control", label: "Home", icon: Circle, active: false, onSelect: openHome }]}
-      />
-    )
-    const { rerender } = render(rail(false))
-    expect(screen.queryByText("Home")).not.toBeInTheDocument()
-    expect(screen.queryByText("Second panel")).not.toBeInTheDocument()
-
-    rerender(rail(true))
-
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveTextContent("Home")
-    expect(screen.getByRole("button", { name: "Second panel" })).toHaveTextContent("Second panel")
-    expect(screen.getByRole("button", { name: "First panel" })).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(screen.getByText("Home"))
-    fireEvent.click(screen.getByText("Second panel"))
-    expect(openHome).toHaveBeenCalledOnce()
-    expect(onTogglePanel).toHaveBeenCalledExactlyOnceWith("test.second")
-  })
-
-  it("renders the footer slot at the end of the rail, after the panel buttons", () => {
+  it("renders the footer slot at the end of the header, after the Tools control", () => {
     render(
       <WorkspaceActivityBar
         panels={panels}
@@ -157,9 +202,9 @@ describe("WorkspaceActivityBar", () => {
 
     const rail = screen.getByRole("complementary", { name: "Workspace panels" })
     const footer = screen.getByRole("button", { name: "Dock control" })
-    const lastPanel = screen.getByRole("button", { name: "Second panel" })
+    const toolsButton = screen.getByRole("button", { name: "Tools" })
     expect(rail.lastElementChild).toContainElement(footer)
-    expect(lastPanel.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toolsButton.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("renders the rail with only a footer", () => {
@@ -224,7 +269,6 @@ describe("WorkspaceActivityBar", () => {
         openWorktreeSession: vi.fn(),
       },
       onClosePanel: vi.fn(),
-      onTogglePanel: vi.fn(),
     }
     const { rerender } = render(
       <DesktopWorkspacePanels {...props} activePanel={panels[0]} />,
@@ -246,20 +290,30 @@ describe("WorkspaceActivityBar", () => {
     function Layout() {
       const [expanded, setExpanded] = useState(false)
       return (
-        <DesktopWorkspacePanels
-          panels={panels} context={context} activePanel={panels[0]}
-          expanded={expanded} onToggleExpanded={() => setExpanded(!expanded)}
-          services={{
-            projectFilesRoot: "/repo", projectFilesRequest: null, projectFilesNavigationRef: { current: null }, backgroundAgents: [],
-            searchInputRef: { current: null }, addProjectContext: vi.fn(), addComposerContext: vi.fn(), jumpToTurn: vi.fn(),
-            toggleServer: vi.fn(), serversChanged: vi.fn(), loadSession: vi.fn(),
-            worktrees: { worktrees: [], loading: false, refetch: vi.fn() },
-            worktreeDirName: "test", openWorktreeSession: vi.fn(),
-          }}
-          onClosePanel={vi.fn()} onTogglePanel={vi.fn()}
-        >
-          <input aria-label="Composer" defaultValue="Unsent draft" />
-        </DesktopWorkspacePanels>
+        <>
+          <WorkspaceActivityBar
+            panels={panels}
+            context={context}
+            activePanelId={panels[0].id}
+            onTogglePanel={vi.fn()}
+            expanded={expanded}
+            onToggleExpanded={() => setExpanded(!expanded)}
+          />
+          <DesktopWorkspacePanels
+            panels={panels} context={context} activePanel={panels[0]}
+            expanded={expanded}
+            services={{
+              projectFilesRoot: "/repo", projectFilesRequest: null, projectFilesNavigationRef: { current: null }, backgroundAgents: [],
+              searchInputRef: { current: null }, addProjectContext: vi.fn(), addComposerContext: vi.fn(), jumpToTurn: vi.fn(),
+              toggleServer: vi.fn(), serversChanged: vi.fn(), loadSession: vi.fn(),
+              worktrees: { worktrees: [], loading: false, refetch: vi.fn() },
+              worktreeDirName: "test", openWorktreeSession: vi.fn(),
+            }}
+            onClosePanel={vi.fn()}
+          >
+            <input aria-label="Composer" defaultValue="Unsent draft" />
+          </DesktopWorkspacePanels>
+        </>
       )
     }
     render(<Layout />)
@@ -269,6 +323,7 @@ describe("WorkspaceActivityBar", () => {
     expect(screen.getByRole("button", { name: "Count 1" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Restore panel size" })).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(screen.getByRole("button", { name: "Restore panel size" }))
+    expect(resizableMock.setLayout).toHaveBeenLastCalledWith({ "workspace-main": 55, "workspace-panel": 45 })
     expect(screen.getByLabelText("Composer")).toBeVisible()
     expect(screen.getByLabelText("Composer")).toHaveValue("Unsent draft")
     expect(screen.getByRole("button", { name: "Count 1" })).toBeVisible()

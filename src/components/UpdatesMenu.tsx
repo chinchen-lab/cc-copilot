@@ -47,7 +47,7 @@ interface UpdatesMenuProps {
  * The CLIs belong to the host, so only someone who may change its config is
  * offered their updates.
  */
-export function UpdatesMenu({ side = "left", className }: UpdatesMenuProps) {
+export function UpdatesMenu({ side = "bottom", className }: UpdatesMenuProps) {
   const { t } = useTranslation()
   const can = useCan()
   const { update: cogpit, restarting, install } = useCogpitUpdate()

@@ -85,7 +85,7 @@ export function AppMenu({
         >
           <Settings data-icon="inline-start" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="left" align="end" sideOffset={6} className="w-64">
+        <DropdownMenuContent side="bottom" align="end" sideOffset={6} className="w-64">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onOpenCommandPalette}>
               <Search />

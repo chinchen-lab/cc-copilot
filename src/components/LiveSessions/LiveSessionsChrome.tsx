@@ -48,7 +48,7 @@ export function SessionSearchField({
   const { t } = useTranslation()
   return (
     <div
-      className="shrink-0 px-2 pb-2"
+      className="shrink-0 px-2 pt-2 pb-1"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget) && !searchQuery.trim()) onDismiss()
       }}

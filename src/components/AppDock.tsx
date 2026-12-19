@@ -81,7 +81,7 @@ export function AppDock({
           >
             <TerminalSquare data-icon="inline-start" />
           </TooltipTrigger>
-          <TooltipContent side="left">{t("Terminal")} ({terminalShortcut})</TooltipContent>
+          <TooltipContent side="bottom">{t("Terminal")} ({terminalShortcut})</TooltipContent>
         </Tooltip>
       )}
       <AppMenu

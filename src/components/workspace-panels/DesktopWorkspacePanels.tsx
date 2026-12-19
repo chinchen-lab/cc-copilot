@@ -16,11 +16,7 @@ import {
   BuiltInPanelServicesProvider,
   type BuiltInPanelServices,
 } from "./BuiltInPanelServices"
-import {
-  WorkspaceActivityBar,
-  WorkspacePanelHost,
-  type WorkspaceActivityAction,
-} from "./WorkspaceActivityBar"
+import { WorkspacePanelHost } from "./WorkspaceActivityBar"
 
 interface DesktopWorkspacePanelsProps {
   children: ReactNode
@@ -29,13 +25,7 @@ interface DesktopWorkspacePanelsProps {
   activePanel: RegisteredWorkspacePanel | null
   services: BuiltInPanelServices
   onClosePanel: () => void
-  onTogglePanel: (panelId: string) => void
-  actions?: readonly WorkspaceActivityAction[]
   expanded?: boolean
-  onToggleExpanded?: () => void
-  railFooter?: ReactNode
-  /** Names under the rail's icons. */
-  labelled?: boolean
 }
 
 function mainPanelDefaultSize(panelSize?: string): string {
@@ -52,85 +42,67 @@ export function DesktopWorkspacePanels({
   activePanel,
   services,
   onClosePanel,
-  onTogglePanel,
-  actions,
   expanded = false,
-  onToggleExpanded,
-  railFooter,
-  labelled,
 }: DesktopWorkspacePanelsProps) {
   useReportFeature(panelFeature(activePanel?.id), activePanel !== null)
   const group = useRef<GroupImperativeHandle | null>(null)
   const previousLayout = useRef<Record<string, number> | null>(null)
+  const wasExpanded = useRef(expanded)
   // Keep the split pane registered after its first use, so its host can retain visited tools.
   const [lastPanel, setLastPanel] = useState(activePanel)
   if (activePanel && activePanel !== lastPanel) setLastPanel(activePanel)
   const layoutPanel = activePanel ?? lastPanel
 
   useLayoutEffect(() => {
-    if (expanded || !previousLayout.current) return
-    group.current?.setLayout(previousLayout.current)
-    previousLayout.current = null
+    const previouslyExpanded = wasExpanded.current
+    wasExpanded.current = expanded
+    if (previouslyExpanded && !expanded && previousLayout.current) {
+      group.current?.setLayout(previousLayout.current)
+    }
   }, [expanded])
 
-  function toggleExpanded() {
-    if (!expanded) previousLayout.current = group.current?.getLayout() ?? null
-    onToggleExpanded?.()
-  }
-
   return (
-    <>
-      <ResizablePanelGroup
-        groupRef={group}
-        disabled={expanded || !activePanel}
-        orientation="horizontal"
-        className={cn("min-h-0 min-w-0 w-auto flex-1", !activePanel && "[&>#workspace-main]:grow!")}
+    <ResizablePanelGroup
+      groupRef={group}
+      disabled={expanded || !activePanel}
+      orientation="horizontal"
+      onLayoutChanged={(layout) => {
+        if (!expanded && !wasExpanded.current && activePanel) previousLayout.current = layout
+      }}
+      className={cn("min-h-0 min-w-0 w-auto flex-1", !activePanel && "[&>#workspace-main]:grow!")}
+    >
+      <ResizablePanel
+        id="workspace-main"
+        defaultSize={layoutPanel
+          ? mainPanelDefaultSize(layoutPanel.defaultSize)
+          : "100%"}
+        minSize={expanded ? "0%" : "320px"}
+        maxSize={expanded ? "0%" : "100%"}
       >
-        <ResizablePanel
-          id="workspace-main"
-          defaultSize={layoutPanel
-            ? mainPanelDefaultSize(layoutPanel.defaultSize)
-            : "100%"}
-          minSize={expanded ? "0%" : "320px"}
-          maxSize={expanded ? "0%" : "100%"}
-        >
-          <div className="h-full min-h-0" hidden={expanded} inert={expanded}>{children}</div>
-        </ResizablePanel>
+        <div className="h-full min-h-0" hidden={expanded} inert={expanded}>{children}</div>
+      </ResizablePanel>
 
-        {layoutPanel && (
-          <>
-            <ResizableHandle withHandle hidden={!activePanel || expanded} />
-            <ResizablePanel
-              id="workspace-panel"
-              hidden={!activePanel}
-              defaultSize={layoutPanel.defaultSize ?? "36%"}
-              minSize={expanded ? "100%" : layoutPanel.minSize ?? "300px"}
-              maxSize={expanded ? "100%" : layoutPanel.maxSize ?? "70%"}
-            >
-              <BuiltInPanelServicesProvider value={services}>
-                <WorkspacePanelHost
-                  panels={panels}
-                  context={context}
-                  activePanelId={activePanel?.id ?? null}
-                  onClosePanel={onClosePanel}
-                />
-              </BuiltInPanelServicesProvider>
-            </ResizablePanel>
-          </>
-        )}
-      </ResizablePanelGroup>
-
-      <WorkspaceActivityBar
-        panels={panels}
-        context={context}
-        activePanelId={activePanel?.id ?? null}
-        onTogglePanel={onTogglePanel}
-        actions={actions}
-        expanded={expanded}
-        onToggleExpanded={onToggleExpanded ? toggleExpanded : undefined}
-        footer={railFooter}
-        labelled={labelled}
-      />
-    </>
+      {layoutPanel && (
+        <>
+          <ResizableHandle withHandle hidden={!activePanel || expanded} />
+          <ResizablePanel
+            id="workspace-panel"
+            hidden={!activePanel}
+            defaultSize={layoutPanel.defaultSize ?? "36%"}
+            minSize={expanded ? "100%" : layoutPanel.minSize ?? "300px"}
+            maxSize={expanded ? "100%" : layoutPanel.maxSize ?? "70%"}
+          >
+            <BuiltInPanelServicesProvider value={services}>
+              <WorkspacePanelHost
+                panels={panels}
+                context={context}
+                activePanelId={activePanel?.id ?? null}
+                onClosePanel={onClosePanel}
+              />
+            </BuiltInPanelServicesProvider>
+          </ResizablePanel>
+        </>
+      )}
+    </ResizablePanelGroup>
   )
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { Users } from "lucide-react"
 import { DesktopWorkspace } from "../DesktopWorkspace"
 import type { DesktopAppShellProps } from "../desktopTypes"
@@ -30,17 +31,16 @@ vi.mock("@/contexts/SessionContext", async () => (await import("@/__tests__/sess
 }))
 
 vi.mock("@/components/session-browser", () => ({
-  SessionBrowser: ({ activeSessionKey, headerActions }: { activeSessionKey: string | null; headerActions?: ReactNode }) => (
+  SessionBrowser: ({ activeSessionKey }: { activeSessionKey: string | null }) => (
     <div data-testid="session-browser">
-      {headerActions}
       {activeSessionKey ?? "no-session"}
     </div>
   ),
 }))
 
-vi.mock("@/components/FloatingChrome", () => ({
-  FloatingChrome: ({ showSidebar }: { showSidebar: boolean }) => (
-    <div data-testid="floating-chrome">{showSidebar ? "sidebar-on" : "sidebar-off"}</div>
+vi.mock("@/components/SessionHeader", () => ({
+  SessionHeader: ({ showSession }: { showSession?: boolean }) => (
+    <div data-testid="session-header">{showSession === false ? "session-hidden" : "session-shown"}</div>
   ),
 }))
 
@@ -319,7 +319,7 @@ describe("DesktopWorkspace", () => {
 
     expect(await screen.findByTestId("config-browser")).toHaveTextContent("/fresh/session")
     expect(screen.queryByTestId("chat-area")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "false")
   })
 
   it("opens agent files from the dock", () => {
@@ -398,26 +398,26 @@ describe("DesktopWorkspace", () => {
     expect(screen.queryByTestId("session-browser")).not.toBeInTheDocument()
   })
 
-  it("floats the chrome over the main pane and ends the sidebar's header row with a hide button", () => {
+  it("places the session header and sidebar toggle in the single top header row", () => {
     setContexts({ session: makeSession() })
     const props = makeProps()
 
     render(<DesktopWorkspace {...props} />)
 
-    expect(screen.getByTestId("floating-chrome")).toHaveTextContent("sidebar-on")
-    const hide = within(screen.getByTestId("session-browser")).getByRole("button", { name: /Hide sidebar/ })
+    expect(screen.getByTestId("session-header")).toHaveTextContent("session-shown")
+    const hide = screen.getByRole("button", { name: /Hide sidebar/ })
     fireEvent.click(hide)
     expect(props.navigation.panels.handleToggleSidebar).toHaveBeenCalledOnce()
   })
 
-  it("tells the chrome when the sidebar is hidden", () => {
-    setContexts()
+  it("shows a Show sidebar toggle when the sidebar is hidden in a session", () => {
+    setContexts({ session: makeSession() })
     const props = makeProps()
     props.navigation.panels.showSidebar = false
 
     render(<DesktopWorkspace {...props} />)
 
-    expect(screen.getByTestId("floating-chrome")).toHaveTextContent("sidebar-off")
+    expect(screen.getByRole("button", { name: /Show sidebar/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Hide sidebar/ })).not.toBeInTheDocument()
   })
 
@@ -431,7 +431,8 @@ describe("DesktopWorkspace", () => {
     expect(screen.queryByTestId("session-browser")).not.toBeInTheDocument()
   })
 
-  it("shows one active workspace panel behind the right activity rail", () => {
+  it("keeps file panels in Tools and marks the active one for closing", async () => {
+    const user = userEvent.setup()
     setContexts({ session: makeSession() })
     const props = makeProps()
     props.project.currentCwd = "/workspace/current"
@@ -440,10 +441,14 @@ describe("DesktopWorkspace", () => {
 
     const { rerender } = render(<DesktopWorkspace {...props} />)
 
-    expect(screen.getByRole("button", { name: "Project files" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Worktrees" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "File changes" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByRole("button", { name: "Session details" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Project files" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "File changes" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    expect(await screen.findByRole("menuitem", { name: /File changes.*Close/ })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Worktrees" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Session details" })).toBeInTheDocument()
+    await user.click(screen.getByRole("menuitem", { name: "Project files" }))
+    expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.project-files")
     expect(screen.getByTestId("file-changes")).toBeInTheDocument()
     expect(screen.queryByTestId("stats-panel")).not.toBeInTheDocument()
 
@@ -454,7 +459,8 @@ describe("DesktopWorkspace", () => {
     expect(screen.getByTestId("stats-panel")).toBeInTheDocument()
   })
 
-  it("loads earlier pages in the Turns panel and jumps to a selected turn", () => {
+  it("loads earlier pages in the Turns panel and jumps to a selected turn", async () => {
+    const user = userEvent.setup()
     const recent = emptyTurn({ id: "recent", userMessage: "Recent prompt" })
     const earlier = emptyTurn({ id: "earlier", userMessage: "Earlier prompt" })
     const historyPaging = {
@@ -471,7 +477,8 @@ describe("DesktopWorkspace", () => {
     const props = makeProps()
     const view = render(<DesktopWorkspace {...props} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Turns" }))
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Turns" }))
     expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.turns")
     expect(historyPaging.loadMore).not.toHaveBeenCalled()
     props.navigation.panels.activeWorkspacePanel = "cogpit.turns"
@@ -502,15 +509,14 @@ describe("DesktopWorkspace", () => {
     expect(dispatch).toHaveBeenNthCalledWith(2, { type: "JUMP_TO_TURN", key: "earlier", sessionChangeKey: 2 })
   })
 
-  it("keeps only Mission Control as a top action in the activity rail", async () => {
+  it("keeps Home as the top action in the header bar", async () => {
     setContexts({ mainView: "mission" })
     const props = makeProps()
 
     render(<DesktopWorkspace {...props} />)
 
     expect(await screen.findByTestId("mission-control")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByRole("button", { name: "Mission Control" })).toHaveClass("bg-sidebar-primary")
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.queryByRole("button", { name: "Agent files" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Plugins" })).not.toBeInTheDocument()
   })
@@ -526,25 +532,28 @@ describe("DesktopWorkspace", () => {
       localStorage.clear()
     })
 
-    it("has a button for each edition view that asks for one, which opens and closes it", () => {
+    it("lists each edition view that asks for one in Tools, opening and closing it", async () => {
+      const user = userEvent.setup()
       __installEditionUiForTest({ mainViews: [view("connections", "Connections", true), view("reports", "Reports", false)] })
       setContexts({ session: makeSession() })
       const props = makeProps()
       const { rerender } = render(<DesktopWorkspace {...props} />)
-      expect(within(rail()).queryByRole("button", { name: "Reports" })).not.toBeInTheDocument()
+      await user.click(within(rail()).getByRole("button", { name: "Tools" }))
+      expect(screen.queryByRole("menuitem", { name: "Reports" })).not.toBeInTheDocument()
 
-      fireEvent.click(within(rail()).getByRole("button", { name: "Connections" }))
+      await user.click(await screen.findByRole("menuitem", { name: "Connections" }))
       expect(props.navigation.panels.openMainView).toHaveBeenCalledExactlyOnceWith("connections")
 
       setContexts({ mainView: "extension", extensionViewId: "connections" })
       rerender(<DesktopWorkspace {...props} navigation={{ ...props.navigation }} />)
-      const open = within(rail()).getByRole("button", { name: "Connections" })
-      expect(open).toHaveAttribute("aria-pressed", "true")
-      fireEvent.click(open)
+      await user.click(within(rail()).getByRole("button", { name: "Tools" }))
+      const open = await screen.findByRole("menuitem", { name: /Connections.*Close/ })
+      await user.click(open)
       expect(props.navigation.panels.closeMainView).toHaveBeenCalledOnce()
     })
 
-    it("is labelled in the simple view, without the panels about what a session is made of", () => {
+    it("hides detail panels from Tools in the simple view", async () => {
+      const user = userEvent.setup()
       localStorage.setItem("cogpit:simple-view", "1")
       setContexts({ session: makeSession() })
       const props = makeProps()
@@ -555,10 +564,11 @@ describe("DesktopWorkspace", () => {
 
       render(<DesktopWorkspace {...props} />)
 
-      expect(within(rail()).getByRole("button", { name: "Mission Control" })).toHaveTextContent("Home")
-      expect(within(rail()).getByRole("button", { name: "File changes" })).toHaveTextContent("File changes")
+      expect(within(rail()).getByRole("button", { name: "Home" })).toHaveTextContent("Home")
+      await user.click(within(rail()).getByRole("button", { name: "Tools" }))
+      expect(await screen.findByRole("menuitem", { name: "File changes" })).toBeInTheDocument()
       for (const name of ["Worktrees", "Session details", "Scheduled tasks"]) {
-        expect(within(rail()).queryByRole("button", { name })).not.toBeInTheDocument()
+        expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument()
       }
       expect(screen.queryByTestId("worktrees-panel")).not.toBeInTheDocument()
     })
@@ -586,10 +596,12 @@ describe("DesktopWorkspace", () => {
     const sidebar = screen.getByTestId("session-browser").parentElement
     fireEvent.click(screen.getByRole("button", { name: "Expand panel" }))
     expect(sidebar).toHaveClass("hidden")
+    expect(screen.queryByRole("button", { name: /Hide sidebar|Show sidebar/ })).not.toBeInTheDocument()
     expect(chat.closest("[hidden]")).not.toBeNull()
     expect(screen.getByTestId("file-changes")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Restore panel size" }))
     expect(sidebar).not.toHaveClass("hidden")
+    expect(screen.getByRole("button", { name: /Hide sidebar/ })).toBeInTheDocument()
     expect(chat.closest("[hidden]")).toBeNull()
     expect(screen.getByTestId("chat-area")).toBe(chat)
 
@@ -621,13 +633,15 @@ describe("DesktopWorkspace", () => {
   })
 
   it("opens worktrees inside the resizable workspace panel", async () => {
+    const user = userEvent.setup()
     setContexts({ session: makeSession() })
     const props = makeProps()
     props.navigation.panels.activeWorkspacePanel = "cogpit.worktrees"
 
     render(<DesktopWorkspace {...props} />)
 
-    expect(screen.getByRole("button", { name: "Worktrees" })).toHaveAttribute("aria-pressed", "true")
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    expect(await screen.findByRole("menuitem", { name: /Worktrees.*Close/ })).toBeInTheDocument()
     expect(await screen.findByTestId("worktrees-panel")).toBeInTheDocument()
     expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
   })

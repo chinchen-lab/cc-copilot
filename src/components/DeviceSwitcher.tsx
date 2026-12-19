@@ -102,7 +102,7 @@ export function DeviceSwitcher({ compact = false }: { compact?: boolean }) {
           )}
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent side={compact ? "bottom" : "left"} align="end" sideOffset={6} className="w-64">
+        <DropdownMenuContent side="bottom" align="end" sideOffset={6} className="w-64">
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t("Devices")}</DropdownMenuLabel>
 

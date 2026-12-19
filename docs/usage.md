@@ -39,23 +39,25 @@ before opening a conversation. Project cards show their paths and session counts
 including older projects outside the recent-session list. Use **Mission Control**
 above the history to return home, or **All projects** to open the full browser.
 
-The sidebar and mobile Sessions tab show live and recent sessions, with status and attention cues. Search by project, prompt, title, branch, or pull request. Enter `#157`, a project name plus `#157`, or a GitHub pull request URL to find sessions that created or worked on that PR. Sessions are one list of cards, newest first, shelved under "Today", "Yesterday", "Last 7 days", "Last 30 days" and "Older". Each card shows its project, title, last prompt, status, branch and turns; hover a card for the full first and latest prompts. The scope picker below the search box narrows the list to one project, where cards drop the project line and the picker shows how many sessions in other projects are waiting for you. **New session** starts one straight away, in the focused project or, across every project, the one you are in; the arrow beside it lists every project with the most recently used first and a folder browser at the bottom. "Load older sessions" at the end fetches beyond the newest ones.
+The desktop header keeps **Home**, the session menu, **Browser**, the **Crew** icon (amber for blocked members, green for running work, blue for unread results), and the three-dot **Tools** menu on one line above the conversation. Use the sidebar button beside **Home** to hide or show session history.
+
+The sidebar and mobile Sessions tab list sessions newest first without date dividers. Each row shows the title and age; hover a row for the full first and latest prompts, or expand **Crew** to see the sessions it started. Pick a project at the top to narrow the list to that project and see how many sessions in other projects are waiting for you. **New** starts a session in the focused project or the current project; the arrow beside it lists recent projects and lets you browse folders. "Load older sessions" at the end fetches beyond the newest ones. Search by project, prompt, title, branch, or pull request (`#157`, a project name plus `#157`, or a GitHub pull request URL).
 
 Opening, switching, or starting a chat automatically focuses the sidebar on that chat's project. Worktree sessions use their parent project's group. You can still choose **All projects** or another project in the scope picker: background refreshes preserve that choice until you navigate to another chat. With no chat open, the sidebar keeps its remembered scope for that device.
 
 On desktop, the left sidebar starts expanded in project and conversation views;
-the Mission Control home hides it. Click its compact wordmark to return home.
-Right workspace panels start collapsed until you select a
-tool from the right rail; a saved panel preference is restored on later visits.
+the Mission Control home hides it. Click **Home** in the header to return home.
+Right workspace panels start collapsed until you select **Browser**, **Crew**,
+or a tool from the **Tools** menu; a saved panel preference is restored on later visits.
 Opening a conversation with a crew does not automatically expand the Crew panel.
 
-Archive a finished session to keep the sidebar short: hover a row and use the archive button, or right-click it. Focus the sidebar on a project and right-click its name at the top to archive every idle session in that project at once. Archiving only hides the session from the list; the transcript is untouched, and the toast offers Undo. The archive toggle next to the search box lists archived sessions again, dimmed with an archive mark, and a search always looks through them. Archived sessions come back on their own when they get new activity, including a message sent from Cogpit. Sessions with no activity for two weeks are archived automatically; restoring one keeps it listed until you archive it again. The archive is stored on the server, so every device sees the same list.
+Archive a finished session to keep the sidebar short: hover a row and use the archive button, or right-click it. Focus the sidebar on a project and right-click its name at the top to archive every idle session in that project at once. Archiving only hides the session from the list; the transcript is untouched, and the toast offers Undo. **Show archived** in **Session list options** lists archived sessions again, dimmed with an archive mark, and a search always looks through them. Archived sessions come back on their own when they get new activity, including a message sent from Cogpit. Sessions with no activity for two weeks are archived automatically; restoring one keeps it listed until you archive it again. The archive is stored on the server, so every device sees the same list.
 
 The timeline contains messages, expandable thinking blocks, tool calls, diffs, and compaction markers. Images and videos that an agent references with markdown image syntax render inline: images open in a zoomable viewer, and `mp4`, `m4v`, `webm` and `mov` files play with controls. Local files are served by the Cogpit server, so they show up on remote devices too. Expand a command to inspect its output. Adjacent shell calls share a card, and failures stay attached to the command that produced them.
 
 Work stays expanded while a turn is live. Completed turns fold behind a duration row. Each turn has a separate file summary. Cogpit virtualizes long transcripts so you can scroll through large sessions.
 
-Open **Turns** in the right toolbar or mobile workspace to list a conversation's turns. Earlier turns load automatically while the panel is open. Select a prompt in the list to jump to its turn, which is briefly outlined in the timeline.
+Open **Turns** in the **Tools** menu or mobile workspace to list a conversation's turns. Earlier turns load automatically while the panel is open. Select a prompt in the list to jump to its turn, which is briefly outlined in the timeline.
 
 Claude token streaming is on by default. For standalone deployments, set `CC_COPILOT_UI_STREAM_PARTIAL=0`, `false`, `off`, or `no` before launching to disable partial messages while keeping completed session updates. The existing `COGPIT_STREAM_PARTIAL` name remains supported, including in the desktop app.
 
@@ -102,7 +104,7 @@ A file edit marked "Awaiting review" is a proposal. Its proposed change and resu
 
 Claude Code and Codex sessions use Cogpit's history graph and file-operation reversal for undo, redo, and branches. Copilot uses native fork and rewind, with optional file restoration and no redo. Review the restoration controls before rewinding work.
 
-The Worktrees panel in the right rail lists active git worktrees, whether they have uncommitted changes, commits ahead, and linked sessions. It also offers PR creation and cleanup controls.
+The Worktrees panel in the **Tools** menu lists active git worktrees, whether they have uncommitted changes, commits ahead, and linked sessions. It also offers PR creation and cleanup controls.
 
 ## Browser, terminal, and file editor
 

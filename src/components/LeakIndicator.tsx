@@ -51,7 +51,7 @@ export function LeakIndicator({ onReview }: { onReview: () => void }) {
           </span>
         )}
       </TooltipTrigger>
-      <TooltipContent side="left" className="p-3">
+      <TooltipContent side="bottom" className="p-3">
         {hasLeaks ? (
           <div className="flex min-w-56 flex-col gap-2">
             <div className="text-xs font-medium">

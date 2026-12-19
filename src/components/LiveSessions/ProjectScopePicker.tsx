@@ -14,6 +14,7 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { projectName } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import type { ProjectScopeOption } from "./projectScope"
@@ -34,8 +35,6 @@ interface ProjectScopePickerProps {
   onArchiveIdle?: () => void
   /** Actions beside the picker, such as starting a new session. */
   children?: ReactNode
-  /** Layout for the row the picker heads, which on desktop is also the window's drag strip. */
-  className?: string
 }
 
 function plural(count: number, noun: string): string {
@@ -92,11 +91,14 @@ export function ProjectScopePicker({
   archivableCount,
   onArchiveIdle,
   children,
-  className,
 }: ProjectScopePickerProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const focusedLabel = focused?.customName ?? value
+  const folder = value && projectName(value)
+  const compactLabel = folder && !options.some((option) => option.key !== value && (option.customName ?? projectName(option.key)) === folder)
+    ? folder
+    : value
   const summary = value === null
     ? `${plural(options.length, "project")}, ${plural(totalSessions, "session")}${crewCount > 0 ? ` · ${plural(crewCount, "crew")}` : ""}`
     : focusedSummary(focused)
@@ -110,7 +112,7 @@ export function ProjectScopePicker({
     <PopoverTrigger
       aria-label={value === null ? t("Choose a project to focus on") : t("Focused on {0}. Change project", { "0": focusedLabel })}
       title={summary}
-      className="electron-no-drag flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+      className="electron-no-drag flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
     >
       {value === null ? (
         <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -122,7 +124,7 @@ export function ProjectScopePicker({
         />
       )}
       <span className="truncate text-sm font-medium text-foreground">
-        {value === null ? t("All projects") : focusedLabel}
+        {value === null ? t("All projects") : focused?.customName ?? compactLabel}
       </span>
       {elsewhere > 0 && (
         <WaitingCount
@@ -130,7 +132,7 @@ export function ProjectScopePicker({
           label={elsewhere === 1
             ? t("1 session in another project is waiting for you")
             : t("{0} sessions in other projects are waiting for you", { "0": elsewhere })}
-          className="rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[0.6875rem]"
+          className="rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[11px]"
         />
       )}
       <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -138,7 +140,7 @@ export function ProjectScopePicker({
   )
 
   return (
-    <div className={cn("flex h-12 shrink-0 items-center gap-0.5 px-2", className)}>
+    <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border/60 px-2">
       <Popover open={open} onOpenChange={setOpen}>
         {focused && onRenameProject ? (
           <ProjectContextMenu

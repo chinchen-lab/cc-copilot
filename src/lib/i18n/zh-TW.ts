@@ -2182,5 +2182,10 @@ export const zhTW: Readonly<Record<string, string>> = {
   "{0} passed": "{0} 項通過",
   "{0} failed": "{0} 項失敗",
   "{0} skipped": "{0} 項略過",
-  "{0} unverified": "{0} 項未驗證"
+  "{0} unverified": "{0} 項未驗證",
+  "{0} blocked": "{0} 個等待處理",
+  "{0} running": "{0} 個執行中",
+  "{0} finished, unread": "{0} 個已完成未讀",
+  "{0} active": "{0} 個進行中",
+  "Stop the session before archiving it": "封存前請先停止此對話"
 }

@@ -210,7 +210,7 @@ export function TokenUsageIndicator({ agentKind = DEFAULT_AGENT_KIND }: { agentK
             {primary.text}
           </span>
       </TooltipTrigger>
-      <TooltipContent side="left" className="p-3">
+      <TooltipContent side="bottom" className="p-3">
         <TokenUsageDetails usage={usage} />
       </TooltipContent>
     </Tooltip>

@@ -1,10 +1,17 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useEffect, useState, type ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
-import { Maximize2, Minimize2 } from "lucide-react"
+import { Ellipsis, Maximize2, Minimize2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { BUILT_IN_WORKSPACE_PANEL_IDS as ids } from "@/plugins/builtInPanelIds"
 import { cn } from "@/lib/utils"
 import type {
   RegisteredWorkspacePanel,
@@ -17,86 +24,22 @@ interface WorkspaceActivityBarProps {
   activePanelId: string | null
   onTogglePanel: (panelId: string) => void
   actions?: readonly WorkspaceActivityAction[]
+  sidebarControl?: ReactNode
+  sessionHeader?: ReactNode
   expanded?: boolean
   onToggleExpanded?: () => void
-  /** Pinned to the rail's bottom: what belongs to the app rather than a panel. */
+  /** App-wide controls at the end of the header. */
   footer?: ReactNode
-  /** Names under the icons, for a rail with few buttons. */
-  labelled?: boolean
 }
 
 export interface WorkspaceActivityAction {
   id: string
   title: string
-  /** Shorter than the title, for under the icon. */
+  /** Shorter than the title, for compact buttons. */
   label?: string
   icon: LucideIcon
   active: boolean
   onSelect: () => void
-}
-
-function ActivityBarButton({
-  title,
-  label,
-  icon: Icon,
-  active,
-  onClick,
-  children,
-}: {
-  title: string
-  label?: string
-  icon: LucideIcon
-  active: boolean
-  onClick: () => void
-  children?: ReactNode
-}) {
-  const { t } = useTranslation()
-  if (label) {
-    return (
-      <button
-        type="button"
-        aria-label={t(title)}
-        aria-pressed={active}
-        onClick={onClick}
-        className={cn(
-          "relative flex w-full flex-col items-center gap-1 rounded-lg py-2 text-[11px] leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-          active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-        )}
-      >
-        <span className="relative">
-          <Icon className="size-[18px]" aria-hidden />
-          {children}
-        </span>
-        <span className="max-w-full truncate px-0.5">{t(label)}</span>
-      </button>
-    )
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={(
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t(title)}
-            aria-pressed={active}
-            onClick={onClick}
-            className={cn(
-              "relative rounded-md",
-              active
-                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 hover:text-sidebar-primary-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          />
-        )}
-      >
-        <Icon data-icon="inline-start" />
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="left">{t(title)}</TooltipContent>
-    </Tooltip>
-  )
 }
 
 export function availableWorkspacePanels(
@@ -112,75 +55,119 @@ export function WorkspaceActivityBar({
   activePanelId,
   onTogglePanel,
   actions = [],
+  sidebarControl,
+  sessionHeader,
   expanded = false,
   onToggleExpanded,
   footer,
-  labelled = false,
 }: WorkspaceActivityBarProps) {
   const { t } = useTranslation()
   const available = availableWorkspacePanels(panels, context)
-  if (available.length === 0 && actions.length === 0 && !footer) return null
-
+  const home = actions.find((action) => action.id === "mission-control")
+  const destinations = actions.filter((action) => action !== home)
+  const tools = available.filter((panel) => panel.id !== ids.browser && panel.id !== ids.crew)
+  const browser = available.find((panel) => panel.id === ids.browser)
+  const BrowserIndicator = browser?.indicator
+  const crew = available.find((panel) => panel.id === ids.crew)
+  const CrewIndicator = crew?.indicator
+  if (!available.length && !actions.length && !footer && !sessionHeader && !sidebarControl) return null
   return (
     <aside
       aria-label={t("Workspace panels")}
-      className={cn(
-        "electron-no-drag flex shrink-0 flex-col items-center gap-1 border-l bg-sidebar py-2 text-sidebar-foreground",
-        labelled ? "w-[5.25rem] px-1.5" : "w-11",
-      )}
+      className="electron-drag window-inset-start window-inset-end flex h-10 shrink-0 items-center gap-0.5 border-b bg-canvas px-2"
     >
-      {activePanelId && onToggleExpanded && (
-        <>
-          <ActivityBarButton
-            title={expanded ? "Restore panel size" : "Expand panel"}
-            icon={expanded ? Minimize2 : Maximize2}
-            active={expanded}
-            onClick={onToggleExpanded}
-          />
-          <div aria-hidden className="my-1 h-px w-6 bg-sidebar-border" />
-        </>
+      {sidebarControl}
+      {home && (
+        <Button
+          aria-label={t("Home")}
+          title={t("Home")}
+          className="electron-no-drag shrink-0 text-muted-foreground hover:text-foreground"
+          size="sm"
+          variant={home.active ? "secondary" : "ghost"}
+          aria-pressed={home.active}
+          onClick={home.onSelect}
+        >
+          <home.icon data-icon="inline-start" />
+          <span className="hidden lg:inline">{t("Home")}</span>
+        </Button>
       )}
-      {actions.map((action) => (
-        <ActivityBarButton
-          key={action.id}
-          title={action.title}
-          label={labelled ? action.label ?? action.title : undefined}
-          icon={action.icon}
-          active={action.active}
-          onClick={action.onSelect}
-        />
-      ))}
-
-      {!labelled && actions.length > 0 && available.length > 0 && (
-        <div aria-hidden className="my-1 h-px w-6 bg-sidebar-border" />
-      )}
-
-      {available.map((panel) => {
-        const active = panel.id === activePanelId
-        const badge = panel.badge?.(context)
-        const Indicator = panel.indicator
-        return (
-          <ActivityBarButton
-            key={panel.id}
-            title={panel.title}
-            label={labelled ? panel.title : undefined}
-            icon={panel.icon}
-            active={active}
-            onClick={() => onTogglePanel(panel.id)}
+      {sidebarControl && <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-border" />}
+      {sessionHeader ?? <div className="flex-1" />}
+      <div className="electron-no-drag flex items-center gap-0.5">
+        {crew && context.crew && (
+          <Button
+            className="relative"
+            size="icon-sm"
+            variant={activePanelId === crew.id ? "secondary" : "ghost"}
+            aria-label={t(crew.title)}
+            title={t(crew.title)}
+            aria-pressed={activePanelId === crew.id}
+            onClick={() => onTogglePanel(crew.id)}
           >
-            {Indicator ? (
-              <Indicator {...panel.indicatorProps} context={context} active={active} />
-            ) : badge !== null && badge !== undefined && (
-              <Badge className="absolute -right-1 -top-1 min-w-4 px-1 text-[0.5625rem]" variant="secondary">
-                {badge}
-              </Badge>
-            )}
-          </ActivityBarButton>
-        )
-      })}
-
+            <crew.icon aria-hidden="true" />
+            {CrewIndicator && <CrewIndicator {...crew.indicatorProps} context={context} active={activePanelId === crew.id} />}
+          </Button>
+        )}
+        {browser && (
+          <Button
+            size="sm"
+            variant={activePanelId === browser.id ? "secondary" : "ghost"}
+            aria-label={t(browser.title)}
+            title={t(browser.title)}
+            aria-pressed={activePanelId === browser.id}
+            className="relative max-xl:size-8 max-xl:px-0"
+            onClick={() => onTogglePanel(browser.id)}
+          >
+            <browser.icon data-icon="inline-start" />
+            <span className="hidden xl:inline">{t(browser.title)}</span>
+            {BrowserIndicator && <BrowserIndicator {...browser.indicatorProps} context={context} active={activePanelId === browser.id} />}
+          </Button>
+        )}
+        {activePanelId && onToggleExpanded && (
+          <Button
+            size="icon-sm"
+            variant={expanded ? "secondary" : "ghost"}
+            aria-label={t(expanded ? "Restore panel size" : "Expand panel")}
+            title={t(expanded ? "Restore panel size" : "Expand panel")}
+            aria-pressed={expanded}
+            onClick={onToggleExpanded}
+          >
+            {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          </Button>
+        )}
+        {(tools.length > 0 || destinations.length > 0) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button size="icon-sm" variant="ghost" aria-label={t("Tools")} title={t("Tools")} />}
+            >
+              <Ellipsis />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t("Tools")}</DropdownMenuLabel>
+                {tools.map((panel) => (
+                  <DropdownMenuItem key={panel.id} onClick={() => onTogglePanel(panel.id)}>
+                    <panel.icon />
+                    {t(panel.title)}
+                    {activePanelId === panel.id && <span className="ml-auto text-xs">{t("Close")}</span>}
+                  </DropdownMenuItem>
+                ))}
+                {destinations.map((action) => (
+                  <DropdownMenuItem key={action.id} onClick={action.onSelect}>
+                    <action.icon />
+                    {t(action.title)}
+                    {action.active && <span className="ml-auto text-xs">{t("Close")}</span>}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
       {footer && (
-        <div className="mt-auto flex flex-col items-center gap-1 text-muted-foreground">{footer}</div>
+        <div className="electron-no-drag flex items-center gap-0.5 border-l pl-1 text-muted-foreground">
+          {footer}
+        </div>
       )}
     </aside>
   )

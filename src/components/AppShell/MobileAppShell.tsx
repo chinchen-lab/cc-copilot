@@ -8,6 +8,7 @@ import { DeviceSwitcher } from "@/components/DeviceSwitcher"
 import { AgentCheckHost } from "@/components/AgentCheck/AgentCheckHost"
 import { FolderBrowserHost } from "@/components/FolderBrowserHost"
 import { MobileNav } from "@/components/MobileNav"
+import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
 import type { MobileTab } from "@/hooks/useSessionState"
 import { SessionInfoBar } from "@/components/SessionInfoBar"
 import { ThemeToggleButton } from "@/components/ThemeToggleButton"
@@ -40,6 +41,7 @@ export function MobileAppShell({
 }: MobileAppShellProps) {
   const { state, config } = useAppContext()
   const hasSession = useOpenSession((open) => open !== null)
+  const crew = useOpenSessionCrew(useOpenSession((open) => open?.sessionId ?? null))
   const [searchOpen, setSearchOpen] = useState(false)
   const { AccountControl } = useEditionUi()
   const extensionView = useMainView(state.mainView === "extension" ? state.extensionViewId : null)
@@ -120,7 +122,7 @@ export function MobileAppShell({
           inert={state.mobileTab !== "workspace"}
           className={cn("absolute inset-0 flex min-h-0 min-w-0 flex-col", state.mobileTab !== "workspace" && "hidden")}
         >
-          <MobileWorkspace navigation={navigation} sessionView={sessionView} project={project} chrome={chrome} active={state.mobileTab === "workspace"} />
+          <MobileWorkspace navigation={navigation} sessionView={sessionView} project={project} chrome={chrome} active={state.mobileTab === "workspace"} crew={crew} />
         </div>
 
         {extensionView && (
@@ -135,6 +137,7 @@ export function MobileAppShell({
       <MobileNav
         activeTab={state.mobileTab}
         onTabChange={changeTab}
+        crew={crew}
       />
 
       {chrome.undoDialog}

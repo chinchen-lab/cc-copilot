@@ -4,9 +4,11 @@ import type { LucideIcon } from "lucide-react"
 import { MessageSquare, FolderOpen, PanelsTopLeft } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { LiveIndicator } from "@/components/header-shared"
+import { CrewActivityDot } from "@/components/workspace-panels/CrewActivityDot"
 import { useSessionControls } from "@/contexts/SessionContext"
 import { hapticLight } from "@/lib/haptics"
 import type { MobileTab } from "@/hooks/useSessionState"
+import type { OpenSessionCrew } from "@/plugin-api"
 
 interface TabDefinition {
   id: MobileTab
@@ -17,6 +19,7 @@ interface TabDefinition {
 interface MobileNavProps {
   activeTab: MobileTab
   onTabChange: (tab: MobileTab) => void
+  crew?: OpenSessionCrew | null
 }
 
 const TAB_DEFINITIONS: TabDefinition[] = [
@@ -28,6 +31,7 @@ const TAB_DEFINITIONS: TabDefinition[] = [
 export const MobileNav = memo(function MobileNav({
   activeTab,
   onTabChange,
+  crew,
 }: MobileNavProps) {
   const { t } = useTranslation()
   const { isLive } = useSessionControls()
@@ -68,6 +72,7 @@ export const MobileNav = memo(function MobileNav({
               {tab.id === "chat" && isLive && !isActive && (
                 <LiveIndicator aria-label={t("Session is live")} className="absolute right-0.5 top-0.5 size-1.5 ring-2 ring-background" />
               )}
+              {tab.id === "workspace" && !isActive && <CrewActivityDot crew={crew} />}
             </div>
           </button>
         )

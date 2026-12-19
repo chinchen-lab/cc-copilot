@@ -255,12 +255,6 @@ export default function App() {
       dispatch({ type: "SET_MOBILE_TAB", tab: "workspace" })
     }
   }, [openWorkspacePanel, isMobile, dispatch])
-  const openCrewPanel = useCallback(
-    () => openProjectWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.crew),
-    [openProjectWorkspacePanel],
-  )
-  const crewPanelOpen = panels.activeWorkspacePanel === BUILT_IN_WORKSPACE_PANEL_IDS.crew
-    && (!isMobile || state.mobileTab === "workspace")
 
   const {
     processPanel,
@@ -1235,8 +1229,6 @@ export default function App() {
       onOpen={actions.handleDashboardSelect}
       handoffOpen={canHandoff && providerHandoffSessionId === currentSessionId}
       onHandoffOpenChange={handleProviderHandoffOpenChange}
-      crewOpen={crewPanelOpen}
-      onOpenCrew={openCrewPanel}
     >
       {composer}
     </ConversationComposer>
