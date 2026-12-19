@@ -18,6 +18,7 @@ import { CrewStartRows } from "./CrewStartRows"
 import { streamsSubagentOnRow } from "./LiveSubagentTranscript"
 import { startsCrewSession } from "@/lib/crewCommands"
 import { TurnWorkFold } from "./TurnWorkFold"
+import { TurnReview } from "./TurnReview"
 import { TurnChangedFiles } from "./TurnChangedFiles"
 import { BranchIndicator } from "@/components/BranchIndicator"
 import { TurnContextMenu } from "@/components/TurnContextMenu"
@@ -327,6 +328,7 @@ const TurnSectionInner = memo(function TurnSectionInner({
 
         <WindowedItems id="blocks" items={items} pinned={pinned} className="flex flex-col gap-1.5" />
 
+        {isTurnDone && turn.toolCalls.length + turn.subAgentActivity.length > 0 && <TurnReview turn={turn} edited={hasFileChanges} />}
         {isTurnDone && hasFileChanges && (
           <div data-scroll-anchor="">
             <TurnChangedFiles turn={turn} turnIndex={index} cwd={cwd} />

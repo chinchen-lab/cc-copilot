@@ -2175,5 +2175,13 @@ export const zhTW: Readonly<Record<string, string>> = {
   "{0} changed": "{0} 個變更",
   "New command": "新增指令",
   "New skill": "新增技能",
-  "New agent": "新增代理"
+  "New agent": "新增代理",
+  "Preview unavailable. Select Edit to view the HTML.": "無法預覽，請切換至編輯模式檢視 HTML。",
+  "Turn review": "回合檢查摘要",
+  "Check commands · {0}": "檢查指令 · {0}",
+  "No checks recorded": "未記錄檢查指令",
+  "{0} passed": "{0} 項通過",
+  "{0} failed": "{0} 項失敗",
+  "{0} skipped": "{0} 項略過",
+  "{0} unverified": "{0} 項未驗證"
 }

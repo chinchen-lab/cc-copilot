@@ -1,6 +1,7 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react"
 import { AlertTriangle, ArrowLeft, FileCode2, FolderTree, GitBranch, MessageSquarePlus, RefreshCw, Save, Search, X } from "lucide-react"
+import { HtmlFilePreview } from "@/components/HtmlFilePreview"
 import ReactMarkdown from "react-markdown"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -136,11 +137,10 @@ function gitStatusCode(file: GitStatusFile): string {
   return `${file.indexStatus}${file.workTreeStatus}`.trim() || "?"
 }
 
-const MARKDOWN_EXTENSIONS = new Set([".md", ".mdx", ".markdown"])
-
-function isMarkdownPath(path: string): boolean {
-  const dot = path.lastIndexOf(".")
-  return dot !== -1 && MARKDOWN_EXTENSIONS.has(path.slice(dot).toLowerCase())
+function previewKind(path: string | null) {
+  if (path && /\.html?$/i.test(path)) return "html"
+  if (path && /\.(md|mdx|markdown)$/i.test(path)) return "markdown"
+  return null
 }
 
 async function responseError(response: Response, fallback: string): Promise<string> {
@@ -433,8 +433,8 @@ export function ProjectFilesPanel({
     setSelectedPath(path)
     setMobileBrowse(false)
     if (mode === "edit") {
-      // Markdown reads best rendered; a caret target means the caller wants the source.
-      setViewMode(isMarkdownPath(path) && !line ? "preview" : "edit")
+      // A line target always opens the source.
+      setViewMode(previewKind(path) && !line ? "preview" : "edit")
       void loadFile(path, line)
       return
     }
@@ -611,7 +611,8 @@ export function ProjectFilesPanel({
 
   const selectedName = useMemo(() => selectedPath?.split("/").at(-1) ?? null, [selectedPath])
   const selectedGitFile = selectedPath ? changedFiles.get(selectedPath) : undefined
-  const selectedIsMarkdown = selectedPath !== null && isMarkdownPath(selectedPath)
+  const preview = previewKind(selectedPath)
+  const selectedIsMarkdown = preview === "markdown"
   const selectedIsMarp = useMemo(() => selectedIsMarkdown && isMarpMarkdown(content), [selectedIsMarkdown, content])
   const selectedNeedsHtmlPreview = useMemo(() => viewMode === "preview" && selectedIsMarkdown && !selectedIsMarp && needsHtmlMarkdownPreview(content), [viewMode, selectedIsMarkdown, selectedIsMarp, content])
   const fileStatusMark = useCallback((path: string): FileStatusMark | null => {
@@ -846,7 +847,7 @@ export function ProjectFilesPanel({
                   <p className="truncate text-xs font-medium" title={selectedPath}>{selectedName}</p>
                   <p className="truncate font-mono text-xs text-muted-foreground">{selectedPath}</p>
                 </div>
-                {(selectedGitFile || viewMode === "diff" || selectedIsMarkdown) && (
+                {(selectedGitFile || viewMode === "diff" || preview) && (
                   <ToggleGroup
                     aria-label={t("File view")}
                     value={[viewMode]}
@@ -859,7 +860,7 @@ export function ProjectFilesPanel({
                     spacing={0}
                   >
                     {(selectedGitFile || viewMode === "diff") && <ToggleGroupItem value="diff">{t("Diff")}</ToggleGroupItem>}
-                    {selectedIsMarkdown && <ToggleGroupItem value="preview">{t("Preview")}</ToggleGroupItem>}
+                    {preview && <ToggleGroupItem value="preview">{t("Preview")}</ToggleGroupItem>}
                     <ToggleGroupItem value="edit">{t("Edit")}</ToggleGroupItem>
                   </ToggleGroup>
                 )}
@@ -979,7 +980,10 @@ export function ProjectFilesPanel({
                     {t("Opening file…")}
                   </div>
                 )}
-                {!fileLoading && mtimeMs !== null && (viewMode === "preview" ? (
+                {!fileLoading && mtimeMs !== null && viewMode === "preview" && preview === "html" && (
+                  <HtmlFilePreview key={`${cwd}\0${selectedPath}`} cwd={cwd} file={selectedPath} content={content} />
+                )}
+                {!fileLoading && mtimeMs !== null && viewMode === "preview" && preview === "markdown" && (
                   <div
                     aria-label={t("Preview of {0}", { "0": selectedPath })}
                     className={cn("min-h-0 flex-1", selectedIsMarp || selectedNeedsHtmlPreview ? "flex flex-col" : "overflow-auto break-words px-6 py-4 text-sm")}
@@ -998,7 +1002,8 @@ export function ProjectFilesPanel({
                       </MarkdownLinkBaseDirContext.Provider>
                     )}
                   </div>
-                ) : (
+                )}
+                {!fileLoading && mtimeMs !== null && viewMode === "edit" && (
                   <HighlightedEditor
                     textareaRef={editorRef}
                     ariaLabel={`Editing ${selectedPath}`}
@@ -1015,7 +1020,7 @@ export function ProjectFilesPanel({
                     onKeyDown={handleEditorKeyDown}
                     onSelect={captureEditorSelection}
                   />
-                ))}
+                )}
               </div>
               )}
             </>

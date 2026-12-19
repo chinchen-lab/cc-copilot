@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { PassThrough } from "node:stream"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { MEDIA_CONTEXT_APPEND } from "../../agents/replyContext"
+import { REPLY_CONTEXT_APPEND } from "../../agents/replyContext"
 
 vi.mock("../../browser/platform", () => ({ browserUnsupportedReason: () => null }))
 import {
@@ -499,7 +499,7 @@ describe("CopilotRuntime", () => {
       sessionId: "created",
       workingDirectory: "/workspace",
       model: "gpt-5",
-      systemMessage: { mode: "append", content: MEDIA_CONTEXT_APPEND },
+      systemMessage: { mode: "append", content: REPLY_CONTEXT_APPEND },
       enableConfigDiscovery: true,
       ...configuration,
     })
@@ -508,7 +508,7 @@ describe("CopilotRuntime", () => {
     delete resumeConfiguration.inference
     expect(harness.calls.find(({ method }) => method === "session.resume")?.params).toEqual({
       sessionId: "resumed", continuePendingWork: true, enableConfigDiscovery: true,
-      systemMessage: { mode: "append", content: MEDIA_CONTEXT_APPEND },
+      systemMessage: { mode: "append", content: REPLY_CONTEXT_APPEND },
       ...resumeConfiguration,
     })
     expect(harness.calls.find(({ method }) => method === "session.send")?.params).toEqual({

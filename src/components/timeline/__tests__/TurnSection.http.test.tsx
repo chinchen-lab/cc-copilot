@@ -41,4 +41,16 @@ describe("quoting replies over HTTP", () => {
       source: { dirName: "-repo", fileName: "session-http.jsonl", sessionId: "session-http", turnId: "turn-http" },
     })
   })
+
+  it("renders the turn review summary over HTTP without crypto.randomUUID", () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal("crypto", { getRandomValues })
+    const turn = emptyTurn({
+      id: "turn-review-http",
+      userMessage: null,
+      toolCalls: [{ id: "tc-1", timestamp: "", name: "Bash", input: { command: "bun run test" }, result: "12 passed", isError: false }],
+    })
+    render(<TimelineRowsProvider><TurnSection turn={turn} index={0} turnKey={turn.id} isLast /></TimelineRowsProvider>)
+    expect(screen.getByLabelText("Turn review")).toHaveTextContent("Check commands · 1 passed")
+  })
 })

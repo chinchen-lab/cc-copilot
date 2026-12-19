@@ -424,6 +424,129 @@ describe("ProjectFilesPanel", () => {
     expect(mocks.authFetch.mock.calls.some((call) => String(call[0]).startsWith("/api/git-diff"))).toBe(false)
   })
 
+  describe("HTML files", () => {
+    const markup = '<link rel="stylesheet" href="theme.css"><h1>Report</h1><img src="../mark.svg"><script>bad()</script>'
+
+    beforeEach(() => {
+      mocks.authFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (url.startsWith("/api/git-status")) return jsonResponse({ isRepository: true, files: [{ path: "docs/report.html", indexStatus: " ", workTreeStatus: "M" }] })
+        if (url.startsWith("/api/project-files/tree")) return treeResponse(["docs/report.html", "docs/theme.css", "mark.svg"], url)
+        if (url.startsWith("/api/git-diff?")) return jsonResponse({ path: "docs/report.html", original: "<h1>Old</h1>", current: markup, binary: false, tooLarge: false })
+        if (url.includes("theme.css")) return jsonResponse({ content: "h1 { color: blue }", mtimeMs: 1, size: 17 })
+        if (url.startsWith("/api/project-file?")) return jsonResponse({ content: markup, mtimeMs: 10, size: markup.length })
+        if (url.startsWith("/api/local-file?")) return { ok: true, headers: new Headers({ "content-type": "image/svg+xml" }), blob: async () => new Blob(["<svg/>"], { type: "image/svg+xml" }) }
+        if (init?.method === "PUT") return jsonResponse({ ok: true, mtimeMs: 20, size: 16 })
+        throw new Error(`Unexpected request: ${url}`)
+      })
+    })
+
+    it("previews local assets in an isolated frame and saves only the edited source", async () => {
+      const user = userEvent.setup()
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} />)
+      await user.click(await screen.findByRole("button", { name: "docs" }))
+      await user.click(await screen.findByRole("button", { name: /report\.html/ }))
+      const title = "Preview of docs/report.html"
+      const frame = await screen.findByTitle(title)
+      expect(frame).toHaveAttribute("sandbox", "")
+      expect(frame).toHaveAttribute("referrerpolicy", "no-referrer")
+      const html = frame.getAttribute("srcdoc")!
+      expect(html).toContain("<h1>Report</h1>")
+      expect(html).toContain("data:image/svg+xml")
+      expect(html).toContain("h1 { color: blue }")
+      expect(html).toContain("default-src 'none'")
+      expect(html).not.toContain("bad()")
+      expect(mocks.authFetch.mock.calls.map(([url]) => decodeURIComponent(url))).toContain("/api/local-file?path=/repo/mark.svg")
+      await user.click(screen.getByRole("button", { name: "Edit" }))
+      const editor = await screen.findByRole("textbox", { name: "Editing docs/report.html" })
+      expect(editor).toHaveValue(markup)
+      const edited = "<h2>Draft</h2>"
+      fireEvent.change(editor, { target: { value: edited } })
+      await user.click(screen.getByRole("button", { name: "Preview" }))
+      expect((await screen.findByTitle(title)).getAttribute("srcdoc")).toContain(edited)
+      expect(screen.getByText("Unsaved")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Save" }))
+      await screen.findByText("Saved")
+      expect(JSON.parse(mocks.authFetch.mock.calls.find(([url]) => url === "/api/project-file")![1].body).content).toBe(edited)
+    })
+
+    it("opens line targets in source and ignores external or out-of-project assets", async () => {
+      const user = userEvent.setup()
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} openRequest={{ file: "index.HTM", mode: "edit", line: 1, token: 1 }} />)
+      const editor = await screen.findByRole("textbox", { name: "Editing index.HTM" })
+      fireEvent.change(editor, { target: { value: '<meta http-equiv="refresh" content="0; url=https://example.org"><img src="../secret.png"><img src="https://example.org/photo.jpg"><link rel="stylesheet" href="%2e%2e/out.css"><p>OK</p>' } })
+      await user.click(screen.getByRole("button", { name: "Preview" }))
+      const html = (await screen.findByTitle("Preview of index.HTM")).getAttribute("srcdoc")!
+      expect(html).toContain("<p>OK</p>")
+      expect(html).not.toMatch(/refresh|example\.org|secret.png|out.css/)
+      expect(mocks.authFetch.mock.calls.some(([url]) => /secret|example\.org|out.css/.test(url))).toBe(false)
+    })
+
+    it("keeps text readable when a stylesheet is missing and skips oversized images", async () => {
+      const user = userEvent.setup()
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} openRequest={{ file: "page.html", mode: "edit", line: 1, token: 1 }} />)
+      const editor = await screen.findByRole("textbox", { name: "Editing page.html" })
+      const blob = vi.fn()
+      mocks.authFetch.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/local-file?")) {
+          return { ok: true, headers: new Headers({ "content-type": "image/png", "content-length": "48000000" }), blob }
+        }
+        throw new Error("Missing stylesheet")
+      })
+      fireEvent.change(editor, { target: { value: '<link rel="stylesheet" href="missing.css"><img src="large.png"><p>Readable</p>' } })
+      await user.click(screen.getByRole("button", { name: "Preview" }))
+      expect((await screen.findByTitle("Preview of page.html")).getAttribute("srcdoc")).toContain("<p>Readable</p>")
+      expect(blob).not.toHaveBeenCalled()
+    })
+
+    it("loads an HTML preview when switching from a diff", async () => {
+      const user = userEvent.setup()
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} openRequest={{ file: "docs/report.html", mode: "diff", token: 1 }} />)
+      await user.click(await screen.findByRole("button", { name: "Preview" }))
+      expect((await screen.findByTitle("Preview of docs/report.html")).getAttribute("srcdoc")).toContain("<h1>Report</h1>")
+    })
+
+    it("previews HTML over self-hosted HTTP without secure-context Web Crypto", async () => {
+      const getRandomValues = crypto.getRandomValues.bind(crypto)
+      vi.stubGlobal("crypto", { getRandomValues })
+      try {
+        render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} openRequest={{ file: "docs/report.html", mode: "edit", token: 1 }} />)
+        const frame = await screen.findByTitle("Preview of docs/report.html")
+        expect(frame.getAttribute("srcdoc")).toContain("<h1>Report</h1>")
+        expect(frame.getAttribute("srcdoc")).toContain("h1 { color: blue }")
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("sanitizes SVG xlink links, accepts case-insensitive stylesheet rel, and tolerates malformed stylesheet JSON", async () => {
+      const user = userEvent.setup()
+      mocks.authFetch.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/git-status")) return jsonResponse({ isRepository: false, files: [] })
+        if (url.startsWith("/api/project-files/tree")) return treeResponse(["page.html", "theme.css", "bad.css", "img/logo.png"], url)
+        if (url.includes("theme.css")) return jsonResponse({ content: "p { font-weight: bold }", mtimeMs: 1, size: 23 })
+        if (url.includes("bad.css")) return jsonResponse({})
+        if (url.startsWith("/api/project-file?")) return jsonResponse({ content: "", mtimeMs: 10, size: 0 })
+        if (url.startsWith("/api/local-file?")) return { ok: true, headers: new Headers({ "content-type": "image/png" }), blob: async () => new Blob(["png"], { type: "image/png" }) }
+        throw new Error(`Unexpected request: ${url}`)
+      })
+      render(<ProjectFilesPanel cwd={"C:\\repo"} onClose={vi.fn()} openRequest={{ file: "page.html", mode: "edit", line: 1, token: 1 }} />)
+      const editor = await screen.findByRole("textbox", { name: "Editing page.html" })
+      fireEvent.change(editor, {
+        target: {
+          value: '<link rel="Stylesheet" href="/theme.css"><link rel="stylesheet" href="bad.css"><a href="#top">Top</a><a href="https://evil.example">Ext</a><svg><a xlink:href="https://evil.example/svg"><text>Bad</text></a><a xlink:href="#ok"><text>Ok</text></a></svg><img src="img/logo.png"><p>Safe</p>',
+        },
+      })
+      await user.click(screen.getByRole("button", { name: "Preview" }))
+      const html = (await screen.findByTitle("Preview of page.html")).getAttribute("srcdoc")!
+      expect(html).toContain("p { font-weight: bold }")
+      expect(html).toContain('href="#top"')
+      expect(html).toContain('href="#ok"')
+      expect(html).not.toContain("evil.example")
+      expect(html).toContain("data:image/png")
+      expect(mocks.authFetch.mock.calls.map(([url]) => decodeURIComponent(url))).toContain("/api/local-file?path=C:\\repo\\img\\logo.png")
+    })
+  })
+
   describe("markdown files", () => {
     it("renders the real README's HTML title, aligned paragraphs and Markdown images", async () => {
       const user = userEvent.setup()
@@ -743,7 +866,11 @@ describe("ProjectFilesPanel", () => {
       setBuiltInEditorEnabled(false)
       try {
         render(<Workspace />)
-        fireEvent.click(screen.getByRole("button", { name: action }))
+        const actionButton = screen.getByRole("button", { name: action })
+        const expandButton = screen.getByRole("button", { name: "View session file diff" })
+        expect(actionButton.parentElement).toBe(expandButton.parentElement)
+        expect(actionButton.parentElement).not.toHaveClass("pointer-fine:opacity-0")
+        fireEvent.click(actionButton)
         await waitFor(() => expect(mocks.authFetch.mock.calls.some(([url]) =>
           String(url).startsWith(endpoint) && String(url).includes("path=src%2FApp.tsx"),
         )).toBe(true))
