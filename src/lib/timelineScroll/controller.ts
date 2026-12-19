@@ -162,6 +162,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   private readonly pins = new Map<"navigation" | "activation" | "focus" | "selection", Set<string>>()
 
   private sessionChangeKey: number | null = null
+  private handledTurnJumpId: number | null = null
   private topOnNextSession = false
   private placement: "top" | "bottom" | null = null
   private lastScrollTop = 0
@@ -412,6 +413,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
 
   private startSession(sessionChangeKey: number): void {
     this.sessionChangeKey = sessionChangeKey
+    this.handledTurnJumpId = null
     this.placement = this.topOnNextSession ? "top" : "bottom"
     this.topOnNextSession = false
     this.endNavigation(false)
@@ -1078,6 +1080,13 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   }
 
   // ── TimelineHandle ─────────────────────────────────────────────────────────
+
+  /** A panel's jump is handled once, even when the rows unmount and come back. */
+  claimTurnJump(jumpId: number): boolean {
+    if (this.handledTurnJumpId === jumpId) return false
+    this.handledTurnJumpId = jumpId
+    return true
+  }
 
   scrollToTurn = (turnKey: string, opts: ScrollToTurnOptions = {}): Promise<boolean> => {
     if (!this.scroller || !this.input || !this.indexOf.has(turnKey)) return Promise.resolve(false)

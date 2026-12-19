@@ -15,6 +15,7 @@ import type { SlashSuggestion } from "../../shared/contracts/projectTools"
 import type { PermissionRequest, PermissionDecision } from "@/hooks/usePermissionRequests"
 import type { SessionActionPermissions } from "@/lib/sessionAccessPermissions"
 import type { ComposerAttachment, ComposerContextItem, QuoteSource } from "../../shared/session/composerContext"
+import type { useSessionPaging } from "@/hooks/useSessionPaging"
 
 // ── Chat (pty) ──────────────────────────────────────────────────────────────
 
@@ -56,6 +57,9 @@ export interface SessionContextValue {
   /** The turn in focus, counted in `session.turns`. */
   activeTurnIndex: number | null
   activeToolCallId: string | null
+  turnJumpId: number
+  /** Older transcript pages, when the session is open in the workspace. */
+  historyPaging?: ReturnType<typeof useSessionPaging>
   /** Where the open session was loaded from; in the session context, where `session` was. */
   sessionSource: SessionSource | null
   /** Whether the session is actively streaming */
@@ -113,7 +117,7 @@ export interface SessionContextValue {
 const SessionContext = createContext<SessionContextValue | null>(null)
 
 /** Everything in the session context but the session's content, which changes on every live batch. */
-export type SessionControls = Omit<SessionContextValue, "session" | "sessionChangeKey" | "activeTurnIndex" | "activeToolCallId">
+export type SessionControls = Omit<SessionContextValue, "session" | "sessionChangeKey" | "activeTurnIndex" | "activeToolCallId" | "turnJumpId">
 
 const SessionControlsContext = createContext<SessionControls | null>(null)
 const SessionStoreContext = createContext<SessionStore | null>(null)
@@ -177,7 +181,7 @@ function onScreenTurn(act: (turnIndex: number) => void, toStore: (index: number)
 export function OpenSessionProvider({
   store, controls, chat, historyBytes, scrollHandle, onSessionShown, children,
 }: OpenSessionProviderProps): ReactNode {
-  const { session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId } = useShownSession(store)
+  const { session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId, turnJumpId } = useShownSession(store)
   const shown = useMemo(() => session && withStartPrompt(session), [session])
   const onScreenRef = useRef<SessionView | null>(null)
   useLayoutEffect(() => {
@@ -210,8 +214,8 @@ export function OpenSessionProvider({
   })
   useImperativeHandle(scrollHandle, () => scroll, [scroll])
   const value = useMemo(
-    () => ({ ...screenControls, session: shown, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId }),
-    [screenControls, shown, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId],
+    () => ({ ...screenControls, session: shown, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId, turnJumpId }),
+    [screenControls, shown, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId, turnJumpId],
   )
   const chatValue = useMemo(() => ({ chat, scroll }), [chat, scroll])
   return (

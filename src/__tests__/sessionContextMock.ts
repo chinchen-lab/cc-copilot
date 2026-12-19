@@ -45,9 +45,9 @@ export function withSessionHooks<T extends SessionContextMock>(mock: T) {
     return value
   }
   const withSession = (hook: ContextHook | undefined) => () => {
-    const { session, sessionChangeKey, activeTurnIndex, activeToolCallId } = useShownSession(store)
+    const { session, sessionChangeKey, activeTurnIndex, activeToolCallId, turnJumpId } = useShownSession(store)
     const value = controls(hook)()
-    return value && { ...value, session, sessionChangeKey, activeTurnIndex, activeToolCallId }
+    return value && { ...value, session, sessionChangeKey, activeTurnIndex, activeToolCallId, turnJumpId }
   }
   const context = controls(mock.useSessionContext ?? mock.useSessionContextOptional)
   return {

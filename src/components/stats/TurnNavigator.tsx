@@ -1,5 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useMemo, useState } from "react"
+import { Virtualizer } from "virtua"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { SectionHeading } from "@/components/stats/SectionHeading"
@@ -8,16 +9,19 @@ import { truncate } from "@/lib/format"
 import { getUserMessageText } from "../../../shared/session/parser"
 import { generatedPromptSummary } from "@/lib/userMessageContent"
 import { useSessionNamer } from "@/hooks/useSessionNamer"
-import { getTurnKey } from "@/components/stats/turnKey"
 import { turnKeysOf } from "@/lib/timelineScroll/turnKeys"
 import { Button } from "@/components/ui/button"
+
+const VIRTUALIZE_THRESHOLD = 100
 
 interface TurnNavigatorProps {
   turns: Turn[]
   onJumpToTurn?: (turnIndex: number, toolCallId?: string) => void
+  standalone?: boolean
+  showTurnNumbers?: boolean
 }
 
-export function TurnNavigator({ turns, onJumpToTurn }: TurnNavigatorProps): React.JSX.Element | null {
+export function TurnNavigator({ turns, onJumpToTurn, standalone = false, showTurnNumbers = true }: TurnNavigatorProps): React.JSX.Element | null {
   const { t } = useTranslation()
   // By key: older turns arriving in front shift every index.
   const [activeKey, setActiveKey] = useState<string | null>(null)
@@ -26,52 +30,55 @@ export function TurnNavigator({ turns, onJumpToTurn }: TurnNavigatorProps): Reac
 
   if (turns.length === 0) return null
 
+  function renderTurn(turn: Turn, index: number) {
+    const text = getUserMessageText(turn.userMessage)
+    const preview = generatedPromptSummary(text, nameOf) ?? text
+    const key = keys[index]
+    const isActive = activeKey === key
+    return (
+      <Button
+        key={key}
+        type="button"
+        variant="ghost"
+        aria-current={isActive ? "true" : undefined}
+        onClick={() => {
+          setActiveKey(key)
+          onJumpToTurn?.(index)
+        }}
+        className={cn(
+          "group h-auto w-full justify-start gap-2 px-2 py-1.5 text-left font-normal",
+          isActive
+            ? "bg-accent text-accent-foreground"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+        )}
+      >
+        {showTurnNumbers && (
+          <span className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+        )}
+        <span className={cn("min-w-0 flex-1 text-xs", standalone ? "line-clamp-2 whitespace-normal break-words" : "truncate")}>
+          {preview ? truncate(preview, standalone ? 140 : 50) : t("(no message)")}
+        </span>
+        {turn.toolCalls.length > 0 && (
+          <Badge variant="secondary" className="shrink-0 font-normal">
+            {turn.toolCalls.length}
+          </Badge>
+        )}
+      </Button>
+    )
+  }
+
   return (
-    <section>
-      <SectionHeading>{t("Turns (")}{turns.length})</SectionHeading>
-      <div className="max-h-[400px] overflow-y-auto">
-        <div className="flex flex-col gap-0.5 pr-2">
-          {turns.map((turn, i) => {
-            const text = getUserMessageText(turn.userMessage)
-            const preview = generatedPromptSummary(text, nameOf) ?? text
-            const isActive = activeKey === keys[i]
-            return (
-              <Button
-                key={getTurnKey(turn, i)}
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setActiveKey(keys[i])
-                  onJumpToTurn?.(i)
-                }}
-                className={cn(
-                  "group h-auto w-full justify-start gap-2 px-2 py-1.5 text-left font-normal",
-                  isActive
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <span className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-xs">
-                  {preview ? truncate(preview, 50) : t("(no message)")}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  {turn.toolCalls.length > 0 && (
-                    <Badge
-                      variant="secondary"
-                      className="font-normal"
-                    >
-                      {turn.toolCalls.length}
-                    </Badge>
-                  )}
-                </span>
-              </Button>
-            )
-          })}
+    <section className={standalone ? "min-h-0 flex-1 overflow-y-auto px-2 pb-2" : undefined}>
+      {!standalone && <SectionHeading>{t("Turns (")}{turns.length})</SectionHeading>}
+      {standalone && turns.length > VIRTUALIZE_THRESHOLD ? (
+        <Virtualizer data={turns} itemSize={32}>{renderTurn}</Virtualizer>
+      ) : (
+        <div className={cn("flex flex-col gap-0.5", !standalone && "max-h-[400px] overflow-y-auto pr-2")}>
+          {turns.map(renderTurn)}
         </div>
-      </div>
+      )}
     </section>
   )
 }

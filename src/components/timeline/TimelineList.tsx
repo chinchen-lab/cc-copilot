@@ -129,6 +129,7 @@ const TimelineRow = memo(function TimelineRow({ turn, index, rowKey, isLast, bra
 // ── List ─────────────────────────────────────────────────────────────────────
 
 const HISTORY_STATUS = "flex h-8 select-none items-center justify-center text-xs text-muted-foreground"
+const TURN_HIGHLIGHT_MS = 1_500
 
 /**
  * The rows the scroll engine has planned, between a top pad it sizes itself
@@ -147,7 +148,7 @@ export function TimelineList({
   const { t } = useTranslation()
   const { state: { expandAll } } = useAppContext()
   const store = useTimelineStore()
-  const { undoRedo, activeTurnIndex, activeToolCallId } = useSessionContext()
+  const { undoRedo, activeTurnIndex, activeToolCallId, turnJumpId } = useSessionContext()
   const plan = useSyncExternalStore(controller.subscribePlan, controller.getPlan)
   const [, forceRender] = useReducer((count: number) => count + 1, 0)
 
@@ -165,28 +166,26 @@ export function TimelineList({
     if (controller.getPlan() !== plan) forceRender()
   })
 
-  // Jump to the turn (or one of its tool calls) selected in the stats and
-  // sidebar panels. The selection is an index, so a prepend either leaves it
-  // pointing at another turn or moves it with its turn; neither is a new
-  // selection to jump to. Everything after resolving the key goes by key.
-  const jumpedRef = useRef<{ index: number; key: string; callId: string | null } | null>(null)
+  // Page prepends and remounts can re-render a selection without a new jump.
+  const highlightTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => {
+    window.clearTimeout(highlightTimer.current)
+    store?.set(ACTIVE_TURN_KEY, null)
+  }, [store])
+
   useEffect(() => {
     if (activeTurnIndex === null) {
-      jumpedRef.current = null
+      window.clearTimeout(highlightTimer.current)
       store?.set(ACTIVE_TURN_KEY, null)
       return
     }
     const target = rows.find((row) => row.index === activeTurnIndex)
-    const jumped = jumpedRef.current
-    if (jumped && jumped.callId === activeToolCallId && (activeTurnIndex === jumped.index || target?.key === jumped.key)) {
-      jumped.index = activeTurnIndex
-      return
-    }
-    if (!target) return
-    jumpedRef.current = { index: activeTurnIndex, key: target.key, callId: activeToolCallId }
+    if (!target || !controller.claimTurnJump(turnJumpId)) return
+    window.clearTimeout(highlightTimer.current)
     store?.set(ACTIVE_TURN_KEY, target.key)
     if (!activeToolCallId) {
       void controller.scrollToTurn(target.key, { align: "start" })
+      highlightTimer.current = window.setTimeout(() => store?.set(ACTIVE_TURN_KEY, null), TURN_HIGHLIGHT_MS)
       return
     }
     if (store) revealToolCall(store, target.key, target.turn, activeToolCallId)
@@ -194,7 +193,7 @@ export function TimelineList({
     void controller.scrollToTurn(target.key, { align: "center", target: (row) => row.querySelector(selector) }).then(() => {
       if (store?.get(revealKey(target.key)) === activeToolCallId) store.set(revealKey(target.key), null)
     })
-  }, [activeTurnIndex, activeToolCallId, rows, controller, store])
+  }, [activeTurnIndex, activeToolCallId, turnJumpId, rows, controller, store])
 
   const setSize = hasMore ? -1 : turnCount
   const children: ReactNode[] = []

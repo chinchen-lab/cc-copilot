@@ -14,6 +14,8 @@ export interface CacheEntry {
   olderTurns: Turn[]
   source: SessionSource
   nextByteOffset: number
+  /** Whether the cursor falls between complete turns. */
+  cursorOnTurn?: boolean
   hasMore: boolean
   lastAccessed: number
 }
@@ -137,6 +139,7 @@ class SessionCache {
     if (partial.parsed !== undefined) entry.parsed = partial.parsed
     if (partial.olderTurns !== undefined) entry.olderTurns = partial.olderTurns
     if (partial.nextByteOffset !== undefined) entry.nextByteOffset = partial.nextByteOffset
+    if (partial.cursorOnTurn !== undefined) entry.cursorOnTurn = partial.cursorOnTurn
     if (partial.hasMore !== undefined) entry.hasMore = partial.hasMore
     if (partial.lastAccessed !== undefined) entry.lastAccessed = partial.lastAccessed
     if (partial.source) {

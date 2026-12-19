@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { authFetch } from "@/lib/auth"
 import { sessionCache } from "@/lib/sessionCache"
 import { joinLinePage } from "@/lib/sessionLoader"
@@ -66,14 +66,12 @@ export function useSessionPaging({
   const [readyIdentity, setReadyIdentity] = useState("")
   const [hasMore, setHasMore] = useState(false)
   const [isLoadingOlder, setIsLoadingOlder] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [historyBytes, setHistoryBytes] = useState<HistoryBytes>(NO_HISTORY)
   // Identity of the session the state above belongs to; guards against a
   // mid-flight session switch prepending turns into the wrong session.
   const identityRef = useRef("")
   const flightRef = useRef<symbol | null>(null)
-  // Whether the paging cursor sits between two whole turns. Unknown at first:
-  // the tail (or an older server) may have cut a turn there.
-  const cursorOnTurnRef = useRef(false)
   // A failed page (offline, an expired token, a dropped device) holds paging
   // off until `at`; without it every commit would ask for the page again.
   const retryRef = useRef<{ at: number; delay: number } | null>(null)
@@ -83,9 +81,9 @@ export function useSessionPaging({
   useEffect(() => {
     identityRef.current = identity
     flightRef.current = null
-    cursorOnTurnRef.current = false
     retryRef.current = null
     setIsLoadingOlder(false)
+    setLoadFailed(false)
     const cached = dirName && fileName ? sessionCache.get(dirName, fileName) : undefined
     setHasMore(cached?.hasMore ?? false)
     setHistoryBytes(historyBytesOf(cached))
@@ -97,32 +95,32 @@ export function useSessionPaging({
   }, [identity, dirName, fileName, sessionChangeKey, onOlderTurns])
 
   const loadMore = useCallback(async (): Promise<number> => {
-    if (!dirName || !fileName || flightRef.current) return 0
-    if (retryRef.current && Date.now() < retryRef.current.at) return 0
     const key = `${dirName}::${fileName}::${sessionChangeKey}`
+    if (!dirName || !fileName || identityRef.current !== key || flightRef.current) return 0
+    if (retryRef.current && Date.now() < retryRef.current.at) return 0
     const cached = sessionCache.get(dirName, fileName)
     if (!cached?.hasMore) {
-      if (identityRef.current === key) {
-        setHasMore(false)
-        // A page that landed while another session was shown reached the
-        // cache but not the screen; with nothing left to fetch, this is the
-        // only chance to show it.
-        if (cached && cached.olderTurns.length > 0) onOlderTurns(cached.olderTurns)
-      }
+      setHasMore(false)
+      setHistoryBytes(NO_HISTORY)
+      // A page banked while another session was open may still need attaching.
+      if (cached && cached.olderTurns.length > 0) onOlderTurns(cached.olderTurns)
       return 0
     }
+    const { nextByteOffset, source, olderTurns, cursorOnTurn } = cached
 
+    const flight = Symbol("paging-flight")
     const failed = () => {
-      if (identityRef.current !== key) return
+      if (identityRef.current !== key || flightRef.current !== flight) return
       const delay = retryRef.current ? Math.min(retryRef.current.delay * 2, MAX_RETRY_MS) : RETRY_MS
       retryRef.current = { at: Date.now() + delay, delay }
+      setLoadFailed(true)
     }
-    const flight = Symbol("paging-flight")
     flightRef.current = flight
-    if (identityRef.current === key) setIsLoadingOlder(true)
+    setIsLoadingOlder(true)
+    setLoadFailed(false)
     try {
       const res = await authFetch(
-        `/api/sessions/${encodeURIComponent(dirName)}/${encodeURIComponent(fileName)}?before=${cached.nextByteOffset}&count=${PAGE_COUNT}&unit=turns&projection=${RESULT_PROJECTION}`,
+        `/api/sessions/${encodeURIComponent(dirName)}/${encodeURIComponent(fileName)}?before=${nextByteOffset}&count=${PAGE_COUNT}&unit=turns&projection=${RESULT_PROJECTION}`,
       )
       if (!res.ok) {
         failed()
@@ -130,48 +128,51 @@ export function useSessionPaging({
       }
 
       const data: BeforeResponse = await res.json()
-      if (identityRef.current === key) retryRef.current = null
-      const hasMorePages = data.lines.length > 0 && data.hasMore
-      if (data.lines.length === 0) {
-        if (identityRef.current === key) setHasMore(hasMorePages)
-        sessionCache.update(dirName, fileName, cached.source.loadId, {
-          hasMore: hasMorePages,
-          nextByteOffset: data.byteOffset,
-        })
-        if (identityRef.current === key) setHistoryBytes(historyBytesOf(sessionCache.get(dirName, fileName)))
+      const hasMore = data.lines.length > 0 && data.hasMore
+      if (hasMore && data.byteOffset >= nextByteOffset) {
+        failed()
         return 0
       }
 
       // A turn page's header holds only the lines before its first turn; an
       // older server's line page sends the file's first lines (see `joinLinePage`).
       const byTurns = data.unit === "turns"
-      const pageLines = byTurns
-        ? [...data.headerLines, ...data.lines]
-        : joinLinePage(
-          data.headerLines,
-          linesBeforeFirstTurn(formatFor(agentKindForDirName(dirName)), data.headerLines),
-          data.lines,
-          data.hasMore,
-        )
-      const olderParsed = await workerParse(pageLines.join("\n"))
+      let parsedTurns: Turn[] | undefined
+      if (data.lines.length > 0) {
+        const pageLines = byTurns
+          ? [...data.headerLines, ...data.lines]
+          : joinLinePage(
+            data.headerLines,
+            linesBeforeFirstTurn(formatFor(agentKindForDirName(dirName)), data.headerLines),
+            data.lines,
+            data.hasMore,
+          )
+        parsedTurns = (await workerParse(pageLines.join("\n"))).turns
+      }
 
-      // The byte cursor and the pages it consumed advance together: a cursor
-      // that moves without them strands that history behind it forever.
-      const history = prependTurns(cached.olderTurns, olderParsed.turns, cached.source.agentKind, {
-        stitch: !cursorOnTurnRef.current,
-      })
-      if (identityRef.current === key) cursorOnTurnRef.current = byTurns && !data.cutTurn
-      sessionCache.update(dirName, fileName, cached.source.loadId, {
-        hasMore: hasMorePages,
-        nextByteOffset: data.byteOffset,
-        olderTurns: history,
-      })
+      // Reopening a cached session can start another request at the same
+      // cursor. Bank a late page only if its load and cursor are still current.
+      const current = sessionCache.get(dirName, fileName)
+      if (!current || current.source.loadId !== source.loadId) return 0
+      const onScreen = identityRef.current === key
+      if (!current.hasMore || current.nextByteOffset !== nextByteOffset) {
+        if (onScreen) {
+          setHasMore(current.hasMore)
+          setHistoryBytes(historyBytesOf(current))
+          onOlderTurns(current.olderTurns)
+        }
+        return 0
+      }
 
-      if (identityRef.current !== key) return 0
-      setHistoryBytes(historyBytesOf(sessionCache.get(dirName, fileName)))
-      onOlderTurns(history)
-      setHasMore(hasMorePages)
-      return olderParsed.turns.length
+      const page = { hasMore, nextByteOffset: data.byteOffset, cursorOnTurn: byTurns && !data.cutTurn }
+      const history = parsedTurns && prependTurns(olderTurns, parsedTurns, source.agentKind, { stitch: !cursorOnTurn })
+      sessionCache.update(dirName, fileName, source.loadId, history ? { ...page, olderTurns: history } : page)
+      if (!onScreen) return 0
+      retryRef.current = null
+      setHistoryBytes(historyBytesOf({ ...page, source }))
+      if (history) onOlderTurns(history)
+      setHasMore(hasMore)
+      return parsedTurns?.length ?? 0
     } catch {
       failed()
       return 0
@@ -183,5 +184,13 @@ export function useSessionPaging({
     }
   }, [dirName, fileName, sessionChangeKey, workerParse, onOlderTurns])
 
-  return { loadMore, hasMore, isLoadingOlder, historyBytes, ready: readyIdentity === identity }
+  const retry = useCallback(() => {
+    retryRef.current = null
+    void loadMore()
+  }, [loadMore])
+
+  const ready = readyIdentity === identity
+  return useMemo(() => ({
+    loadMore, retry, hasMore, isLoadingOlder, loadFailed, historyBytes, ready,
+  }), [loadMore, retry, hasMore, isLoadingOlder, loadFailed, historyBytes, ready])
 }

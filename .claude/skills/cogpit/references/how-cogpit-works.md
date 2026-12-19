@@ -36,6 +36,9 @@
   Codex reports a personal monthly spend limit, it shows the amount used, the
   cap and its reset time when available. This is the signed-in member's usage.
 - Messages sent from the composer keep their line breaks in the timeline.
+- The **Turns** panel in the right toolbar and mobile workspace loads earlier
+  turns automatically. Selecting a turn jumps to it in the conversation and
+  briefly outlines it.
 - The composer's **+** button (**Add attachments**) lets users choose images
   from their device and search the current project for files to reference.
   Images can also be pasted or dragged into the composer.

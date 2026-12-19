@@ -1,6 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { lazy, Suspense, useEffect, useState } from "react"
-import { CalendarClock, FileCode2, FolderTree, GitBranch, Globe, Library, ListChecks, Network, PanelRight } from "lucide-react"
+import { CalendarClock, FileCode2, FolderTree, GitBranch, Globe, Library, ListChecks, ListOrdered, Network, PanelRight } from "lucide-react"
 import { FileChangesPanel } from "@/components/FileChangesPanel"
 import { StatsPanel } from "@/components/StatsPanel"
 import { needsYouCount } from "@/components/board/boardView"
@@ -16,6 +16,7 @@ import { useOpenSession } from "@/contexts/SessionContext"
 import { latestBrowserActivity } from "../../../shared/session/browserActivity"
 import type { SessionView } from "../../../shared/session/sessionDigest"
 import { useBuiltInPanelServices } from "./BuiltInPanelServices"
+import { TurnHistoryPanel } from "./TurnHistoryPanel"
 
 /** How long the rail keeps marking the icon after the agent's last browser call. */
 const BROWSING_MS = 10_000
@@ -242,6 +243,16 @@ export const builtInWorkspacePlugin = definePlugin({
       defaultSize: "30%",
       minSize: "320px",
       maxSize: "60%",
+    },
+    {
+      id: "turns",
+      title: "Turns",
+      icon: ListOrdered,
+      component: TurnHistoryPanel,
+      order: 3,
+      defaultSize: "30%",
+      minSize: "260px",
+      when: (context) => context.sessionId !== null,
     },
     {
       id: "worktrees",

@@ -416,6 +416,7 @@ export function DesktopWorkspace({
           addProjectContext,
           addComposerContext,
           jumpToTurn: navigation.actions.handleJumpToTurn,
+          revealConversation: () => setExpandedPanelId(null),
           toggleServer: project.processPanel.handleToggleServer,
           serversChanged: project.processPanel.handleServersChanged,
           loadSession: navigation.handlers.handleLoadSessionScrollAware,

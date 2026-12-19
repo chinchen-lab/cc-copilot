@@ -889,6 +889,7 @@ export default function App() {
   // provider reads from the store. Chat and scroll live in their own context.
   const sessionControls = useMemo<SessionControls>(() => ({
     sessionSource: state.sessionSource,
+    historyPaging: chunkedSession,
     isLive,
     sseState,
     isCompacting,
@@ -921,7 +922,7 @@ export default function App() {
       handleOpenQuoteSource,
     },
   }), [
-    state.sessionSource,
+    state.sessionSource, chunkedSession,
     isLive, sseState, isCompacting, turnError, turnErrorId, promptSuggestion, rateLimit, signInEndsAt,
     undoRedo, pendingInteraction, isSubAgentView, sessionPermissions,
     permReqs.requests, permReqs.responding, permReqs.respond, permReqs.respondAll,

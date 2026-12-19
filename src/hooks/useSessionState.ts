@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react"
 import { prependTurns } from "@/lib/timelinePaging"
+import { turnKeysOf } from "@/lib/timelineScroll/turnKeys"
 import { createStore, shallowEqual, useStoreSelector, type Store } from "@/lib/store"
 import type { AgentKind } from "@/lib/agents"
 import type { Turn } from "../../shared/session/types"
@@ -36,6 +37,7 @@ export interface SessionState {
   /** The turn in focus, counted in `session.turns`. */
   activeTurnIndex: number | null
   activeToolCallId: string | null
+  turnJumpId: number
   searchQuery: string
   expandAll: boolean
   expandToolPayloads: boolean
@@ -51,7 +53,7 @@ export interface SessionState {
 }
 
 /** The paged, streamed session content, and the turn in focus, which is counted in it. */
-type SessionContentKey = "session" | "windowTurns" | "olderTurns" | "seamOpen" | "activeTurnIndex" | "activeToolCallId"
+type SessionContentKey = "session" | "windowTurns" | "olderTurns" | "seamOpen" | "activeTurnIndex" | "activeToolCallId" | "turnJumpId"
 
 /**
  * Everything but the open session's content: which session is open and how
@@ -61,7 +63,7 @@ type SessionContentKey = "session" | "windowTurns" | "olderTurns" | "seamOpen" |
 export type SessionShellState = Omit<SessionState, SessionContentKey>
 
 /** The open session as the transcript shows it, with what counts its turns. */
-export type ShownSession = Pick<SessionState, "session" | "sessionChangeKey" | "sessionSource" | "activeTurnIndex" | "activeToolCallId">
+export type ShownSession = Pick<SessionState, "session" | "sessionChangeKey" | "sessionSource" | "activeTurnIndex" | "activeToolCallId" | "turnJumpId">
 
 export type SessionAction =
   | { type: "LOAD_SESSION"; session: SessionView; source: SessionSource; isMobile: boolean }
@@ -70,6 +72,7 @@ export type SessionAction =
   | { type: "CLOSE_SESSION"; isMobile: boolean }
   | { type: "SWITCH_TEAM_MEMBER"; session: SessionView; source: SessionSource; memberName: string }
   | { type: "JUMP_TO_TURN"; index: number; toolCallId?: string }
+  | { type: "JUMP_TO_TURN"; key: string; sessionChangeKey: number }
   | { type: "SET_SEARCH_QUERY"; value: string }
   | { type: "SET_EXPAND_ALL"; value: boolean }
   | { type: "SET_EXPAND_TOOL_PAYLOADS"; value: boolean }
@@ -107,6 +110,7 @@ const initialState: SessionState = {
   pendingCwd: null,
   activeTurnIndex: null,
   activeToolCallId: null,
+  turnJumpId: 0,
   searchQuery: "",
   ...COLLAPSED_EXPANSION,
   sessionChangeKey: 0,
@@ -227,12 +231,20 @@ function sessionReducer(state: SessionState, action: SessionAction): SessionStat
         sessionChangeKey: state.sessionChangeKey + 1,
       }
 
-    case "JUMP_TO_TURN":
+    case "JUMP_TO_TURN": {
+      if ("key" in action) {
+        if (!state.session || state.sessionChangeKey !== action.sessionChangeKey) return state
+        const index = turnKeysOf(state.session.turns).indexOf(action.key)
+        if (index < 0) return state
+        return { ...state, activeTurnIndex: index, activeToolCallId: null, turnJumpId: state.turnJumpId + 1 }
+      }
       return {
         ...state,
         activeTurnIndex: action.index,
         activeToolCallId: action.toolCallId ?? null,
+        turnJumpId: state.turnJumpId + 1,
       }
+    }
 
     case "SET_SEARCH_QUERY":
       if (state.searchQuery === action.value) return state
@@ -339,14 +351,14 @@ export type SessionStore = Store<SessionState, SessionAction>
 
 function selectShell({
   session: _session, windowTurns: _window, olderTurns: _older, seamOpen: _seam,
-  activeTurnIndex: _active, activeToolCallId: _activeCall,
+  activeTurnIndex: _active, activeToolCallId: _activeCall, turnJumpId: _jumpId,
   ...shell
 }: SessionState): SessionShellState {
   return shell
 }
 
-function selectShown({ session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId }: SessionState): ShownSession {
-  return { session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId }
+function selectShown({ session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId, turnJumpId }: SessionState): ShownSession {
+  return { session, sessionChangeKey, sessionSource, activeTurnIndex, activeToolCallId, turnJumpId }
 }
 
 /** A store holding `session`, open with nothing paged in; empty by default. */

@@ -62,6 +62,7 @@ function setup(props: Partial<Parameters<typeof useSessionPaging>[0]> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockUpdate.mockReset()
   mockGet.mockReturnValue(cachedEntry())
 })
 
@@ -93,6 +94,7 @@ describe("useSessionPaging", () => {
     expect(mockUpdate).toHaveBeenCalledWith("-dir", "sess.jsonl", 1, {
       hasMore: true,
       nextByteOffset: 100,
+      cursorOnTurn: false,
       olderTurns,
     })
     expect(result.current.hasMore).toBe(true)
@@ -123,8 +125,9 @@ describe("useSessionPaging", () => {
       mockGet.mockReturnValue(cachedEntry({ olderTurns: [] }))
       await act(async () => { await result.current.loadMore() })
 
-      mockAuthFetch.mockResolvedValueOnce(beforeResponse(secondPage))
-      mockGet.mockReturnValue(cachedEntry({ olderTurns: [compactionTurn] }))
+      mockAuthFetch.mockResolvedValueOnce(beforeResponse({ byteOffset: 50, ...secondPage }))
+      const paging = mockUpdate.mock.lastCall?.[3]
+      mockGet.mockReturnValue(cachedEntry({ ...paging, olderTurns: [compactionTurn] }))
       await act(async () => { await result.current.loadMore() })
       return onOlderTurns.mock.calls.at(-1)![0] as Turn[]
     }
@@ -208,6 +211,7 @@ describe("useSessionPaging", () => {
     expect(mockUpdate).toHaveBeenCalledWith("-dir", "sess.jsonl", 1, {
       hasMore: false,
       nextByteOffset: 100,
+      cursorOnTurn: false,
     })
     expect(result.current.hasMore).toBe(false)
   })
@@ -254,6 +258,20 @@ describe("useSessionPaging", () => {
     })
     expect(onOlderTurns).not.toHaveBeenCalled()
     expect(result.current.isLoadingOlder).toBe(false)
+    expect(result.current.loadFailed).toBe(true)
+  })
+
+  it("allows the Turns panel to retry a failed page immediately", async () => {
+    mockAuthFetch.mockResolvedValueOnce(new Response("nope", { status: 503 }))
+    mockAuthFetch.mockResolvedValueOnce(beforeResponse({ hasMore: false }))
+    const { result } = setup()
+    await act(async () => { await result.current.loadMore() })
+    expect(result.current.loadFailed).toBe(true)
+
+    await act(async () => { result.current.retry() })
+    expect(mockAuthFetch).toHaveBeenCalledTimes(2)
+    expect(result.current.loadFailed).toBe(false)
+    expect(result.current.hasMore).toBe(false)
   })
 
   // Review finding 5: a failing page was asked for again on every commit, in a tight loop.
@@ -344,8 +362,40 @@ describe("useSessionPaging", () => {
     expect(mockUpdate).toHaveBeenCalledWith("-dir", "sess.jsonl", 1, {
       hasMore: true,
       nextByteOffset: 100,
+      cursorOnTurn: false,
       olderTurns,
     })
+  })
+
+  it("keeps the newer cursor when a page from before reopening arrives late", async () => {
+    const cached = cachedEntry()!
+    mockGet.mockReturnValue(cached)
+    mockUpdate.mockImplementation((_dir, _file, _loadId, page) => { Object.assign(cached, page) })
+    let release!: (response: Response) => void
+    mockAuthFetch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    const { result, rerender, initial, workerParse, onOlderTurns } = setup()
+    let oldRequest!: Promise<number>
+    act(() => { oldRequest = result.current.loadMore() })
+
+    rerender({ ...initial, fileName: "other.jsonl", sessionChangeKey: 2 })
+    rerender({ ...initial, sessionChangeKey: 3 })
+    mockAuthFetch.mockResolvedValueOnce(beforeResponse({ unit: "turns" }))
+    await act(async () => { await result.current.loadMore() })
+
+    const first = emptyTurn({ id: "first", userMessage: "first prompt" })
+    workerParse.mockResolvedValueOnce({ turns: [first] } as SessionView)
+    mockAuthFetch.mockResolvedValueOnce(beforeResponse({ unit: "turns", byteOffset: 0, hasMore: false }))
+    await act(async () => { await result.current.loadMore() })
+    await act(async () => {
+      release(beforeResponse({ unit: "turns" }))
+      await oldRequest
+    })
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(cached.nextByteOffset).toBe(0)
+    expect(cached.hasMore).toBe(false)
+    expect(onOlderTurns).toHaveBeenLastCalledWith([first, ...olderTurns])
+    expect(result.current.hasMore).toBe(false)
   })
 
   it("drops a page that resolves after the session reloads in place", async () => {
@@ -400,6 +450,7 @@ describe("useSessionPaging", () => {
     expect(mockUpdate).toHaveBeenCalledWith("-dir", "sess.jsonl", 1, {
       hasMore: true,
       nextByteOffset: 100,
+      cursorOnTurn: false,
       olderTurns: [...olderTurns, ...previous],
     })
   })

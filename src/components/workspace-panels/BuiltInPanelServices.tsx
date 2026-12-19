@@ -17,6 +17,7 @@ export interface BuiltInPanelServices {
   /** Add typed context, with the images it brings, to the composer; returns why it could not, or null. */
   addComposerContext: (item: ComposerContextItem, attachments?: ComposerAttachment[]) => string | null
   jumpToTurn: (turnIndex: number, toolCallId?: string) => void
+  revealConversation?: () => void
   toggleServer: (id: string, outputPath: string, title: string) => void
   serversChanged: (servers: DiscoveredTask[]) => void
   loadSession: (dirName: string, fileName: string) => void

@@ -9,7 +9,7 @@ import type { Turn } from "../../../../shared/session/types"
 // ── Contexts and rows ────────────────────────────────────────────────────────
 
 const appState = { expandAll: false }
-const selection = { activeTurnIndex: null as number | null, activeToolCallId: null as string | null }
+const selection = { activeTurnIndex: null as number | null, activeToolCallId: null as string | null, turnJumpId: 0 }
 vi.mock("@/contexts/AppContext", () => ({
   useAppContext: () => ({ state: appState }),
 }))
@@ -83,6 +83,7 @@ beforeEach(() => {
   writes.length = 0
   selection.activeTurnIndex = null
   selection.activeToolCallId = null
+  selection.turnJumpId = 0
   appState.expandAll = false
   patch("scrollTop", {
     get(this: Element) { return isScroller(this) ? scrollTop() : 0 },
@@ -135,13 +136,14 @@ interface Props {
   onLoadMore?: () => void
   sessionChangeKey?: number
   sessionKey?: string
+  hideList?: boolean
   /** Handed to the controller in a passive effect, as `useTimelineScroll` does. */
   historyBytes?: HistoryBytes
 }
 
 const NO_BYTES: HistoryBytes = { remaining: 0, loaded: 0 }
 
-function Harness({ controller, turns, hasMore = false, onLoadMore, sessionChangeKey = 1, sessionKey = "s1", historyBytes = NO_BYTES }: Props & { controller: TimelineScrollController }) {
+function Harness({ controller, turns, hasMore = false, onLoadMore, sessionChangeKey = 1, sessionKey = "s1", historyBytes = NO_BYTES, hideList = false }: Props & { controller: TimelineScrollController }) {
   useEffect(() => controller.setHistoryBytes(historyBytes), [controller, historyBytes])
   // Stable, as in the app: a new ref each render would detach and re-attach the scroller on every rerender.
   const scrollerRef = useCallback((el: HTMLDivElement | null) => { scroller = el; controller.setScroller(el) }, [controller])
@@ -151,7 +153,7 @@ function Harness({ controller, turns, hasMore = false, onLoadMore, sessionChange
     <DisclosureProvider sessionKey={sessionKey}>
     <div ref={scrollerRef}>
       <div>
-        <TimelineList
+        {!hideList && <TimelineList
           rows={rows}
           turnCount={turns.length}
           controller={controller}
@@ -160,7 +162,7 @@ function Harness({ controller, turns, hasMore = false, onLoadMore, sessionChange
           hasMore={hasMore}
           isLoadingOlder={false}
           onLoadMore={onLoadMore}
-        />
+        />}
       </div>
       <div ref={controller.setBottomSlack} />
     </div>
@@ -446,6 +448,7 @@ describe("TimelineList with the scroll engine", () => {
   it("jumps to the turn selected in the panels", () => {
     const { rerender } = mount({ turns: makeTurns(ids(0, 200)) })
     selection.activeTurnIndex = 40
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(0, 200)) })
     expect(viewportTopOf('[data-row-key="t40"]')).toBeCloseTo(0)
   })
@@ -453,6 +456,7 @@ describe("TimelineList with the scroll engine", () => {
   it("does not jump again when a prepend shifts the selected turn's index", () => {
     const { rerender, controller } = mount({ turns: makeTurns(ids(100, 200)) })
     selection.activeTurnIndex = 40
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(100, 200)) })
     expect(viewportTopOf('[data-row-key="t140"]')).toBeCloseTo(0)
     const jump = vi.spyOn(controller, "scrollToTurn")
@@ -465,14 +469,67 @@ describe("TimelineList with the scroll engine", () => {
     expect(jump).not.toHaveBeenCalled()
     // A new selection still jumps.
     selection.activeTurnIndex = 10
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(80, 200)) })
     expect(jump).toHaveBeenCalledWith("t90", { align: "start" })
+  })
+
+  it("jumps again on a fresh request for the same turn", () => {
+    const turns = makeTurns(ids(0, 200))
+    const { rerender, controller } = mount({ turns })
+    selection.activeTurnIndex = 40
+    selection.turnJumpId++
+    rerender({ turns })
+    userScrollTo(scrollTop() + 3000)
+    const jump = vi.spyOn(controller, "scrollToTurn")
+
+    selection.turnJumpId++
+    rerender({ turns })
+    expect(jump).toHaveBeenCalledExactlyOnceWith("t40", { align: "start" })
+    expect(viewportTopOf('[data-row-key="t40"]')).toBeCloseTo(0)
+  })
+
+  it("clears the turn outline after a brief highlight, even after a repeat jump", () => {
+    vi.useFakeTimers()
+    const turns = makeTurns(ids(0, 100))
+    const { rerender } = mount({ turns })
+    const outline = () => scroller!.querySelector('[data-active-turn="t30"]')
+    selection.activeTurnIndex = 30
+    selection.turnJumpId++
+    rerender({ turns })
+    expect(outline()).not.toBeNull()
+
+    act(() => vi.advanceTimersByTime(1_000))
+    selection.turnJumpId++
+    rerender({ turns })
+    act(() => vi.advanceTimersByTime(600))
+    expect(outline()).not.toBeNull()
+
+    act(() => vi.advanceTimersByTime(1_000))
+    expect(outline()).toBeNull()
+    expect(viewportTopOf('[data-row-key="t30"]')).toBeCloseTo(0)
+  })
+
+  it("does not replay a completed jump when a hidden timeline returns", () => {
+    const turns = makeTurns(ids(0, 100))
+    const { rerender, controller } = mount({ turns })
+    selection.activeTurnIndex = 30
+    selection.turnJumpId++
+    rerender({ turns })
+    expect(viewportTopOf('[data-row-key="t30"]')).toBeCloseTo(0)
+    const jump = vi.spyOn(controller, "scrollToTurn")
+
+    rerender({ turns, hideList: true })
+    rerender({ turns })
+    expect(jump).not.toHaveBeenCalled()
+    expect(scroller!.querySelector("[data-active-turn]")).toBeNull()
   })
 
   // LOAD QA F7 (crew 2275): the selected turn's ring stayed on the index after older turns were prepended.
   it("marks the turn the selection jumped to, not whatever turn later takes its index", () => {
     const { rerender } = mount({ turns: makeTurns(ids(100, 200)), sessionKey: "active-turn" })
     selection.activeTurnIndex = 40
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(100, 200)), sessionKey: "active-turn" })
     const marked = () => [...scroller!.querySelectorAll<HTMLElement>("[data-active-turn]")].map((el) => el.dataset.activeTurn)
     expect(marked()).toEqual(["t140"])
@@ -488,6 +545,7 @@ describe("TimelineList with the scroll engine", () => {
     const jump = vi.spyOn(controller, "scrollToTurn")
     selection.activeTurnIndex = 40
     selection.activeToolCallId = "call-7"
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(0, 200)) })
     expect(jump).toHaveBeenCalledTimes(1)
     const [key, opts] = jump.mock.calls[0]
@@ -498,6 +556,7 @@ describe("TimelineList with the scroll engine", () => {
     expect(opts!.target!(row)).toBe(row.lastElementChild)
     // Another call in the same turn is a new selection.
     selection.activeToolCallId = "call-6"
+    selection.turnJumpId++
     rerender({ turns: makeTurns(ids(0, 200)) })
     expect(jump).toHaveBeenCalledTimes(2)
   })

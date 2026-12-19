@@ -373,6 +373,19 @@ describe("useSessionState", () => {
   // ── JUMP_TO_TURN ──────────────────────────────────────────────────
 
   describe("JUMP_TO_TURN", () => {
+    it("resolves the selected key after a prepend and rejects a key from a previous load", () => {
+      const hook = renderState()
+      const turns = [makeTurn({ id: "recent", userMessage: "Recent prompt" })]
+      dispatch(hook, { type: "LOAD_SESSION", session: makeSession({ turns }), source: makeSource(), isMobile: false })
+      const { sessionChangeKey } = getState(hook)
+      dispatch(hook, { type: "SET_OLDER_TURNS", turns: [makeTurn({ id: "older" })] })
+      dispatch(hook, { type: "JUMP_TO_TURN", key: "recent", sessionChangeKey })
+      expect(getState(hook).activeTurnIndex).toBe(1)
+      dispatch(hook, { type: "LOAD_SESSION", session: makeSession({ turns }), source: makeSource(), isMobile: false })
+      dispatch(hook, { type: "JUMP_TO_TURN", key: "recent", sessionChangeKey })
+      expect(getState(hook).activeTurnIndex).toBeNull()
+    })
+
     it("sets activeTurnIndex", () => {
       const hook = renderState()
       dispatch(hook, { type: "JUMP_TO_TURN", index: 7 })

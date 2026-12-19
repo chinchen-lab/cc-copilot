@@ -11,6 +11,7 @@ import type { EditionMainView } from "@/edition/contract"
 import { __installEditionUiForTest, __resetEditionUiForTest } from "@/edition/registry"
 import type { MainView } from "@/hooks/useSessionState"
 import { showSession } from "@/__tests__/sessionContextMock"
+import { emptyTurn } from "@/__tests__/fixtures"
 
 const contextMocks = vi.hoisted(() => ({
   useAppContext: vi.fn(),
@@ -131,12 +132,20 @@ function setContexts({
   pendingDirName = null,
   pendingCwd = null,
   session = null,
+  historyPaging,
+  searchQuery = "",
+  sessionChangeKey = 1,
+  dispatch = vi.fn(),
 }: {
   mainView?: MainView
   extensionViewId?: string | null
   pendingDirName?: string | null
   pendingCwd?: string | null
   session?: ParsedSession | null
+  historyPaging?: SessionControls["historyPaging"]
+  searchQuery?: string
+  sessionChangeKey?: number
+  dispatch?: ReturnType<typeof vi.fn>
 } = {}): void {
   contextMocks.useAppContext.mockReturnValue({
     state: {
@@ -144,9 +153,9 @@ function setContexts({
       sessionSource: null,
       pendingDirName,
       pendingCwd,
-      searchQuery: "",
+      searchQuery,
       expandAll: false,
-      sessionChangeKey: 1,
+      sessionChangeKey,
       currentMemberName: null,
       loadingMember: null,
       mainView,
@@ -156,6 +165,7 @@ function setContexts({
       dashboardProject: null,
     },
     config: { openConfigDialog: vi.fn() },
+    dispatch,
   } as unknown as ReturnType<typeof useAppContext>)
 
   showSession(session)
@@ -165,6 +175,7 @@ function setContexts({
       fileName: "session-1.jsonl",
       watchOffset: 0, loadId: 1,
     } : null,
+    historyPaging,
     isSubAgentView: false,
     actions: {
       handleOpenQuoteSource: vi.fn(async () => true),
@@ -441,6 +452,54 @@ describe("DesktopWorkspace", () => {
 
     expect(screen.queryByTestId("file-changes")).not.toBeInTheDocument()
     expect(screen.getByTestId("stats-panel")).toBeInTheDocument()
+  })
+
+  it("loads earlier pages in the Turns panel and jumps to a selected turn", () => {
+    const recent = emptyTurn({ id: "recent", userMessage: "Recent prompt" })
+    const earlier = emptyTurn({ id: "earlier", userMessage: "Earlier prompt" })
+    const historyPaging = {
+      ready: true,
+      hasMore: true,
+      isLoadingOlder: false,
+      loadFailed: false,
+      historyBytes: { remaining: 500, loaded: 100 },
+      loadMore: vi.fn(async () => 0),
+      retry: vi.fn(),
+    }
+    const session = makeSession({ turns: [recent] })
+    setContexts({ session, historyPaging })
+    const props = makeProps()
+    const view = render(<DesktopWorkspace {...props} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Turns" }))
+    expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.turns")
+    expect(historyPaging.loadMore).not.toHaveBeenCalled()
+    props.navigation.panels.activeWorkspacePanel = "cogpit.turns"
+    view.rerender(<DesktopWorkspace {...props} />)
+    expect(screen.getByText("Loading older turns…")).toBeInTheDocument()
+    expect(historyPaging.loadMore).toHaveBeenCalledOnce()
+
+    // A page can advance the cursor without adding any rows.
+    historyPaging.historyBytes = { remaining: 200, loaded: 400 }
+    view.rerender(<DesktopWorkspace {...props} />)
+    expect(historyPaging.loadMore).toHaveBeenCalledTimes(2)
+
+    historyPaging.loadFailed = true
+    view.rerender(<DesktopWorkspace {...props} />)
+    expect(historyPaging.loadMore).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(historyPaging.retry).toHaveBeenCalledOnce()
+
+    historyPaging.hasMore = false
+    historyPaging.loadFailed = false
+    const dispatch = vi.fn()
+    setContexts({ session: { ...session, turns: [earlier, recent] }, historyPaging, searchQuery: "Recent prompt", sessionChangeKey: 2, dispatch })
+    view.rerender(<DesktopWorkspace {...props} />)
+    const panel = screen.getByRole("complementary", { name: "Turns" })
+    expect(within(panel).queryByText("Loading older turns…")).not.toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole("button", { name: /Earlier prompt/ }))
+    expect(dispatch).toHaveBeenNthCalledWith(1, { type: "SET_SEARCH_QUERY", value: "" })
+    expect(dispatch).toHaveBeenNthCalledWith(2, { type: "JUMP_TO_TURN", key: "earlier", sessionChangeKey: 2 })
   })
 
   it("keeps only Mission Control as a top action in the activity rail", async () => {

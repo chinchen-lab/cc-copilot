@@ -55,6 +55,8 @@ The timeline contains messages, expandable thinking blocks, tool calls, diffs, a
 
 Work stays expanded while a turn is live. Completed turns fold behind a duration row. Each turn has a separate file summary. Cogpit virtualizes long transcripts so you can scroll through large sessions.
 
+Open **Turns** in the right toolbar or mobile workspace to list a conversation's turns. Earlier turns load automatically while the panel is open. Select a prompt in the list to jump to its turn, which is briefly outlined in the timeline.
+
 Claude token streaming is on by default. For standalone deployments, set `CC_COPILOT_UI_STREAM_PARTIAL=0`, `false`, `off`, or `no` before launching to disable partial messages while keeping completed session updates. The existing `COGPIT_STREAM_PARTIAL` name remains supported, including in the desktop app.
 
 ## Messages, models, and permissions
