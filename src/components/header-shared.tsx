@@ -44,6 +44,7 @@ interface HeaderIconButtonProps {
   className?: string
   iconClassName?: string
   size?: "sm" | "default"
+  tooltipSide?: "top" | "bottom" | "left" | "right"
 }
 
 /**
@@ -63,6 +64,7 @@ export const HeaderIconButton = memo(function HeaderIconButton({
   className,
   iconClassName,
   size = "sm",
+  tooltipSide = "top",
 }: HeaderIconButtonProps) {
   const { t } = useTranslation()
   return (
@@ -81,7 +83,7 @@ export const HeaderIconButton = memo(function HeaderIconButton({
       >
           <Icon data-icon="inline-start" className={iconClassName} />
       </TooltipTrigger>
-      <TooltipContent>{t(label)}</TooltipContent>
+      <TooltipContent side={tooltipSide}>{t(label)}</TooltipContent>
     </Tooltip>
   )
 })

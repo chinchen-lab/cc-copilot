@@ -154,7 +154,7 @@ describe("CommandPalette", () => {
 
     expect(screen.queryByText("Focus message composer")).not.toBeInTheDocument()
     expect(screen.queryByText("Open project terminal")).not.toBeInTheDocument()
-    expect(screen.queryByText("Show session analytics")).not.toBeInTheDocument()
+    expect(screen.queryByText("Show session details")).not.toBeInTheDocument()
     expect(screen.queryByText("Hide file changes")).not.toBeInTheDocument()
     expect(screen.queryByText("Show worktrees")).not.toBeInTheDocument()
   })
@@ -254,6 +254,25 @@ describe("CommandPalette", () => {
     await user.click(screen.getByText("Switch to Studio"))
 
     expect(onSwitchDevice).toHaveBeenCalledWith("dev_1")
+  })
+
+  it("lists dynamic workspace panel actions in View, searchable by keywords", async () => {
+    const user = userEvent.setup()
+    const openTurns = vi.fn()
+    const openGithub = vi.fn()
+    render(
+      <CommandPalette
+        {...createProps()}
+        workspacePanelActions={[
+          { id: "workspace-panel-cogpit.turns", label: "Open Turns", keywords: "Turns outline timeline", icon: Users, onSelect: openTurns },
+          { id: "workspace-panel-cogpit.github.main", label: "Open GitHub", keywords: "GitHub pull requests actions plugin", icon: Users, onSelect: openGithub },
+        ]}
+      />,
+    )
+
+    await user.type(screen.getByRole("combobox", { name: "Search commands" }), "pull requests")
+    await user.click(screen.getByText("Open GitHub"))
+    expect(openGithub).toHaveBeenCalledOnce()
   })
 
   it("hides the device group for a single-machine install", () => {

@@ -28,6 +28,8 @@ export interface WorkspacePanelContext {
   sessionChangeKey: number
   projectPath: string | null
   hasFileChanges: boolean
+  /** Distinct changed files in the open session, when available. */
+  fileChangesCount?: number
   canAccessHostFiles: boolean
   /** The caller may open the Browser panel, which shows them only the browsers they may see. */
   canUseBrowser: boolean

@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { CrewParentPill } from "@/components/CrewParentPill"
 import { SessionTitle } from "@/components/SessionTitle"
 import { ShareButton } from "@/components/ShareButton"
-import { ThemeToggleButton } from "@/components/ThemeToggleButton"
 import { sessionHeadline, isUntitledSession } from "@/components/LiveSessions/sessionListView"
 import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useSessionInventoryOptional } from "@/contexts/SessionInventoryContext"
@@ -147,11 +146,10 @@ export const SessionHeader = memo(function SessionHeader({
 
       <div
         ref={promptSlotRef}
-        className="flex min-w-16 flex-1 justify-end overflow-hidden empty:hidden"
+        className="flex min-w-0 flex-1 justify-end overflow-hidden empty:hidden"
       />
 
-      <div className="electron-no-drag ml-auto flex shrink-0 items-center gap-1">
-        <ThemeToggleButton />
+      <div className="electron-no-drag ml-auto flex shrink-0 items-center gap-1 empty:hidden">
         {sessionId !== null && canShare && (
           <ShareButton sessionId={sessionId} open={shareOpen} onOpenChange={setShareOpen} />
         )}

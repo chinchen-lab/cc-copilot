@@ -62,6 +62,7 @@ export interface MobileProject {
   >
   backgroundAgents: BgAgent[]
   hasFileChanges: boolean
+  fileChangesCount?: number
   onOpenTerminal: () => void
 }
 

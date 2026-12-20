@@ -72,6 +72,7 @@ export function MobileWorkspace({ navigation, sessionView, project, active, crew
     sessionChangeKey: state.sessionChangeKey,
     projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
     hasFileChanges: project.hasFileChanges,
+    fileChangesCount: project.fileChangesCount,
     canAccessHostFiles,
     canUseBrowser,
     supportsWorktrees: project.supportsWorktrees,

@@ -1,4 +1,5 @@
 import { useTranslation } from "@/hooks/useTranslation"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 import { memo, useId, useState } from "react"
 import { CircleStop, Crosshair, Eye, Plus, Sparkles, Trash2, TriangleAlert, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -83,6 +84,7 @@ export const BrowserSessionBar = memo(function BrowserSessionBar({
   onClose,
 }: BrowserSessionBarProps) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const nameId = useId()
   const noteId = useId()
   const [createOpen, setCreateOpen] = useState(false)
@@ -213,9 +215,11 @@ export const BrowserSessionBar = memo(function BrowserSessionBar({
         <TooltipContent>{t("Switch to whichever browser this session’s agent uses")}</TooltipContent>
       </Tooltip>
 
-      <Button variant="ghost" size="icon-sm" aria-label={t("Close browser panel")} onClick={onClose}>
-        <X data-icon="inline-start" />
-      </Button>
+      {!hasPanelStripChrome && (
+        <Button variant="ghost" size="icon-sm" aria-label={t("Close browser panel")} onClick={onClose}>
+          <X data-icon="inline-start" />
+        </Button>
+      )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-sm">

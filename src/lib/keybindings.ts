@@ -11,6 +11,7 @@ export type KeybindingCommand =
   | "expandToolPayloads"
   | "toggleSidebar"
   | "toggleStats"
+  | "toggleWorkspacePanel"
   | "missionControl"
   | "newSession"
   | "focusComposer"
@@ -29,6 +30,10 @@ export type KeybindingCommand =
   | "previewResetZoom"
   | "projectFiles"
   | "projectFileSave"
+  | "fileChanges"
+  | "turns"
+  | "browser"
+  | "crew"
   | `device.switch.${DeviceIndex}`
   | "device.cycle"
 
@@ -137,10 +142,17 @@ export const KEYBINDING_DEFINITIONS: readonly KeybindingDefinition[] = [
   },
   {
     command: "toggleStats",
-    label: "Toggle session analytics",
-    description: "Show or hide the right analytics panel",
+    label: "Toggle session details",
+    description: "Show or hide the session details panel",
     group: "View",
     defaultShortcut: { key: "b", modKey: true, shiftKey: true },
+  },
+  {
+    command: "toggleWorkspacePanel",
+    label: "Toggle workspace panel",
+    description: "Collapse the open workspace panel or reopen the last one",
+    group: "View",
+    defaultShortcut: { key: "\\", modKey: true },
   },
   {
     command: "expandAll",
@@ -239,6 +251,34 @@ export const KEYBINDING_DEFINITIONS: readonly KeybindingDefinition[] = [
     description: "Save the open file while the project file workspace is focused",
     group: "Tools",
     defaultShortcut: { key: "s", modKey: true },
+  },
+  {
+    command: "fileChanges",
+    label: "Toggle file changes",
+    description: "Show or hide files edited in the active session",
+    group: "Tools",
+    defaultShortcut: { key: "d", modKey: true, shiftKey: true },
+  },
+  {
+    command: "turns",
+    label: "Toggle turns",
+    description: "Show or hide the conversation turns outline",
+    group: "Tools",
+    defaultShortcut: { key: "o", modKey: true, shiftKey: true },
+  },
+  {
+    command: "browser",
+    label: "Toggle browser",
+    description: "Show or hide the in-app browser panel",
+    group: "Tools",
+    defaultShortcut: { key: "b", platformChord: true },
+  },
+  {
+    command: "crew",
+    label: "Toggle crew",
+    description: "Show or hide the crew panel for delegated sessions",
+    group: "Tools",
+    defaultShortcut: { key: "c", platformChord: true },
   },
   {
     command: "systemTerminal",

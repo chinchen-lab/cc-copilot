@@ -10,10 +10,14 @@ import type { ActiveSessionInfo } from "@/components/LiveSessions/types"
 const mocks = vi.hoisted(() => ({
   sessionSource: null as { dirName: string; fileName: string; agentKind?: AgentKind } | null,
   inventorySessions: [] as ActiveSessionInfo[],
+  setTheme: vi.fn(),
 }))
 
 vi.mock("@/contexts/AppContext", () => ({
-  useAppContext: () => ({ config: { defaultAgentKind: "claude", networkUrl: null } }),
+  useAppContext: () => ({
+    config: { defaultAgentKind: "claude", networkUrl: null },
+    theme: { activeTheme: "light", setTheme: mocks.setTheme },
+  }),
 }))
 vi.mock("@/contexts/SessionContext", () => ({
   useSessionControls: () => ({ sessionSource: mocks.sessionSource }),
@@ -111,9 +115,11 @@ describe("AppDock", () => {
     expect(screen.queryByRole("button", { name: "Terminal" })).not.toBeInTheDocument()
   })
 
-  it("always carries the app menu", () => {
+  it("always carries the app menu and theme toggle", async () => {
     render(<AppDock {...PROPS} />)
     expect(screen.getByRole("button", { name: "Settings and more" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }))
+    expect(mocks.setTheme).toHaveBeenCalledWith("dark")
   })
 
   it("carries the edition's account control, wired to sign-out and the edition's main views", async () => {

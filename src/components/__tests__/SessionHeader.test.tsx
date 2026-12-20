@@ -506,7 +506,7 @@ describe("SessionHeader", () => {
     expect(await screen.findByRole("button", { name: "Session is shared" })).toBeInTheDocument()
   })
 
-  it("keeps only the theme toggle off the conversation view", () => {
+  it("renders no buttons off the conversation view", () => {
     withScannedSession("test-session-id", [])
     mocks.authFetch.mockResolvedValue({
       ok: true,
@@ -530,7 +530,7 @@ describe("SessionHeader", () => {
     expect(screen.queryByRole("button", { name: /Workflows/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Act on/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Share session|Session is shared/ })).not.toBeInTheDocument()
-    expect(screen.getAllByRole("button")).toHaveLength(1)
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
   })
 
   it("renders nothing about a session while none is open", () => {

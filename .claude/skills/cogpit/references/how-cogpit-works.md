@@ -72,13 +72,21 @@
   macOS Command shortcuts remain available to the app.
 - On desktop, the single top header holds **Home**, the session menu,
   **Browser**, the **Crew** icon (whose dot shows blocked members in amber,
-  running work in green or unread results in blue), and the three-dot **Tools**
-  menu (**Project files**, **File changes**, **Turns**, **Worktrees**,
-  **Session details**, **Library**, **Status** and integrations). The sidebar
-  button beside **Home** shows or hides the session list (newest first); pick a
-  project at the top of the sidebar, use **New** to start a session or expand
-  **Crew** on a session to see its members. On mobile, use the Workspace tab
-  (which also carries the Crew activity dot).
+  running work in green or unread results in blue), up to three pinned tools
+  (defaulting to **File changes** with its file count once a session edits
+  files), an active-tool pill when an unpinned tool is open, and the **Tools**
+  menu (grouped into Session, Workspace and Plugins: **File changes**, **Project
+  files**, **Turns**, **Worktrees**, **Session details**, **Library**,
+  **Status**, **Scheduled tasks** and integrations, with live alert dots,
+  shortcut hints, and pin toggles). Session-independent tools (**Browser**,
+  **Library**, **Status**, **Scheduled tasks**) stay reachable from **Home** as
+  well. While any side panel is open, a compact tab strip at the top of the
+  panel lets you switch between available tools in one click, expand or restore
+  the pane, and close it. Every available panel is also searchable from the
+  command palette (⌘K). The sidebar button beside **Home** shows or hides the
+  session list (newest first); pick a project at the top of the sidebar, use
+  **New** to start a session or expand **Crew** on a session to see its members.
+  On mobile, use the Workspace tab (which also carries the Crew activity dot).
 - The file workspace reads folders one level at a time, including empty folders.
   Its ignored-files toggle includes ignored files in both the tree and search.
   Markdown and HTML files open in **Preview** (HTML previews render static

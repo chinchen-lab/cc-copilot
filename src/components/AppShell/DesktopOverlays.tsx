@@ -1,21 +1,37 @@
 import { lazy, useCallback, useEffect, useMemo, useState, Suspense } from "react"
 import { AgentCheckHost, openAgentCheck } from "@/components/AgentCheck/AgentCheckHost"
 import { FIND_IN_CONVERSATION_EVENT } from "@/components/ChatArea"
-import type { CommandPaletteDevice, CommandPaletteExtraAction } from "@/components/CommandPalette"
+import type {
+  CommandPaletteDevice,
+  CommandPaletteExtraAction,
+  CommandPalettePanelAction,
+} from "@/components/CommandPalette"
 import { DevicesDialog } from "@/components/DevicesDialog"
 import { FolderBrowserHost } from "@/components/FolderBrowserHost"
+import { availableWorkspacePanels } from "@/components/workspace-panels/WorkspaceActivityBar"
+import {
+  orderWorkspaceStripPanels,
+  panelSearchKeywords,
+  panelShortcutLabel,
+} from "@/components/workspace-panels/workspacePanelMeta"
 import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useMainViews } from "@/edition/hooks"
 import { useDevices } from "@/hooks/useDevices"
 import { useCan } from "@/hooks/useCapability"
+import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
+import { useTranslation } from "@/hooks/useTranslation"
 import { LOCAL_DEVICE_ID, switchDevice } from "@/lib/device"
 import { dirNameToPath } from "@/lib/format"
 import { isEditableTarget, matchesKeybinding } from "@/lib/keybindings"
 import { agentKindForDirName, getResumeCommand } from "@/lib/agents"
+import { useSimpleView } from "@/lib/simpleView"
 import { copyToClipboard } from "@/lib/utils"
+import type { RegisteredWorkspacePanel, WorkspacePanelContext } from "@/plugin-api"
 import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
-import type { DesktopAppShellProps } from "./desktopTypes"
+import { resolvePluginPanelPreference } from "@/plugins/panelAliases"
+import { workspacePanels as builtInWorkspacePanels } from "@/plugins/registry"
+import type { DesktopAppShellProps, DesktopPanelBridge } from "./desktopTypes"
 
 const CommandPaletteHost = lazy(() => import("@/components/CommandPaletteHost").then((module) => ({ default: module.CommandPaletteHost })))
 const ConfigDialog = lazy(() => import("@/components/ConfigDialog").then((module) => ({ default: module.ConfigDialog })))
@@ -26,7 +42,17 @@ const ThemeSelectorModal = lazy(() => import("@/components/ThemeSelectorModal").
 type DesktopOverlaysProps = Pick<
   DesktopAppShellProps,
   "navigation" | "project" | "chrome"
->
+> & {
+  workspacePanels?: readonly RegisteredWorkspacePanel[]
+  panelBridge?: DesktopPanelBridge | null
+  hostedInShell?: boolean
+}
+
+const SIMPLE_VIEW_HIDDEN_PANELS: ReadonlySet<string> = new Set([
+  BUILT_IN_WORKSPACE_PANEL_IDS.worktrees,
+  BUILT_IN_WORKSPACE_PANEL_IDS.sessionInfo,
+  BUILT_IN_WORKSPACE_PANEL_IDS.automations,
+])
 
 declare global {
   interface Window {
@@ -39,13 +65,19 @@ export function DesktopOverlays({
   navigation,
   project,
   chrome,
+  workspacePanels,
+  panelBridge,
+  hostedInShell = false,
 }: DesktopOverlaysProps) {
+  const { t } = useTranslation()
   const can = useCan()
+  const [simple] = useSimpleView()
   const { state, config, theme } = useAppContext()
   const { sessionSource } = useSessionControls()
   const sessionId = useOpenSession((open) => open?.sessionId ?? null)
   const sessionCwd = useOpenSession((open) => open?.cwd)
   const hasSession = sessionId !== null
+  const openCrew = useOpenSessionCrew(hostedInShell || workspacePanels !== undefined || panelBridge ? null : sessionId)
   const { devices, activeDeviceId } = useDevices()
   const [devicesDialogMode, setDevicesDialogMode] = useState<null | "add" | "manage">(null)
   const canManageDevices = can("manageDevices")
@@ -90,7 +122,7 @@ export function DesktopOverlays({
     })),
   ], [devices, activeDeviceId])
 
-  const { openMainView, closeMainView } = navigation.panels
+  const { openMainView, closeMainView, toggleWorkspacePanel, activeWorkspacePanel } = navigation.panels
   const mainViewActions = useMemo<CommandPaletteExtraAction[]>(() => mainViews.map((view) => {
     const open = view.id === openMainViewId
     return {
@@ -101,6 +133,92 @@ export function DesktopOverlays({
       onSelect: open ? closeMainView : () => openMainView(view.id),
     }
   }), [mainViews, openMainViewId, openMainView, closeMainView])
+
+  const canHostFiles = can("hostFiles")
+  const canBrowser = can("browser")
+  const resolvedPanels = useMemo(() => {
+    if (panelBridge) return panelBridge.panels
+    if (workspacePanels !== undefined) return workspacePanels
+    const fallbackContext: WorkspacePanelContext = {
+      sessionId,
+      sessionAddress: sessionSource ? { dirName: sessionSource.dirName, fileName: sessionSource.fileName } : null,
+      sessionChangeKey: state.sessionChangeKey ?? 0,
+      projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
+      hasFileChanges: canHostFiles && project.hasFileChanges,
+      fileChangesCount: project.fileChangesCount,
+      canAccessHostFiles: canHostFiles,
+      canUseBrowser: canBrowser,
+      supportsWorktrees: project.supportsWorktrees,
+      crew: openCrew,
+    }
+    return availableWorkspacePanels(builtInWorkspacePanels, fallbackContext)
+      .filter((panel) => !simple || !SIMPLE_VIEW_HIDDEN_PANELS.has(panel.id))
+  }, [
+    panelBridge,
+    workspacePanels,
+    sessionId,
+    sessionSource,
+    state.sessionChangeKey,
+    project.currentCwd,
+    project.projectFilesRoot,
+    project.hasFileChanges,
+    project.fileChangesCount,
+    project.supportsWorktrees,
+    canHostFiles,
+    canBrowser,
+    openCrew,
+    simple,
+  ])
+
+  const { showProjectFiles, showPreview, onCloseRightWorkspace, onToggleProjectFiles } = project
+  const bridgeActivePanelId = panelBridge?.activePanelId
+  const bridgeTogglePanel = panelBridge?.togglePanel
+  const workspacePanelActions = useMemo<CommandPalettePanelAction[]>(() => {
+    const activeResolved = panelBridge
+      ? bridgeActivePanelId
+      : state.mainView === "sessions"
+        ? resolvePluginPanelPreference(activeWorkspacePanel, resolvedPanels)?.id ?? null
+        : null
+    return orderWorkspaceStripPanels(resolvedPanels).map((panel) => {
+      const isProjectFiles = panel.id === BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles
+      const isOpen = panelBridge
+        ? activeResolved === panel.id
+        : isProjectFiles
+          ? state.mainView === "sessions" && showProjectFiles
+          : activeResolved === panel.id
+      const translatedTitle = t(panel.title)
+      return {
+        id: `workspace-panel-${panel.id}`,
+        label: isOpen
+          ? t("Close {0}", { 0: translatedTitle })
+          : t("Open {0}", { 0: translatedTitle }),
+        keywords: `${panelSearchKeywords(panel)} ${translatedTitle}`,
+        icon: panel.icon,
+        shortcut: panelShortcutLabel(panel.id),
+        onSelect: bridgeTogglePanel
+          ? () => bridgeTogglePanel(panel.id)
+          : isProjectFiles
+            ? onToggleProjectFiles
+            : () => {
+                if (showPreview) onCloseRightWorkspace?.()
+                toggleWorkspacePanel(panel.id)
+              },
+      }
+    })
+  }, [
+    panelBridge,
+    bridgeActivePanelId,
+    bridgeTogglePanel,
+    resolvedPanels,
+    state.mainView,
+    activeWorkspacePanel,
+    showProjectFiles,
+    showPreview,
+    onCloseRightWorkspace,
+    onToggleProjectFiles,
+    toggleWorkspacePanel,
+    t,
+  ])
 
   const handleCopyResumeCommand = useCallback(() => {
     if (sessionId === null) return
@@ -176,6 +294,7 @@ export function DesktopOverlays({
           )}
           onToggleMissionControl={navigation.panels.handleToggleMission}
           extraActions={mainViewActions}
+          workspacePanelActions={workspacePanelActions}
           onDuplicateSession={hasSession ? navigation.handlers.handleDuplicateSession : undefined}
           onCopyResumeCommand={hasSession ? handleCopyResumeCommand : undefined}
           onFindInConversation={hasSession ? handleFindInConversation : undefined}

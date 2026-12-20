@@ -37,6 +37,7 @@ import { summarizeChanges } from "../../shared/changedFileKind"
 import { formatRelativeTime } from "@/lib/format"
 import { authFetch } from "@/lib/auth"
 import { useCapability } from "@/hooks/useCapability"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 import { toast } from "sonner"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -85,6 +86,7 @@ export function WorktreePanel({
   onClose,
 }: WorktreePanelProps) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const canManageHostFiles = useCapability("hostFiles")
   const [deleting, setDeleting] = useState<string | null>(null)
   const [creatingPr, setCreatingPr] = useState<string | null>(null)
@@ -237,9 +239,11 @@ export function WorktreePanel({
           >
             <RefreshCw data-icon="inline-start" className={cn(loading && "animate-spin")} />
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("Close worktrees")}>
-            <X data-icon="inline-start" />
-          </Button>
+          {!hasPanelStripChrome && (
+            <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("Close worktrees")}>
+              <X data-icon="inline-start" />
+            </Button>
+          )}
         </div>
 
         <Separator />

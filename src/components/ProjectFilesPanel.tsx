@@ -56,6 +56,8 @@ import { fileTypeIcon } from "@/lib/fileTypeColors"
 import { matchesKeybinding } from "@/lib/keybindings"
 import { cn } from "@/lib/utils"
 import type { ProjectPromptContext } from "@/plugin-api"
+import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
+import { useHasPanelStripChrome, usePanelCloseGuard } from "@/components/workspace-panels/PanelChromeContext"
 import { parseProjectFilesResponse } from "@/hooks/useProjectFileSuggestions"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { deviceScopedKey } from "@/lib/device"
@@ -222,6 +224,7 @@ export function ProjectFilesPanel({
   const [reviewDraft, setReviewDraft] = useState<Omit<ProjectPromptContext, "path"> | null>(null)
   const [reviewComment, setReviewComment] = useState("")
   const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null)
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const dirty = selectedPath !== null && content !== savedContent
   useImperativeHandle(navigationRef, () => (target, proceed) => {
     if (dirty && target.root !== cwd) {
@@ -573,6 +576,15 @@ export function ProjectFilesPanel({
     onClose()
   }, [dirty, onClose])
 
+  const closeGuard = useCallback((proceed: () => void) => {
+    if (dirty) {
+      setPendingDiscard({ proceed })
+      return
+    }
+    proceed()
+  }, [dirty])
+  usePanelCloseGuard(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles, active ? closeGuard : null)
+
   const confirmDiscard = useCallback(() => {
     if (!pendingDiscard) return
     setPendingDiscard(null)
@@ -676,9 +688,11 @@ export function ProjectFilesPanel({
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={cwd}>
           {cwd}
         </span>
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close project files")}>
-          <X data-icon="inline-start" />
-        </Button>
+        {!hasPanelStripChrome && (
+          <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close project files")}>
+            <X data-icon="inline-start" />
+          </Button>
+        )}
       </div>
 
       <Separator />

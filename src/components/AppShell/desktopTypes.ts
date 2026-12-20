@@ -16,6 +16,14 @@ import type { useSessionActions } from "@/hooks/useSessionActions"
 import type { TodoProgress } from "@/hooks/useTodoProgress"
 import type { useWorktrees } from "@/hooks/useWorktrees"
 import type { BuiltInEditorRequest, ProjectFilesNavigationGuard, ProjectRef } from "@/lib/fileOpener"
+import type { RegisteredWorkspacePanel } from "@/plugin-api"
+
+export interface DesktopPanelBridge {
+  panels: readonly RegisteredWorkspacePanel[]
+  activePanelId: string | null
+  togglePanel: (panelId: string) => void
+  toggleLastPanel: () => void
+}
 
 export type DesktopPanels = Pick<
   ReturnType<typeof usePanelState>,
@@ -107,6 +115,7 @@ export interface DesktopProject {
   backgroundAgents: BgAgent[]
   supportsWorktrees: boolean
   hasFileChanges: boolean
+  fileChangesCount?: number
   currentCwd: string | undefined
   showPreview: boolean
   showProjectFiles: boolean
@@ -142,6 +151,8 @@ export interface DesktopChrome {
   keyboardShortcutsOpen: boolean
   onKeyboardShortcutsOpenChange: Dispatch<SetStateAction<boolean>>
   onLogout: () => void
+  /** Imperative handle synced from DesktopWorkspace so global shortcuts respect visible panels and Home state. */
+  panelBridgeRef?: MutableRefObject<DesktopPanelBridge | null>
 }
 
 export interface DesktopAppShellProps {

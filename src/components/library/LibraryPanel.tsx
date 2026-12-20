@@ -19,6 +19,7 @@ import { useSessionControlsOptional } from "@/contexts/SessionContext"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { WorkspacePanelProps } from "@/plugin-api"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 import { findSessionLocation, revealSessionPath, sessionPath } from "@/lib/revealSession"
 import { LIBRARY_SCOPES, type LibraryItem, type LibraryScope, type LibraryTab } from "../../../shared/library/types"
 import type { ViewSummary } from "../../../shared/views/stored"
@@ -72,6 +73,7 @@ export function LibraryPanel({ context, active, closePanel }: WorkspacePanelProp
 
 function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePanelProps, "context" | "active" | "closePanel"> & { views: ReturnType<typeof useViews> }) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const [storedScope, setScope] = useLocalStorage<LibraryScope>("library-scope", "session")
   const [storedTab, setTab] = useLocalStorage<PanelTab>("library-tab", "media")
   const [text, setText] = useState("")
@@ -122,9 +124,11 @@ function LibraryBrowser({ context, active, views, closePanel }: Pick<WorkspacePa
         <Library aria-hidden="true" className="size-4 text-muted-foreground" />
         <h2 className="text-sm font-medium">{t("Library")}</h2>
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close library")}>
-          <X data-icon="inline-start" />
-        </Button>
+        {!hasPanelStripChrome && (
+          <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close library")}>
+            <X data-icon="inline-start" />
+          </Button>
+        )}
       </div>
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
         <ToggleGroup

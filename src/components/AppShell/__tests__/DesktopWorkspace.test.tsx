@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Users } from "lucide-react"
 import { DesktopWorkspace } from "../DesktopWorkspace"
-import type { DesktopAppShellProps } from "../desktopTypes"
+import type { DesktopAppShellProps, DesktopPanelBridge } from "../desktopTypes"
 import type { ParsedSession } from "../../../../shared/session/types"
 import type { useAppContext } from "@/contexts/AppContext"
 import type { SessionControls } from "@/contexts/SessionContext"
@@ -299,6 +299,7 @@ function makeProps(
 describe("DesktopWorkspace", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     contextMocks.useOpenSessionCrew.mockReturnValue(null)
   })
 
@@ -431,23 +432,31 @@ describe("DesktopWorkspace", () => {
     expect(screen.queryByTestId("session-browser")).not.toBeInTheDocument()
   })
 
-  it("keeps file panels in Tools and marks the active one for closing", async () => {
+  it("smart-surfaces File changes when dirty, keeps Project files in Tools, and switches via the side strip", async () => {
     const user = userEvent.setup()
     setContexts({ session: makeSession() })
     const props = makeProps()
     props.project.currentCwd = "/workspace/current"
     props.project.hasFileChanges = true
+    props.project.fileChangesCount = 2
     props.navigation.panels.activeWorkspacePanel = "cogpit.file-changes"
 
     const { rerender } = render(<DesktopWorkspace {...props} />)
 
     expect(screen.queryByRole("button", { name: "Project files" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "File changes" })).toBeNull()
+    expect(screen.getByRole("button", { name: "File changes", pressed: true })).toHaveTextContent("2")
+
+    // The contextual side-panel strip allows one-click switching between tools and closing.
+    fireEvent.click(screen.getByRole("tab", { name: "Project files" }))
+    expect(props.navigation.panels.openWorkspacePanel).toHaveBeenCalledWith("cogpit.project-files")
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }))
+    expect(props.navigation.panels.closeWorkspacePanel).toHaveBeenCalledOnce()
+
     await user.click(screen.getByRole("button", { name: "Tools" }))
-    expect(await screen.findByRole("menuitem", { name: /File changes.*Close/ })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: /File changes/ })).toHaveAttribute("data-active", "true")
     expect(screen.getByRole("menuitem", { name: "Worktrees" })).toBeInTheDocument()
-    expect(screen.getByRole("menuitem", { name: "Session details" })).toBeInTheDocument()
-    await user.click(screen.getByRole("menuitem", { name: "Project files" }))
+    expect(screen.getByRole("menuitem", { name: /Session details/ })).toBeInTheDocument()
+    await user.click(screen.getByRole("menuitem", { name: /Project files/ }))
     expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.project-files")
     expect(screen.getByTestId("file-changes")).toBeInTheDocument()
     expect(screen.queryByTestId("stats-panel")).not.toBeInTheDocument()
@@ -457,6 +466,7 @@ describe("DesktopWorkspace", () => {
 
     expect(screen.queryByTestId("file-changes")).not.toBeInTheDocument()
     expect(screen.getByTestId("stats-panel")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Close Session details" })).toHaveAttribute("aria-pressed", "true")
   })
 
   it("loads earlier pages in the Turns panel and jumps to a selected turn", async () => {
@@ -478,7 +488,7 @@ describe("DesktopWorkspace", () => {
     const view = render(<DesktopWorkspace {...props} />)
 
     await user.click(screen.getByRole("button", { name: "Tools" }))
-    await user.click(await screen.findByRole("menuitem", { name: "Turns" }))
+    await user.click(await screen.findByRole("menuitem", { name: /Turns/ }))
     expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.turns")
     expect(historyPaging.loadMore).not.toHaveBeenCalled()
     props.navigation.panels.activeWorkspacePanel = "cogpit.turns"
@@ -509,16 +519,59 @@ describe("DesktopWorkspace", () => {
     expect(dispatch).toHaveBeenNthCalledWith(2, { type: "JUMP_TO_TURN", key: "earlier", sessionChangeKey: 2 })
   })
 
-  it("keeps Home as the top action in the header bar", async () => {
-    setContexts({ mainView: "mission" })
+  it("keeps Home as the top action in the header bar and opens session-independent tools beside Mission Control", async () => {
+    const user = userEvent.setup()
+    setContexts({ mainView: "mission", session: makeSession() })
     const props = makeProps()
 
     render(<DesktopWorkspace {...props} />)
 
     expect(await screen.findByTestId("mission-control")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Browser" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Agent files" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Plugins" })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Tools" }))
+    expect(await screen.findByRole("menuitem", { name: "Library" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Status" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Scheduled tasks" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /File changes/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /Turns/ })).not.toBeInTheDocument()
+
+    // Opening Library on Mission Control renders it right beside Mission Control without leaving Home.
+    await user.click(screen.getByRole("menuitem", { name: "Library" }))
+    expect(props.navigation.panels.openWorkspacePanel).not.toHaveBeenCalled()
+    expect(screen.getByTestId("mission-control")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Close Library" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("tab", { name: "Library", selected: true })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Close panel" }))
+    expect(screen.queryByRole("tab", { name: "Library" })).not.toBeInTheDocument()
+    expect(screen.getByTestId("mission-control")).toBeInTheDocument()
+  })
+
+  it("syncs panelBridgeRef so shortcuts ignore unavailable panels and toggleLastPanel never gets stuck", () => {
+    setContexts({ session: makeSession() })
+    const panelBridgeRef = { current: null as DesktopPanelBridge | null }
+    const props = makeProps()
+    props.project.currentCwd = "/workspace/current"
+    props.project.hasFileChanges = false
+    // Persisted preference points to File changes, which is unavailable in this clean session.
+    props.navigation.panels.activeWorkspacePanel = "cogpit.file-changes"
+    props.chrome.panelBridgeRef = panelBridgeRef
+
+    render(<DesktopWorkspace {...props} />)
+    expect(panelBridgeRef.current?.activePanelId).toBeNull()
+
+    // Crew shortcut in a solo session is a no-op (never closes panels or poisons state).
+    panelBridgeRef.current?.togglePanel("cogpit.crew")
+    expect(props.navigation.panels.toggleWorkspacePanel).not.toHaveBeenCalled()
+    expect(props.navigation.panels.openWorkspacePanel).not.toHaveBeenCalled()
+
+    // toggleLastPanel falls back cleanly to the first available panel (Project files) instead of oscillating.
+    panelBridgeRef.current?.toggleLastPanel()
+    expect(props.navigation.panels.openWorkspacePanel).toHaveBeenCalledWith("cogpit.project-files")
   })
 
   describe("the rail", () => {
@@ -546,8 +599,10 @@ describe("DesktopWorkspace", () => {
 
       setContexts({ mainView: "extension", extensionViewId: "connections" })
       rerender(<DesktopWorkspace {...props} navigation={{ ...props.navigation }} />)
+      expect(within(rail()).getByRole("button", { name: "Close Connections" })).toBeInTheDocument()
       await user.click(within(rail()).getByRole("button", { name: "Tools" }))
-      const open = await screen.findByRole("menuitem", { name: /Connections.*Close/ })
+      const open = await screen.findByRole("menuitem", { name: "Connections" })
+      expect(open).toHaveAttribute("data-active", "true")
       await user.click(open)
       expect(props.navigation.panels.closeMainView).toHaveBeenCalledOnce()
     })
@@ -566,7 +621,7 @@ describe("DesktopWorkspace", () => {
 
       expect(within(rail()).getByRole("button", { name: "Home" })).toHaveTextContent("Home")
       await user.click(within(rail()).getByRole("button", { name: "Tools" }))
-      expect(await screen.findByRole("menuitem", { name: "File changes" })).toBeInTheDocument()
+      expect(await screen.findByRole("menuitem", { name: /File changes/ })).toBeInTheDocument()
       for (const name of ["Worktrees", "Session details", "Scheduled tasks"]) {
         expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument()
       }
@@ -641,7 +696,7 @@ describe("DesktopWorkspace", () => {
     render(<DesktopWorkspace {...props} />)
 
     await user.click(screen.getByRole("button", { name: "Tools" }))
-    expect(await screen.findByRole("menuitem", { name: /Worktrees.*Close/ })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: "Worktrees" })).toHaveAttribute("data-active", "true")
     expect(await screen.findByTestId("worktrees-panel")).toBeInTheDocument()
     expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
   })

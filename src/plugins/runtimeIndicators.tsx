@@ -91,57 +91,150 @@ function createReader(pluginId: string) {
   }
 }
 
+interface SharedPoller {
+  indicator: Indicator | null
+  listeners: Set<() => void>
+  start: () => void
+  stop: () => void
+}
+
+const pollersByClient = new WeakMap<RuntimeIndicatorClient, Map<string, SharedPoller>>()
+
+function createSharedPoller(
+  client: RuntimeIndicatorClient,
+  params: { pluginId: string; projectId: string | null; workspacePath: string | null },
+): SharedPoller {
+  const controller = new AbortController()
+  const read = createReader(params.pluginId)
+  const interval = params.pluginId === "cogpit.clickup" ? 60_000 : 10_000
+  const epoch = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("")
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let leaseId: string | null = null
+  let running = false
+  let started = false
+
+  const entry: SharedPoller = {
+    indicator: null,
+    listeners: new Set(),
+    start() {
+      if (started || controller.signal.aborted) return
+      started = true
+      void poll()
+      document.addEventListener("visibilitychange", visible)
+    },
+    stop() {
+      controller.abort()
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", visible)
+      release()
+    },
+  }
+
+  function emit(next: Indicator | null) {
+    entry.indicator = next
+    for (const listener of entry.listeners) listener()
+  }
+
+  function release() {
+    const id = leaseId; leaseId = null
+    if (id) void client.revokeLease(id).catch(() => {})
+  }
+
+  async function poll() {
+    if (running || controller.signal.aborted) return
+    if (document.visibilityState === "hidden") { timer = setTimeout(() => { void poll() }, interval); return }
+    running = true
+    const deadline = new AbortController()
+    const deadlineAt = Date.now() + 20_000
+    let timeout = setTimeout(() => { deadline.abort(); release() }, 20_000)
+    const signal = AbortSignal.any([controller.signal, deadline.signal])
+    try {
+      const lease = await client.lease(params.pluginId, params.projectId, epoch, signal, params.workspacePath)
+      leaseId = lease.id
+      signal.throwIfAborted()
+      const remaining = Math.min(deadlineAt, lease.expiresAt) - Date.now()
+      if (remaining <= 0) throw new Error("Plugin lease expired")
+      clearTimeout(timeout)
+      timeout = setTimeout(() => { deadline.abort(); release() }, remaining)
+      const indicator = await read(request => { signal.throwIfAborted(); return client.call(lease.id, request, signal) }, signal)
+      signal.throwIfAborted()
+      emit(indicator)
+    } catch {
+      if (!controller.signal.aborted) emit(null)
+    } finally {
+      clearTimeout(timeout)
+      release()
+      running = false
+      if (!controller.signal.aborted) timer = setTimeout(() => { void poll() }, interval)
+    }
+  }
+
+  function visible() {
+    if (document.visibilityState === "visible" && !running) { clearTimeout(timer); void poll() }
+  }
+
+  return entry
+}
+
+function peekRuntimeIndicator(client: RuntimeIndicatorClient, identity: string): Indicator | null {
+  return pollersByClient.get(client)?.get(identity)?.indicator ?? null
+}
+
+function subscribeRuntimeIndicator(
+  client: RuntimeIndicatorClient,
+  identity: string,
+  params: { pluginId: string; projectId: string | null; workspacePath: string | null; activation: string; enabled: boolean },
+  listener: () => void,
+): { getSnapshot: () => Indicator | null; unsubscribe: () => void } {
+  if (!params.enabled || !params.activation || !BUNDLED.has(params.pluginId) || (params.pluginId !== "cogpit.clickup" && (!params.projectId || !params.workspacePath))) {
+    return { getSnapshot: () => null, unsubscribe: () => {} }
+  }
+  let map = pollersByClient.get(client)
+  if (!map) {
+    map = new Map()
+    pollersByClient.set(client, map)
+  }
+  let entry = map.get(identity)
+  if (!entry) {
+    entry = createSharedPoller(client, params)
+    map.set(identity, entry)
+  }
+  entry.listeners.add(listener)
+  entry.start()
+  const activeEntry = entry
+  const activeMap = map
+  return {
+    getSnapshot: () => activeEntry.indicator,
+    unsubscribe: () => {
+      activeEntry.listeners.delete(listener)
+      if (activeEntry.listeners.size === 0) {
+        activeEntry.stop()
+        if (activeMap.get(identity) === activeEntry) activeMap.delete(identity)
+      }
+    },
+  }
+}
+
 export function RuntimePluginIndicator({ client, pluginId, projectId, workspacePath, activation, registryRevision, enabled = true }: RuntimePluginIndicatorProps) {
   const identity = JSON.stringify([pluginId, projectId, workspacePath, activation, registryRevision, enabled])
   const [snapshot, setSnapshot] = useState<{ client: RuntimeIndicatorClient; identity: string; indicator: Indicator | null } | null>(null)
   useEffect(() => {
-    if (!enabled || !activation || !BUNDLED.has(pluginId) || (pluginId !== "cogpit.clickup" && (!projectId || !workspacePath))) return
-    const controller = new AbortController()
-    const read = createReader(pluginId)
-    const interval = pluginId === "cogpit.clickup" ? 60_000 : 10_000
-    const epoch = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("")
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let leaseId: string | null = null
-    let running = false
-    function release() {
-      const id = leaseId; leaseId = null
-      if (id) void client.revokeLease(id).catch(() => {})
-    }
-    async function poll() {
-      if (running || controller.signal.aborted) return
-      if (document.visibilityState === "hidden") { timer = setTimeout(() => { void poll() }, interval); return }
-      running = true
-      const deadline = new AbortController()
-      const deadlineAt = Date.now() + 20_000
-      let timeout = setTimeout(() => { deadline.abort(); release() }, 20_000)
-      const signal = AbortSignal.any([controller.signal, deadline.signal])
-      try {
-        const lease = await client.lease(pluginId, projectId, epoch, signal, workspacePath)
-        leaseId = lease.id
-        signal.throwIfAborted()
-        const remaining = Math.min(deadlineAt, lease.expiresAt) - Date.now()
-        if (remaining <= 0) throw new Error("Plugin lease expired")
-        clearTimeout(timeout)
-        timeout = setTimeout(() => { deadline.abort(); release() }, remaining)
-        const indicator = await read(request => { signal.throwIfAborted(); return client.call(lease.id, request, signal) }, signal)
-        signal.throwIfAborted()
-        setSnapshot({ client, identity, indicator })
-      } catch {
-        if (!controller.signal.aborted) setSnapshot({ client, identity, indicator: null })
-      } finally {
-        clearTimeout(timeout)
-        release()
-        running = false
-        if (!controller.signal.aborted) timer = setTimeout(() => { void poll() }, interval)
-      }
-    }
-    function visible() {
-      if (document.visibilityState === "visible" && !running) { clearTimeout(timer); void poll() }
-    }
-    void poll()
-    document.addEventListener("visibilitychange", visible)
-    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", visible); release() }
+    const sub = subscribeRuntimeIndicator(
+      client,
+      identity,
+      { pluginId, projectId, workspacePath, activation, enabled },
+      () => setSnapshot({ client, identity, indicator: sub.getSnapshot() }),
+    )
+    const current = sub.getSnapshot()
+    setSnapshot((prev) => (
+      prev?.client === client && prev.identity === identity && prev.indicator === current
+        ? prev
+        : { client, identity, indicator: current }
+    ))
+    return sub.unsubscribe
   }, [client, pluginId, projectId, workspacePath, activation, registryRevision, enabled, identity])
-  const indicator = snapshot?.client === client && snapshot.identity === identity ? snapshot.indicator : null
+  const indicator = snapshot?.client === client && snapshot.identity === identity
+    ? snapshot.indicator
+    : peekRuntimeIndicator(client, identity)
   return indicator ? <Badge variant={indicator.variant} className={indicator.compact ? FAILURE_CLASS : COUNT_CLASS} aria-label={indicator.label}>{indicator.text}</Badge> : null
 }

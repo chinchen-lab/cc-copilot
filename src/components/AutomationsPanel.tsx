@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react"
-import { CalendarClock, Pause, Play, Plus, Trash2, Webhook, Zap } from "lucide-react"
+import { CalendarClock, Pause, Play, Plus, Trash2, Webhook, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAutomations, type RunAction } from "@/hooks/useAutomations"
 import { useCapability } from "@/hooks/useCapability"
@@ -11,6 +11,8 @@ import { DEFAULT_AGENT_KIND, descriptorFor, projectDirNameFor, type AgentKind } 
 import { chooseAgent, readAgentAvailability } from "@/lib/agents/availability"
 import { copyToClipboard } from "@/lib/utils"
 import type { WorkspacePanelProps } from "@/plugin-api"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
+import { useAppContextOptional } from "@/contexts/AppContext"
 import { WEEKDAYS, type AutomationDefinition, type AutomationRun, type AutomationSchedule, type AutomationTask, type Weekday } from "../../shared/contracts/automations"
 
 /**
@@ -288,8 +290,10 @@ export function AutomationsPanel(props: WorkspacePanelProps) {
   return <Automations {...props} />
 }
 
-function Automations({ context, active }: WorkspacePanelProps) {
+function Automations({ context, active, closePanel }: WorkspacePanelProps) {
   const { t } = useTranslation()
+  const isMobile = useAppContextOptional()?.isMobile ?? false
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const automations = useAutomations(active)
   const [editing, setEditing] = useState<AutomationTask | "new" | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -300,9 +304,16 @@ function Automations({ context, active }: WorkspacePanelProps) {
 
   return (
     <section aria-label={t("Automations")} className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{t("Scheduled and webhook tasks")}</h2>
-        <Button size="sm" variant="outline" onClick={() => setEditing("new")}><Plus data-icon="inline-start" />{t("New task")}</Button>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="outline" onClick={() => setEditing("new")}><Plus data-icon="inline-start" />{t("New task")}</Button>
+          {!hasPanelStripChrome && !isMobile && (
+            <Button size="icon-sm" variant="ghost" onClick={closePanel} aria-label={t("Close {0}", { 0: t("Scheduled tasks") })}>
+              <X data-icon="inline-start" />
+            </Button>
+          )}
+        </div>
       </div>
       {notice && <p role="alert" className="text-xs text-destructive">{notice}</p>}
       {automations.error && <p role="alert" className="text-xs text-destructive">{automations.error}</p>}

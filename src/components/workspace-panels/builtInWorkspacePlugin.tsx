@@ -73,18 +73,19 @@ function ProjectFilesWorkspacePanel({ context, closePanel, active }: WorkspacePa
   )
 }
 
-function FileChangesWorkspacePanel({ context }: WorkspacePanelProps) {
+function FileChangesWorkspacePanel({ context, closePanel }: WorkspacePanelProps) {
   const session = useOpenSession((open) => open)
   if (!session) return null
   return (
     <FileChangesPanel
       session={session}
       sessionChangeKey={context.sessionChangeKey}
+      onClose={closePanel}
     />
   )
 }
 
-function SessionInfoWorkspacePanel() {
+function SessionInfoWorkspacePanel({ closePanel }: WorkspacePanelProps) {
   const services = useBuiltInPanelServices()
   return (
     <StatsPanel
@@ -94,6 +95,7 @@ function SessionInfoWorkspacePanel() {
       searchInputRef={services.searchInputRef}
       onLoadSession={services.loadSession}
       backgroundAgents={services.backgroundAgents}
+      onClose={closePanel}
     />
   )
 }
@@ -285,6 +287,7 @@ export const builtInWorkspacePlugin = definePlugin({
       defaultSize: "36%",
       minSize: "320px",
       when: (context) => context.canAccessHostFiles && context.hasFileChanges && context.sessionId !== null,
+      badge: (context) => (context.fileChangesCount && context.fileChangesCount > 0 ? context.fileChangesCount : null),
     },
     {
       id: "automations",

@@ -13,6 +13,8 @@ import { OPEN_SUBAGENT_EVENT } from "./file-change-indicators"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { LineCounts } from "@/components/shared/ChangeCounts"
 import { changeBreakdownWithin } from "@/lib/changeBreakdown"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
+import { useAppContextOptional } from "@/contexts/AppContext"
 
 /** Custom event name for cross-panel file focus. */
 export const FOCUS_FILE_EVENT = "cogpit:focus-file"
@@ -40,6 +42,7 @@ type Scope = "last" | "all" | number
 interface FileChangesPanelProps {
   session: SessionView
   sessionChangeKey: number
+  onClose?: () => void
 }
 
 function groupedBreakdown(cwd: string, files: readonly GroupedFile[]): ChangeBreakdownRow[] {
@@ -105,8 +108,10 @@ function AgentGroupSection({
   )
 }
 
-export const FileChangesPanel = memo(function FileChangesPanel({ session, sessionChangeKey }: FileChangesPanelProps) {
+export const FileChangesPanel = memo(function FileChangesPanel({ session, sessionChangeKey, onClose }: FileChangesPanelProps) {
   const { t } = useTranslation()
+  const isMobile = useAppContextOptional()?.isMobile ?? false
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const isAtBottomRef = useRef(true)
@@ -364,6 +369,17 @@ export const FileChangesPanel = memo(function FileChangesPanel({ session, sessio
           </TooltipTrigger>
           <TooltipContent>{allExpanded ? t("Collapse all") : t("Expand all")}</TooltipContent>
         </Tooltip>
+
+        {onClose && !hasPanelStripChrome && !isMobile && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onClose}
+            aria-label={t("Close {0}", { 0: t("File changes") })}
+          >
+            <X data-icon="inline-start" />
+          </Button>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1 border-b bg-muted/30 px-3 py-1">

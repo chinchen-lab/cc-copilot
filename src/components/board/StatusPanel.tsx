@@ -11,6 +11,7 @@ import { formatRelativeTime } from "@/lib/format"
 import { revealSessionById } from "@/lib/revealSession"
 import { cn } from "@/lib/utils"
 import type { WorkspacePanelProps } from "@/plugin-api"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 import type { ListedBoard } from "../../../shared/contracts/board"
 import { BoardItemText } from "./BoardItemText"
 import { filledSections, needsYouCount, needsYouLabel, TONE_DOT, TONE_TEXT } from "./boardView"
@@ -27,6 +28,7 @@ const CLOCK_TICK_MS = 30_000
  */
 export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const boards = useSessionBoards()
   const statusPanel = useStatusPanel()
   const nameOf = useSessionNamer()
@@ -66,9 +68,11 @@ export function StatusPanel({ context, closePanel }: WorkspacePanelProps) {
           </div>
         )}
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close status")}>
-          <X data-icon="inline-start" />
-        </Button>
+        {!hasPanelStripChrome && (
+          <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close status")}>
+            <X data-icon="inline-start" />
+          </Button>
+        )}
       </div>
       {ordered.length === 0 ? (
         <Empty className="min-h-48 rounded-none p-4">

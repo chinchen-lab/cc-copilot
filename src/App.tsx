@@ -26,6 +26,7 @@ import { SetupScreen } from "@/components/SetupScreen"
 import { QueuedTurns } from "@/components/QueuedTurns"
 import { TodoProgressPanel } from "@/components/TodoProgressPanel"
 import { DesktopAppShell } from "@/components/AppShell/DesktopAppShell"
+import type { DesktopPanelBridge } from "@/components/AppShell/desktopTypes"
 import { MobileAppShell } from "@/components/AppShell/MobileAppShell"
 import { PreviewAppShell } from "@/components/AppShell/PreviewAppShell"
 import { useLiveSession } from "@/hooks/useLiveSession"
@@ -72,7 +73,7 @@ import type { SessionView } from "../shared/session/sessionDigest"
 import { sameModelFallback, samePendingInteraction } from "@/lib/sessionFacts"
 import { newContextId, type ComposerAttachment, type ComposerContextItem } from "../shared/session/composerContext"
 import { useQuoteNavigation } from "@/hooks/useQuoteNavigation"
-import { turnsChangeFiles, workflowCallCount } from "@/lib/turnFacts"
+import { changedFileCount, turnsChangeFiles, workflowCallCount } from "@/lib/turnFacts"
 import { authFetch } from "@/lib/auth"
 import { getSessionConfigKey } from "@/lib/sessionConfig"
 import { useCan } from "@/hooks/useCapability"
@@ -111,6 +112,7 @@ const selectCwd = (open: SessionView | null) => open?.cwd
 const selectModel = (open: SessionView | null) => open?.model
 const selectHasSession = (open: SessionView | null) => open !== null
 const selectChangesFiles = (open: SessionView | null) => open ? turnsChangeFiles(open.turns, open.cwd) : false
+const selectChangedFileCount = (open: SessionView | null) => open ? changedFileCount(open.turns, open.cwd) : 0
 const selectInteraction = (open: SessionView | null) => open ? detectPendingInteraction(open) : null
 const selectModelFallback = (open: SessionView | null) => open?.digest.modelFallback ?? null
 
@@ -195,10 +197,6 @@ export default function App() {
   const handleExpandToolPayloads = useCallback(() => dispatch({ type: "SET_EXPAND_TOOL_PAYLOADS", value: true }), [dispatch])
   const handleCollapseAll = useCallback(() => dispatch({ type: "SET_EXPAND_ALL", value: false }), [dispatch])
   const toggleWorkspacePanel = panels.toggleWorkspacePanel
-  const handleToggleSessionInfo = useCallback(
-    () => toggleWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.sessionInfo),
-    [toggleWorkspacePanel],
-  )
   const handleSelectProject = useCallback((dirName: string | null) => {
     dispatch({ type: "SET_DASHBOARD_PROJECT", dirName })
   }, [dispatch])
@@ -307,6 +305,7 @@ export default function App() {
   // Does the session change files at all? Covers Edit/Write, MultiEdit, and the
   // Bash writes that bypass-permissions sessions produce instead.
   const hasFileChanges = useSessionSelector(sessionStore, selectChangesFiles)
+  const fileChangesCount = useSessionSelector(sessionStore, selectChangedFileCount)
 
   // Cheaply detect workflow runs from already-parsed turns (Workflow tool calls).
   // Drives the trigger button and gates the per-session workflow fetch/watch so
@@ -721,6 +720,62 @@ export default function App() {
     setBranchModalTurn(null)
   }, [requestBranchSwitch, setBranchModalTurn])
 
+  const desktopPanelBridgeRef = useRef<DesktopPanelBridge | null>(null)
+  const togglePanelViaBridgeOrFallback = useCallback((panelId: string, fallbackAllowed: boolean) => {
+    if (desktopPanelBridgeRef.current) {
+      desktopPanelBridgeRef.current.togglePanel(panelId)
+      return
+    }
+    if (!fallbackAllowed) return
+    if (showPreview) closeRightWorkspace()
+    toggleWorkspacePanel(panelId)
+  }, [showPreview, closeRightWorkspace, toggleWorkspacePanel])
+  const handleToggleSessionInfoShortcut = useCallback(() => {
+    togglePanelViaBridgeOrFallback(BUILT_IN_WORKSPACE_PANEL_IDS.sessionInfo, hasSession)
+  }, [togglePanelViaBridgeOrFallback, hasSession])
+  const handleToggleProjectFilesShortcut = useCallback(() => {
+    if (desktopPanelBridgeRef.current) {
+      desktopPanelBridgeRef.current.togglePanel(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles)
+      return
+    }
+    handleToggleProjectFiles()
+  }, [handleToggleProjectFiles])
+  const handleToggleFileChanges = useCallback(() => {
+    togglePanelViaBridgeOrFallback(
+      BUILT_IN_WORKSPACE_PANEL_IDS.fileChanges,
+      hasSession && hasFileChanges && hostFilesEnabled,
+    )
+  }, [togglePanelViaBridgeOrFallback, hasSession, hasFileChanges, hostFilesEnabled])
+  const handleToggleTurns = useCallback(() => {
+    togglePanelViaBridgeOrFallback(BUILT_IN_WORKSPACE_PANEL_IDS.turns, hasSession)
+  }, [togglePanelViaBridgeOrFallback, hasSession])
+  const handleToggleBrowser = useCallback(() => {
+    togglePanelViaBridgeOrFallback(BUILT_IN_WORKSPACE_PANEL_IDS.browser, true)
+  }, [togglePanelViaBridgeOrFallback])
+  const handleToggleCrew = useCallback(() => {
+    // Only DesktopWorkspace knows whether the session belongs to a crew; skip fallback when absent.
+    desktopPanelBridgeRef.current?.togglePanel(BUILT_IN_WORKSPACE_PANEL_IDS.crew)
+  }, [])
+  const toggleLastWorkspacePanel = panels.toggleLastWorkspacePanel
+  const handleToggleLastWorkspacePanel = useCallback(() => {
+    if (desktopPanelBridgeRef.current) {
+      desktopPanelBridgeRef.current.toggleLastPanel()
+      return
+    }
+    if (showPreview) {
+      closeRightWorkspace()
+      return
+    }
+    const fallback = hasSession && hasFileChanges && hostFilesEnabled
+      ? BUILT_IN_WORKSPACE_PANEL_IDS.fileChanges
+      : currentCwd && hostFilesEnabled
+        ? BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles
+        : hasSession
+          ? BUILT_IN_WORKSPACE_PANEL_IDS.turns
+          : BUILT_IN_WORKSPACE_PANEL_IDS.library
+    toggleLastWorkspacePanel(fallback)
+  }, [showPreview, closeRightWorkspace, hasSession, hasFileChanges, hostFilesEnabled, currentCwd, toggleLastWorkspacePanel])
+
   // Keyboard shortcuts
   useKeyboardShortcuts({
     isMobile,
@@ -728,7 +783,7 @@ export default function App() {
     chatInputRef,
     dispatch,
     onToggleSidebar: panels.handleToggleSidebar,
-    onToggleRightSidebar: handleToggleSessionInfo,
+    onToggleRightSidebar: handleToggleSessionInfoShortcut,
     onToggleMissionControl: panels.handleToggleMission,
     onOpenCommandPalette: handleOpenCommandPalette,
     onOpenProjectSwitcher: panels.handleOpenProjectSwitcher,
@@ -736,7 +791,12 @@ export default function App() {
     onOpenTerminal: handleOpenTerminal,
     onToggleIntegratedTerminal: handleToggleIntegratedTerminal,
     onTogglePreview: handleTogglePreview,
-    onToggleProjectFiles: handleToggleProjectFiles,
+    onToggleProjectFiles: handleToggleProjectFilesShortcut,
+    onToggleFileChanges: handleToggleFileChanges,
+    onToggleTurns: handleToggleTurns,
+    onToggleBrowser: handleToggleBrowser,
+    onToggleCrew: handleToggleCrew,
+    onToggleLastWorkspacePanel: handleToggleLastWorkspacePanel,
     onHistoryBack: sessionHistory.goBack,
     onHistoryForward: sessionHistory.goForward,
     onNavigateToSession: actions.handleDashboardSelect,
@@ -1344,6 +1404,7 @@ export default function App() {
             processPanel,
             backgroundAgents,
             hasFileChanges: hostFilesEnabled && hasFileChanges,
+            fileChangesCount: hostFilesEnabled ? fileChangesCount : 0,
             onOpenTerminal: handleOpenTerminal,
           }}
           chrome={{
@@ -1409,6 +1470,7 @@ export default function App() {
             backgroundAgents,
             supportsWorktrees,
             hasFileChanges: hostFilesEnabled && hasFileChanges,
+            fileChangesCount: hostFilesEnabled ? fileChangesCount : 0,
             currentCwd,
             showPreview,
             showProjectFiles: hostFilesEnabled && showProjectFiles,
@@ -1441,6 +1503,7 @@ export default function App() {
             keyboardShortcutsOpen: showKeyboardShortcuts,
             onKeyboardShortcutsOpenChange: setShowKeyboardShortcuts,
             onLogout: networkAuth.logout,
+            panelBridgeRef: desktopPanelBridgeRef,
           }}
         />
       </StreamingOverlayProvider>

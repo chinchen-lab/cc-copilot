@@ -68,6 +68,7 @@ vi.mock("@/components/CommandPaletteHost", () => ({
       </span>
       <span data-testid="palette-kill-all">{props.onKillAll ? "yes" : "no"}</span>
       {props.extraActions?.map((extra) => <button key={extra.id} onClick={extra.onSelect}>{extra.label}</button>)}
+      {props.workspacePanelActions?.map((panel) => <button key={panel.id} onClick={panel.onSelect}>{panel.label}</button>)}
     </div>
   ),
 }))
@@ -259,7 +260,7 @@ describe("DesktopOverlays", () => {
     it("adds nothing to the palette without an edition", () => {
       render(<DesktopOverlays {...makeProps()} />)
 
-      expect(screen.queryByRole("button", { name: /^Open / })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Open Reports" })).not.toBeInTheDocument()
     })
 
     it("offers only the views the caller may open", () => {
@@ -285,6 +286,43 @@ describe("DesktopOverlays", () => {
       await user.click(screen.getByRole("button", { name: "Close Reports" }))
       expect(props.navigation.panels.closeMainView).toHaveBeenCalledOnce()
     })
+  })
+
+  it("exposes all available workspace panels including Turns, Library, Status, Scheduled tasks, and plugins to the palette", async () => {
+    const user = userEvent.setup()
+    setContexts({ sessionId: "abc-123", cwd: "/workspace/cogpit" })
+    const props = makeProps()
+    const { rerender } = render(<DesktopOverlays {...props} />)
+
+    await user.click(screen.getByRole("button", { name: "Open Turns" }))
+    expect(props.navigation.panels.toggleWorkspacePanel).toHaveBeenCalledWith("cogpit.turns")
+    expect(screen.getByRole("button", { name: "Open Library" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open Status" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open Scheduled tasks" })).toBeInTheDocument()
+
+    const pluginPanel = {
+      id: "cogpit.github.main",
+      pluginId: "cogpit.github",
+      localId: "main",
+      title: "GitHub",
+      icon: Users,
+      component: () => null,
+    }
+    const bridgeToggle = vi.fn()
+    rerender(
+      <DesktopOverlays
+        {...props}
+        panelBridge={{
+          panels: [pluginPanel],
+          activePanelId: null,
+          togglePanel: bridgeToggle,
+          toggleLastPanel: vi.fn(),
+        }}
+      />,
+    )
+    // Even if activeWorkspacePanel was persisted, panelBridge.activePanelId controls the Open/Close label.
+    await user.click(screen.getByRole("button", { name: "Open GitHub" }))
+    expect(bridgeToggle).toHaveBeenCalledWith("cogpit.github.main")
   })
 
   it("asks the open conversation to show its find bar", async () => {

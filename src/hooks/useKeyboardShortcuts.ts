@@ -30,6 +30,11 @@ interface UseKeyboardShortcutsOpts {
   onToggleIntegratedTerminal: () => void
   onTogglePreview: () => void
   onToggleProjectFiles: () => void
+  onToggleFileChanges?: () => void
+  onToggleTurns?: () => void
+  onToggleBrowser?: () => void
+  onToggleCrew?: () => void
+  onToggleLastWorkspacePanel?: () => void
   onHistoryBack: () => HistoryEntry | null
   onHistoryForward: () => HistoryEntry | null
   onNavigateToSession: (dirName: string, fileName: string) => void
@@ -82,6 +87,11 @@ export function useKeyboardShortcuts({
   onToggleIntegratedTerminal,
   onTogglePreview,
   onToggleProjectFiles,
+  onToggleFileChanges,
+  onToggleTurns,
+  onToggleBrowser,
+  onToggleCrew,
+  onToggleLastWorkspacePanel,
   onHistoryBack,
   onHistoryForward,
   onNavigateToSession,
@@ -132,6 +142,38 @@ export function useKeyboardShortcuts({
         if (!can("hostFiles")) return
         e.preventDefault()
         onToggleProjectFiles()
+        return
+      }
+
+      if (matchesKeybinding("fileChanges", e)) {
+        if (!can("hostFiles")) return
+        e.preventDefault()
+        onToggleFileChanges?.()
+        return
+      }
+
+      if (matchesKeybinding("turns", e)) {
+        e.preventDefault()
+        onToggleTurns?.()
+        return
+      }
+
+      if (matchesKeybinding("browser", e)) {
+        if (!can("browser")) return
+        e.preventDefault()
+        onToggleBrowser?.()
+        return
+      }
+
+      if (matchesKeybinding("crew", e)) {
+        e.preventDefault()
+        onToggleCrew?.()
+        return
+      }
+
+      if (matchesKeybinding("toggleWorkspacePanel", e)) {
+        e.preventDefault()
+        onToggleLastWorkspacePanel?.()
         return
       }
 
@@ -275,5 +317,5 @@ export function useKeyboardShortcuts({
       window.removeEventListener("keyup", handleKeyUp)
       window.removeEventListener("blur", resetDoubleTapModifier)
     }
-  }, [isMobile, searchInputRef, chatInputRef, dispatch, onToggleSidebar, onToggleRightSidebar, onToggleMissionControl, onOpenCommandPalette, onOpenProjectSwitcher, onOpenThemeSelector, onOpenTerminal, onToggleIntegratedTerminal, onTogglePreview, onToggleProjectFiles, onHistoryBack, onHistoryForward, onNavigateToSession, onCommitNavigation])
+  }, [isMobile, searchInputRef, chatInputRef, dispatch, onToggleSidebar, onToggleRightSidebar, onToggleMissionControl, onOpenCommandPalette, onOpenProjectSwitcher, onOpenThemeSelector, onOpenTerminal, onToggleIntegratedTerminal, onTogglePreview, onToggleProjectFiles, onToggleFileChanges, onToggleTurns, onToggleBrowser, onToggleCrew, onToggleLastWorkspacePanel, onHistoryBack, onHistoryForward, onNavigateToSession, onCommitNavigation])
 }

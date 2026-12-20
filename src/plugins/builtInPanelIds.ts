@@ -12,4 +12,5 @@ export const BUILT_IN_WORKSPACE_PANEL_IDS = {
   automations: workspacePanelId(BUILT_IN_PLUGIN_ID, "automations"),
   crew: workspacePanelId(BUILT_IN_PLUGIN_ID, "crew"),
   status: workspacePanelId(BUILT_IN_PLUGIN_ID, "status"),
+  turns: workspacePanelId(BUILT_IN_PLUGIN_ID, "turns"),
 } as const

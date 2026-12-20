@@ -15,6 +15,7 @@ import { formatRelativeTime } from "@/lib/format"
 import { revealSessionById, revealSessionPath, sessionPath } from "@/lib/revealSession"
 import { cn } from "@/lib/utils"
 import type { WorkspacePanelProps } from "@/plugin-api"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 import type { CrewMember, SessionCrew } from "../../../shared/contracts/crew"
 import { shortenModel } from "../../../shared/session/model-names"
 import {
@@ -48,6 +49,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
  */
 export function CrewPanel({ context, closePanel }: WorkspacePanelProps) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const sessionId = context.sessionId
   const { crew, error, busy, respond, markRead, stop } = useSessionCrew(sessionId)
   const { names } = useSessionNames()
@@ -74,9 +76,11 @@ export function CrewPanel({ context, closePanel }: WorkspacePanelProps) {
         <Network aria-hidden="true" className="size-4 text-muted-foreground" />
         <h2 className="text-sm font-medium">{t("Crew")}</h2>
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close crew")}>
-          <X data-icon="inline-start" />
-        </Button>
+        {!hasPanelStripChrome && (
+          <Button variant="ghost" size="icon-sm" onClick={closePanel} aria-label={t("Close crew")}>
+            <X data-icon="inline-start" />
+          </Button>
+        )}
       </div>
       {error && <p role="alert" className="px-3 pb-2 text-xs text-destructive">{error}</p>}
       {!crew ? (

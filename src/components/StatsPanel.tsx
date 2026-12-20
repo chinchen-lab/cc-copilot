@@ -4,6 +4,7 @@ import {
   Search,
   ChevronsDownUp,
   ChevronsUpDown,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,6 +25,7 @@ import type { BgAgent } from "@/hooks/useBackgroundAgents"
 import { useAppContext } from "@/contexts/AppContext"
 import { useSessionContext, useSessionControls } from "@/contexts/SessionContext"
 import { useCapability } from "@/hooks/useCapability"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 
 // ── Props ──────────────────────────────────────────────────────────────────
 
@@ -36,35 +38,51 @@ interface StatsPanelProps {
   onLoadSession?: (dirName: string, fileName: string) => void
   /** Background agents from useBackgroundAgents (passed from App to avoid double-polling) */
   backgroundAgents?: BgAgent[]
+  onClose?: () => void
 }
 
 // ── Search Header ──────────────────────────────────────────────────────────
 
 interface SearchHeaderProps {
   searchInputRef?: React.RefObject<HTMLInputElement | null>
+  onClose?: () => void
 }
 
-function SearchHeader({ searchInputRef }: SearchHeaderProps): React.JSX.Element {
+function SearchHeader({ searchInputRef, onClose }: SearchHeaderProps): React.JSX.Element {
   const { t } = useTranslation()
-  const { state: { searchQuery, expandAll }, dispatch } = useAppContext()
+  const { state: { searchQuery, expandAll }, dispatch, isMobile } = useAppContext()
   const { actions: { handleToggleExpandAll } } = useSessionControls()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   return (
     <div className="sticky top-0 border-b bg-popover px-3 py-3">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-sm font-medium text-foreground">{t("Session details")}</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="shrink-0"
-          onClick={handleToggleExpandAll}
-          aria-label={expandAll ? t("Collapse all") : t("Expand all")}
-        >
-          {expandAll ? (
-            <ChevronsDownUp data-icon="inline-start" />
-          ) : (
-            <ChevronsUpDown data-icon="inline-start" />
+        <div className="flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="shrink-0"
+            onClick={handleToggleExpandAll}
+            aria-label={expandAll ? t("Collapse all") : t("Expand all")}
+          >
+            {expandAll ? (
+              <ChevronsDownUp data-icon="inline-start" />
+            ) : (
+              <ChevronsUpDown data-icon="inline-start" />
+            )}
+          </Button>
+          {onClose && !hasPanelStripChrome && !isMobile && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0"
+              onClick={onClose}
+              aria-label={t("Close {0}", { 0: t("Session details") })}
+            >
+              <X data-icon="inline-start" />
+            </Button>
           )}
-        </Button>
+        </div>
       </div>
       <InputGroup>
         <InputGroupInput
@@ -92,6 +110,7 @@ export const StatsPanel = memo(function StatsPanel({
   searchInputRef,
   onLoadSession,
   backgroundAgents,
+  onClose,
 }: StatsPanelProps) {
   const { t } = useTranslation()
   const { isMobile } = useAppContext()
@@ -115,6 +134,7 @@ export const StatsPanel = memo(function StatsPanel({
       {searchInputRef && (
         <SearchHeader
           searchInputRef={searchInputRef}
+          onClose={onClose}
         />
       )}
 

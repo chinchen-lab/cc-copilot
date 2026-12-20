@@ -14,6 +14,7 @@ import { WorktreeSetupConfirmDialog, type WorktreeSetupProposal } from "./Worktr
 import type { ReviewStartRequest } from "@cogpit/plugin-contracts"
 import { usePaneLifetime } from "@/contexts/DevicePaneContext"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useHasPanelStripChrome } from "@/components/workspace-panels/PanelChromeContext"
 
 export interface RuntimePluginPanelProps extends WorkspacePanelProps {
   client: RuntimePanelClient
@@ -27,14 +28,19 @@ export interface RuntimePluginPanelProps extends WorkspacePanelProps {
 
 export function RuntimePluginPanel(props: RuntimePluginPanelProps) {
   const { t } = useTranslation()
+  const hasPanelStripChrome = useHasPanelStripChrome()
   const safeMode = useBrowserSafeMode()
   const epoch = JSON.stringify([props.activation, props.registryRevision, props.plugin.id, props.plugin.selectedDigest])
   if (!props.activation || !props.plugin.enabled || safeMode) return null
+  const showConnections = Boolean(props.openSettings && props.plugin.manifest.permissions.connections.length > 0)
+  const showHeader = showConnections || !hasPanelStripChrome
   return <div className="flex h-full min-h-0 flex-col">
-    <div className="flex items-center justify-end gap-1 border-b px-2 py-1">
-      {props.openSettings && props.plugin.manifest.permissions.connections.length > 0 && <Button size="sm" variant="ghost" onClick={() => props.openSettings?.(props.plugin.id)}>{t("Connections")}</Button>}
-      <Button size="icon-sm" variant="ghost" aria-label={t("Close {0}", { 0: props.title ?? props.plugin.manifest.name })} onClick={props.closePanel}><X className="size-4" /></Button>
-    </div>
+    {showHeader && (
+      <div className="flex items-center justify-end gap-1 border-b px-2 py-1">
+        {showConnections && <Button size="sm" variant="ghost" onClick={() => props.openSettings?.(props.plugin.id)}>{t("Connections")}</Button>}
+        {!hasPanelStripChrome && <Button size="icon-sm" variant="ghost" aria-label={t("Close {0}", { 0: props.title ?? props.plugin.manifest.name })} onClick={props.closePanel}><X className="size-4" /></Button>}
+      </div>
+    )}
     <div className="min-h-0 flex-1"><RuntimePluginPanelCache key={epoch} {...props} /></div>
   </div>
 }

@@ -2,7 +2,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { WorktreeStartupStatus } from "@/components/WorktreeStartupStatus"
 import { resolvePluginPanelPreference } from "@/plugins/panelAliases"
 import { useOpenSessionCrew } from "@/hooks/useOpenSessionCrew"
-import { lazy, Suspense, useCallback, useEffect, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { Code2, FolderSearch, House, PanelLeftClose, PanelLeftOpen, TerminalSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DisabledHint } from "@/components/ui/disabled-hint"
@@ -13,6 +13,7 @@ import { SessionHeader } from "@/components/SessionHeader"
 import { HeaderIconButton } from "@/components/header-shared"
 import { TodoProgressPanel } from "@/components/TodoProgressPanel"
 import { DesktopWorkspacePanels } from "@/components/workspace-panels/DesktopWorkspacePanels"
+import type { PanelCloseGuard } from "@/components/workspace-panels/PanelChromeContext"
 import { StatusPanelProvider } from "@/components/board/StatusPanelContext"
 import { ViewPanelProvider } from "@/components/views/ViewPanelContext"
 import { WorkspaceActivityBar, availableWorkspacePanels } from "@/components/workspace-panels/WorkspaceActivityBar"
@@ -47,7 +48,7 @@ import {
   resolveDesktopProjectPath,
 } from "./desktopView"
 import type { DesktopMainView } from "./desktopView"
-import type { DesktopAppShellProps } from "./desktopTypes"
+import type { DesktopAppShellProps, DesktopPanelBridge } from "./desktopTypes"
 import type { WorktreeSessionRef } from "../../../shared/contracts/worktrees"
 
 const ConfigBrowser = lazy(() => import("@/components/ConfigBrowser").then((module) => ({ default: module.ConfigBrowser })))
@@ -244,7 +245,10 @@ export function DesktopWorkspace({
   sessionView,
   project,
   chrome,
-}: DesktopAppShellProps) {
+  onPanelBridgeChange,
+}: DesktopAppShellProps & {
+  onPanelBridgeChange?: (bridge: DesktopPanelBridge) => void
+}) {
   const { t } = useTranslation()
   const can = useCan()
   const [simple] = useSimpleView()
@@ -302,6 +306,7 @@ export function DesktopWorkspace({
     sessionChangeKey: state.sessionChangeKey,
     projectPath: project.currentCwd ?? project.projectFilesRoot ?? null,
     hasFileChanges: project.hasFileChanges,
+    fileChangesCount: project.fileChangesCount,
     canAccessHostFiles: can("hostFiles"),
     canUseBrowser: can("browser"),
     supportsWorktrees: project.supportsWorktrees,
@@ -315,34 +320,152 @@ export function DesktopWorkspace({
   }
   const visiblePanels = availableWorkspacePanels(workspacePanels, panelContext)
     .filter((panel) => !simple || !DETAIL_PANELS.has(panel.id))
-  const activePanel = state.mainView === "sessions" && !isHome
-    ? resolvePluginPanelPreference(navigation.panels.activeWorkspacePanel, visiblePanels)
-    : null
-  const activeRightPanelId = state.mainView === "sessions"
-    ? project.showPreview ? "development-preview" : activePanel?.id ?? null
-    : null
+  const homePanelContext: WorkspacePanelContext = {
+    ...panelContext,
+    sessionId: null,
+    sessionAddress: null,
+    projectPath: null,
+    hasFileChanges: false,
+    fileChangesCount: 0,
+    supportsWorktrees: false,
+    crew: null,
+  }
+  const homePanels = availableWorkspacePanels(workspacePanels, homePanelContext)
+    .filter((panel) => !simple || !DETAIL_PANELS.has(panel.id))
+  const displayedPanels = isHome ? homePanels : visiblePanels
+
+  const [homePanelId, setHomePanelId] = useState<string | null>(null)
+  const prevHomeRef = useRef(isHome)
+  useEffect(() => {
+    if (!isHome || (isHome && !prevHomeRef.current)) {
+      setHomePanelId(null)
+    }
+    prevHomeRef.current = isHome
+  }, [isHome])
+
+  const activePanel = isHome
+    ? (homePanelId ? resolvePluginPanelPreference(homePanelId, homePanels) : null)
+    : state.mainView === "sessions"
+      ? resolvePluginPanelPreference(navigation.panels.activeWorkspacePanel, visiblePanels)
+      : null
+  const activeRightPanelId = isHome
+    ? activePanel?.id ?? null
+    : state.mainView === "sessions"
+      ? project.showPreview ? "development-preview" : activePanel?.id ?? null
+      : null
   const panelExpanded = activeRightPanelId !== null && expandedPanelId === activeRightPanelId
   const previewExpanded = project.showPreview && panelExpanded
   useEffect(() => { setExpandedPanelId(null) }, [activeRightPanelId])
   const togglePanelExpanded = () => setExpandedPanelId(panelExpanded ? null : activeRightPanelId)
+
+  const lastVisiblePanelRef = useRef<string | null>(activePanel?.id ?? null)
+  if (activePanel) lastVisiblePanelRef.current = activePanel.id
+
+  const closeGuardsRef = useRef(new Map<string, PanelCloseGuard>())
+  const registerCloseGuard = useCallback((panelId: string, guard: PanelCloseGuard | null) => {
+    if (guard) closeGuardsRef.current.set(panelId, guard)
+    else closeGuardsRef.current.delete(panelId)
+  }, [])
+
   const worktreeDirName = sessionSource?.dirName
     ?? state.pendingDirName
     ?? state.dashboardProject
     ?? null
 
-  function toggleWorkspacePanel(panelId: string): void {
+  const guardedCloseActivePanel = useCallback(() => {
+    const proceed = () => {
+      if (isHome) setHomePanelId(null)
+      else navigation.panels.closeWorkspacePanel()
+    }
+    const guard = activePanel ? closeGuardsRef.current.get(activePanel.id) : undefined
+    if (guard) guard(proceed)
+    else proceed()
+  }, [activePanel, isHome, navigation.panels])
+
+  const toggleWorkspacePanel = useCallback((panelId: string): void => {
+    if (!displayedPanels.some((panel) => panel.id === panelId)) return
+    if (activePanel?.id === panelId) {
+      guardedCloseActivePanel()
+      return
+    }
     if (project.showPreview) project.onCloseRightWorkspace()
-    navigation.panels.toggleWorkspacePanel(panelId)
-  }
+    if (isHome) {
+      setHomePanelId(panelId)
+      return
+    }
+    if (state.mainView === "sessions") navigation.panels.toggleWorkspacePanel(panelId)
+    else navigation.panels.openWorkspacePanel(panelId)
+  }, [displayedPanels, activePanel, guardedCloseActivePanel, project, isHome, state.mainView, navigation.panels])
+
+  const selectWorkspacePanel = useCallback((panelId: string): void => {
+    if (!displayedPanels.some((panel) => panel.id === panelId)) return
+    if (project.showPreview) project.onCloseRightWorkspace()
+    if (isHome) {
+      setHomePanelId(panelId)
+      return
+    }
+    navigation.panels.openWorkspacePanel(panelId)
+  }, [displayedPanels, project, isHome, navigation.panels])
+
+  const toggleLastWorkspacePanel = useCallback((): void => {
+    if (project.showPreview) {
+      project.onCloseRightWorkspace()
+      return
+    }
+    if (activePanel !== null) {
+      guardedCloseActivePanel()
+      return
+    }
+    const candidates = [
+      lastVisiblePanelRef.current,
+      BUILT_IN_WORKSPACE_PANEL_IDS.fileChanges,
+      BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles,
+      BUILT_IN_WORKSPACE_PANEL_IDS.turns,
+      BUILT_IN_WORKSPACE_PANEL_IDS.library,
+      displayedPanels[0]?.id ?? null,
+    ]
+    const target = candidates.find((id): id is string =>
+      Boolean(id && displayedPanels.some((panel) => panel.id === id)),
+    )
+    if (!target) return
+    if (isHome) setHomePanelId(target)
+    else navigation.panels.openWorkspacePanel(target)
+  }, [project, activePanel, guardedCloseActivePanel, displayedPanels, isHome, navigation.panels])
+
+  const togglePanelRef = useRef(toggleWorkspacePanel)
+  const toggleLastPanelRef = useRef(toggleLastWorkspacePanel)
+  togglePanelRef.current = toggleWorkspacePanel
+  toggleLastPanelRef.current = toggleLastWorkspacePanel
+  const stableTogglePanel = useCallback((panelId: string) => togglePanelRef.current(panelId), [])
+  const stableToggleLastPanel = useCallback(() => toggleLastPanelRef.current(), [])
+
+  const bridgeSignature = `${activePanel?.id ?? ""}|${displayedPanels.map((panel) => `${panel.id}:${panel.title}:${panel.order ?? 100}`).join(",")}`
+  const lastBridgeSignatureRef = useRef<string | null>(null)
+  const panelBridgeRef = chrome.panelBridgeRef
+  useEffect(() => {
+    const bridge: DesktopPanelBridge = {
+      panels: displayedPanels,
+      activePanelId: activePanel?.id ?? null,
+      togglePanel: stableTogglePanel,
+      toggleLastPanel: stableToggleLastPanel,
+    }
+    if (panelBridgeRef) panelBridgeRef.current = bridge
+    if (onPanelBridgeChange && lastBridgeSignatureRef.current !== bridgeSignature) {
+      lastBridgeSignatureRef.current = bridgeSignature
+      onPanelBridgeChange(bridge)
+    }
+  }, [panelBridgeRef, onPanelBridgeChange, bridgeSignature, displayedPanels, activePanel, stableTogglePanel, stableToggleLastPanel])
+
+  useEffect(() => () => {
+    if (panelBridgeRef) panelBridgeRef.current = null
+  }, [panelBridgeRef])
 
   function revealViewPanel(): void {
-    if (project.showPreview) project.onCloseRightWorkspace()
-    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.library)
+    selectWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.library)
   }
 
   function revealStatusPanel(): void {
-    if (project.showPreview) project.onCloseRightWorkspace()
-    navigation.panels.openWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.status)
+    selectWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.status)
   }
 
   function openWorktreeSession(session: WorktreeSessionRef): void {
@@ -377,16 +500,15 @@ export function DesktopWorkspace({
             : t("Show sidebar ({0})", { "0": shortcutLabel("toggleSidebar") })}
           onClick={navigation.panels.handleToggleSidebar}
           size="default"
+          tooltipSide="bottom"
           className="electron-no-drag shrink-0 text-muted-foreground hover:text-foreground"
         />
       )}
       sessionHeader={sessionHeader}
-      panels={isHome || view === "config" || view === "extension" ? [] : visiblePanels}
-      context={panelContext}
+      panels={view === "config" || view === "extension" ? [] : displayedPanels}
+      context={isHome ? homePanelContext : panelContext}
       activePanelId={activePanel?.id ?? null}
       onTogglePanel={toggleWorkspacePanel}
-      expanded={panelExpanded && !project.showPreview}
-      onToggleExpanded={activePanel && !project.showPreview ? togglePanelExpanded : undefined}
       actions={[
         {
           id: "mission-control",
@@ -432,10 +554,13 @@ export function DesktopWorkspace({
 
       <div className={cn("flex min-h-0 min-w-0 flex-1", previewExpanded && "invisible")} inert={previewExpanded}>
       <DesktopWorkspacePanels
-        panels={visiblePanels}
-        context={panelContext}
+        panels={displayedPanels}
+        context={isHome ? homePanelContext : panelContext}
         activePanel={activePanel ?? null}
         expanded={panelExpanded && !project.showPreview}
+        onSelectPanel={selectWorkspacePanel}
+        onToggleExpanded={activePanel && !project.showPreview ? togglePanelExpanded : undefined}
+        registerCloseGuard={registerCloseGuard}
         services={{
           projectFilesRoot: project.projectFilesRoot ?? project.currentCwd ?? null,
           projectFilesRequest: project.projectFilesRequest,
@@ -453,7 +578,7 @@ export function DesktopWorkspace({
           worktreeDirName,
           openWorktreeSession,
         }}
-        onClosePanel={navigation.panels.closeWorkspacePanel}
+        onClosePanel={guardedCloseActivePanel}
       >
         <main className="app-view-transition relative flex size-full min-w-0 flex-col overflow-hidden">
           <StickyPromptSlot.Provider value={promptSlot}>

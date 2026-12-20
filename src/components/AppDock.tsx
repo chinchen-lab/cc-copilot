@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AppMenu } from "@/components/AppMenu"
 import { DeviceSwitcher } from "@/components/DeviceSwitcher"
 import { LeakIndicator } from "@/components/LeakIndicator"
+import { ThemeToggleButton } from "@/components/ThemeToggleButton"
 import { TokenUsageIndicator } from "@/components/TokenUsageWidget"
 import { UpdatesMenu } from "@/components/UpdatesMenu"
 import { useAppContext } from "@/contexts/AppContext"
@@ -65,6 +66,7 @@ export function AppDock({
       <TokenUsageIndicator agentKind={activeAgentKind} />
       <DeviceSwitcher />
       <UpdatesMenu />
+      <ThemeToggleButton tooltipSide="bottom" className="rounded-md" />
       {onToggleTerminal && (
         <Tooltip>
           <TooltipTrigger

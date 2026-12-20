@@ -261,4 +261,17 @@ describe("usePanelState", () => {
     expect(result.current.activeWorkspacePanel).toBe(BUILT_IN_WORKSPACE_PANEL_IDS.sessionInfo)
     expect(dispatch).toHaveBeenCalledWith({ type: "OPEN_CONFIG" })
   })
+
+  it("collapses the open workspace panel and reopens the last one with toggleLastWorkspacePanel", () => {
+    const { result } = render()
+
+    act(() => result.current.toggleLastWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.turns))
+    expect(result.current.activeWorkspacePanel).toBe(BUILT_IN_WORKSPACE_PANEL_IDS.turns)
+
+    act(() => result.current.toggleLastWorkspacePanel())
+    expect(result.current.activeWorkspacePanel).toBeNull()
+
+    act(() => result.current.toggleLastWorkspacePanel(BUILT_IN_WORKSPACE_PANEL_IDS.projectFiles))
+    expect(result.current.activeWorkspacePanel).toBe(BUILT_IN_WORKSPACE_PANEL_IDS.turns)
+  })
 })

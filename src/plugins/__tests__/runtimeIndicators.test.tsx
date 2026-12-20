@@ -199,4 +199,19 @@ describe("runtime indicator lease and scope lifetime", () => {
     expect(client.call.mock.calls[0]![2].aborted).toBe(true)
     expect(client.revokeLease).toHaveBeenCalledExactlyOnceWith("lease-1")
   })
+  it("shares a single poll and lease across simultaneous instances", async () => {
+    deployments = [{ state: "BUILDING" }]
+    const first = render(<RuntimePluginIndicator {...props()} />); await settle()
+    expect(client.lease).toHaveBeenCalledOnce()
+    const second = render(<RuntimePluginIndicator {...props()} />)
+    expect(screen.getAllByLabelText("1 active Vercel deployment")).toHaveLength(2)
+    expect(client.lease).toHaveBeenCalledOnce()
+    second.unmount()
+    deployments = [{ state: "ERROR" }]
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(screen.getByLabelText("Latest Vercel deployment failed")).toHaveTextContent("!")
+    first.unmount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(client.lease).toHaveBeenCalledTimes(2)
+  })
 })

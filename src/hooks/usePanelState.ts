@@ -43,6 +43,7 @@ interface PanelState {
   toggleWorkspacePanel: (panelId: string) => void
   openWorkspacePanel: (panelId: string) => void
   closeWorkspacePanel: () => void
+  toggleLastWorkspacePanel: (fallbackPanelId?: string) => void
   handleToggleConfig: () => void
   handleToggleMission: () => void
   /** Opens the edition main view `id` names. */
@@ -94,6 +95,10 @@ export function usePanelState(
   const activeWorkspacePanel = typeof storedWorkspacePanel === "string" || storedWorkspacePanel === null
     ? storedWorkspacePanel
     : initialWorkspacePanel()
+  const lastWorkspacePanelRef = useRef<string | null>(activeWorkspacePanel)
+  if (activeWorkspacePanel !== null) {
+    lastWorkspacePanelRef.current = activeWorkspacePanel
+  }
   // Project switcher and theme selector are transient overlays, not layout.
   const [showProjectSwitcher, setShowProjectSwitcher] = useState(false)
   const [showThemeSelector, setShowThemeSelector] = useState(false)
@@ -125,6 +130,14 @@ export function usePanelState(
   const closeWorkspacePanel = useCallback(() => {
     startTransition(() => setStoredWorkspacePanel(null))
   }, [setStoredWorkspacePanel])
+  const toggleLastWorkspacePanel = useCallback((fallbackPanelId?: string) => {
+    if (mainView === "sessions" && activeWorkspacePanel !== null) {
+      closeWorkspacePanel()
+      return
+    }
+    const target = lastWorkspacePanelRef.current ?? fallbackPanelId ?? null
+    if (target) openWorkspacePanel(target)
+  }, [mainView, activeWorkspacePanel, closeWorkspacePanel, openWorkspacePanel])
   const handleToggleConfig = useCallback(() => {
     dispatch({ type: mainView === "config" ? "CLOSE_CONFIG" : "OPEN_CONFIG" })
   }, [mainView, dispatch])
@@ -173,6 +186,7 @@ export function usePanelState(
     toggleWorkspacePanel,
     openWorkspacePanel,
     closeWorkspacePanel,
+    toggleLastWorkspacePanel,
     handleToggleConfig,
     handleToggleMission,
     openMainView,

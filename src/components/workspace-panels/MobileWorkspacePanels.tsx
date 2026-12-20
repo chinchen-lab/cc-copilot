@@ -61,7 +61,7 @@ export function MobileWorkspacePanels({
               return (
                 <Button key={panel.id} variant="outline" aria-label={t(panel.title)} className="h-auto min-h-24 min-w-0 flex-col items-start justify-between gap-3 whitespace-normal p-3 text-left" onClick={() => onSelectPanel(panel.id)}>
                   <span className="flex w-full items-center justify-between gap-2">
-                    <span className="relative"><Icon data-icon="inline-start" />{Indicator && <Indicator context={context} active={false} />}</span>
+                    <span className="relative"><Icon data-icon="inline-start" />{Indicator && <Indicator {...panel.indicatorProps} context={context} active={false} />}</span>
                     {badge !== null && badge !== undefined && <Badge variant="secondary">{badge}</Badge>}
                   </span>
                   <span className="flex w-full items-center justify-between gap-2"><span>{t(panel.title)}</span><ChevronRight data-icon="inline-end" /></span>

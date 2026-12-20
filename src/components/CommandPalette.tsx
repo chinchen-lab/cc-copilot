@@ -89,6 +89,16 @@ export interface CommandPaletteExtraAction {
   onSelect: () => void
 }
 
+/** A dynamically registered workspace panel exposed in the View group. */
+export interface CommandPalettePanelAction {
+  id: string
+  label: string
+  keywords: string
+  icon: ComponentType
+  shortcut?: string
+  onSelect: () => void
+}
+
 export interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -141,6 +151,7 @@ export interface CommandPaletteProps {
   recentSessions?: CommandPaletteSession[]
   devices?: CommandPaletteDevice[]
   extraActions?: CommandPaletteExtraAction[]
+  workspacePanelActions?: CommandPalettePanelAction[]
   loadingNavigation?: boolean
 }
 
@@ -297,43 +308,49 @@ export function CommandPalette(props: CommandPaletteProps) {
       props.onToggleSidebar,
       shortcutLabel("toggleSidebar"),
     ),
-    props.hasSession && action(
-      "toggle-stats",
-      props.showStats ? t("Hide session details") : t("Show session details"),
-      "stats tokens usage panel",
-      BarChart3,
-      props.onToggleStats,
-      shortcutLabel("toggleStats"),
-    ),
-    props.onToggleProjectFiles && action(
-      "project-files",
-      props.showProjectFiles ? t("Close project files") : t("Open project files"),
-      "browse edit save workspace source code",
-      FolderTree,
-      props.onToggleProjectFiles,
-      shortcutLabel("projectFiles"),
-    ),
-    props.onToggleBrowser && action(
-      "toggle-browser",
-      props.showBrowser ? t("Hide browser") : t("Show browser"),
-      "web page live view browse panel",
-      Globe,
-      props.onToggleBrowser,
-    ),
-    props.hasFileChanges && action(
-      "toggle-file-changes",
-      props.showFileChanges ? t("Hide file changes") : t("Show file changes"),
-      "diff edits review panel",
-      FileCode2,
-      props.onToggleFileChanges,
-    ),
-    props.supportsWorktrees && props.canOpenTerminal && action(
-      "toggle-worktrees",
-      props.showWorktrees ? t("Hide worktrees") : t("Show worktrees"),
-      "git branches panel",
-      GitBranch,
-      props.onToggleWorktrees,
-    ),
+    ...(props.workspacePanelActions
+      ? props.workspacePanelActions.map((panel) =>
+          action(panel.id, panel.label, panel.keywords, panel.icon, panel.onSelect, panel.shortcut),
+        )
+      : [
+          props.hasSession && action(
+            "toggle-stats",
+            props.showStats ? t("Hide session details") : t("Show session details"),
+            "stats tokens usage panel",
+            BarChart3,
+            props.onToggleStats,
+            shortcutLabel("toggleStats"),
+          ),
+          props.onToggleProjectFiles && action(
+            "project-files",
+            props.showProjectFiles ? t("Close project files") : t("Open project files"),
+            "browse edit save workspace source code",
+            FolderTree,
+            props.onToggleProjectFiles,
+            shortcutLabel("projectFiles"),
+          ),
+          props.onToggleBrowser && action(
+            "toggle-browser",
+            props.showBrowser ? t("Hide browser") : t("Show browser"),
+            "web page live view browse panel",
+            Globe,
+            props.onToggleBrowser,
+          ),
+          props.hasFileChanges && action(
+            "toggle-file-changes",
+            props.showFileChanges ? t("Hide file changes") : t("Show file changes"),
+            "diff edits review panel",
+            FileCode2,
+            props.onToggleFileChanges,
+          ),
+          props.supportsWorktrees && props.canOpenTerminal && action(
+            "toggle-worktrees",
+            props.showWorktrees ? t("Hide worktrees") : t("Show worktrees"),
+            "git branches panel",
+            GitBranch,
+            props.onToggleWorktrees,
+          ),
+        ]),
   )
 
   const tools = availableActions(

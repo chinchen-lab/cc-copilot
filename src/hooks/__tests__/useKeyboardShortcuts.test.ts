@@ -463,13 +463,47 @@ describe("useKeyboardShortcuts", () => {
         user: { id: "u_1", username: "alice", displayName: "Alice" },
         capabilities: NO_CAPABILITIES,
       })
-      const opts = createOpts()
+      const opts = createOpts({ onToggleFileChanges: vi.fn(), onToggleBrowser: vi.fn() })
       renderHook(() => useKeyboardShortcuts(opts))
 
       const event = fireKey("f", { metaKey: true, shiftKey: true })
+      const diffEvent = fireKey("d", { metaKey: true, shiftKey: true })
+      const browserEvent = fireKey("b", { ctrlKey: true, metaKey: true })
 
       expect(opts.onToggleProjectFiles).not.toHaveBeenCalled()
+      expect(opts.onToggleFileChanges).not.toHaveBeenCalled()
+      expect(opts.onToggleBrowser).not.toHaveBeenCalled()
       expect(event.defaultPrevented).toBe(false)
+      expect(diffEvent.defaultPrevented).toBe(false)
+      expect(browserEvent.defaultPrevented).toBe(false)
+    })
+  })
+
+  describe("workspace panel shortcuts", () => {
+    it("toggles File changes, Turns, Browser, Crew, and the last workspace panel", () => {
+      const opts = createOpts({
+        onToggleFileChanges: vi.fn(),
+        onToggleTurns: vi.fn(),
+        onToggleBrowser: vi.fn(),
+        onToggleCrew: vi.fn(),
+        onToggleLastWorkspacePanel: vi.fn(),
+      })
+      renderHook(() => useKeyboardShortcuts(opts))
+
+      expect(fireKey("d", { metaKey: true, shiftKey: true }).defaultPrevented).toBe(true)
+      expect(opts.onToggleFileChanges).toHaveBeenCalledOnce()
+
+      expect(fireKey("o", { metaKey: true, shiftKey: true }).defaultPrevented).toBe(true)
+      expect(opts.onToggleTurns).toHaveBeenCalledOnce()
+
+      expect(fireKey("b", { ctrlKey: true, metaKey: true }).defaultPrevented).toBe(true)
+      expect(opts.onToggleBrowser).toHaveBeenCalledOnce()
+
+      expect(fireKey("c", { ctrlKey: true, metaKey: true }).defaultPrevented).toBe(true)
+      expect(opts.onToggleCrew).toHaveBeenCalledOnce()
+
+      expect(fireKey("\\", { metaKey: true }).defaultPrevented).toBe(true)
+      expect(opts.onToggleLastWorkspacePanel).toHaveBeenCalledOnce()
     })
   })
 

@@ -4,7 +4,13 @@ import { HeaderIconButton } from "@/components/header-shared"
 import { useAppContext } from "@/contexts/AppContext"
 import { themeMode, type ThemeId } from "@/lib/themes"
 
-export function ThemeToggleButton({ className }: { className?: string }) {
+export function ThemeToggleButton({
+  className,
+  tooltipSide = "top",
+}: {
+  className?: string
+  tooltipSide?: "top" | "bottom" | "left" | "right"
+}) {
   const { t } = useTranslation()
   const { theme: { activeTheme, setTheme } } = useAppContext()
   const isDark = themeMode(activeTheme) === "dark"
@@ -18,6 +24,7 @@ export function ThemeToggleButton({ className }: { className?: string }) {
       label={isDark ? t("Switch to light mode") : t("Switch to dark mode")}
       onClick={() => setTheme(nextTheme)}
       size="default"
+      tooltipSide={tooltipSide}
       className={className}
     />
   )
