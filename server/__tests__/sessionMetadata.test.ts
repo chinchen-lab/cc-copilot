@@ -147,45 +147,6 @@ describe("Copilot session metadata", () => {
     await expect(getSessionStatus(filePath)).resolves.toEqual({ status: "completed" })
   })
 
-  it("reports a Copilot autopilot task_complete turn as completed", async () => {
-    const withSessionEvent = await writeSession([
-      { type: "session.start", data: { sessionId: "s1", context: { cwd: "/tmp" } } },
-      { type: "user.message", data: { content: "fix bug" } },
-      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete", arguments: { summary: "Fixed" } }] } },
-      { type: "tool.execution_start", data: { toolCallId: "c1", toolName: "task_complete" } },
-      { type: "tool.execution_complete", data: { toolCallId: "c1", toolName: "task_complete", success: true } },
-      { type: "session.task_complete", data: { summary: "Fixed" } },
-      { type: "assistant.turn_end", data: {} },
-    ])
-    await expect(getSessionStatus(withSessionEvent)).resolves.toEqual({ status: "completed" })
-
-    const toolOnly = await writeSession([
-      { type: "session.start", data: { sessionId: "s2", context: { cwd: "/tmp" } } },
-      { type: "user.message", data: { content: "fix bug" } },
-      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete", arguments: { summary: "Fixed" } }] } },
-      { type: "tool.execution_complete", data: { toolCallId: "c1", success: true } },
-      { type: "assistant.turn_end", data: {} },
-    ])
-    await expect(getSessionStatus(toolOnly)).resolves.toEqual({ status: "completed" })
-
-    const failed = await writeSession([
-      { type: "session.start", data: { sessionId: "s3", context: { cwd: "/tmp" } } },
-      { type: "user.message", data: { content: "fix bug" } },
-      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete" }] } },
-      { type: "tool.execution_complete", data: { toolCallId: "c1", success: false } },
-      { type: "assistant.turn_end", data: {} },
-    ])
-    await expect(getSessionStatus(failed)).resolves.toEqual({ status: "processing" })
-
-    const trailingSessionTaskComplete = await writeSession([
-      { type: "session.start", data: { sessionId: "s4", context: { cwd: "/tmp" } } },
-      { type: "user.message", data: { content: "fix bug" } },
-      { type: "subagent.started", agentId: "sub-1", data: { agentDisplayName: "worker" } },
-      { type: "session.task_complete", data: { summary: "Fixed" } },
-    ])
-    await expect(getSessionStatus(trailingSessionTaskComplete)).resolves.toEqual({ status: "completed" })
-  })
-
   it("moves past a completed Copilot permission while its tool resumes", async () => {
     const filePath = await writeSession([
       { type: "session.start", data: { sessionId: "s1", context: { cwd: "/tmp" } } },

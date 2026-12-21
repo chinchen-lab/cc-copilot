@@ -310,13 +310,7 @@ export async function getSessionStatus(filePath: string): Promise<SessionStatusI
               copilotTurnEnded = true
               continue
             }
-            if (
-              copilotTurnEnded
-              && obj.type !== "assistant.message"
-              && obj.type !== "user.message"
-              && obj.type !== "session.task_complete"
-              && obj.type !== "abort"
-            ) {
+            if (copilotTurnEnded && obj.type !== "assistant.message" && obj.type !== "user.message") {
               continue
             }
             const status = deriveSessionStatus(meaningful)

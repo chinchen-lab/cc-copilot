@@ -323,7 +323,7 @@ const QUOTA_SOURCES: Record<AgentKind, QuotaSource> = {
   copilot: {
     endpoint: "/api/copilot/runtime", read: mapCopilotRuntimeResponse, pollIntervalMs: 30_000, completionRefreshDelaysMs: [0, 2_000, 10_000],
     hasUsageUpdate: lines => lines.some(line => {
-      try { return ["assistant.turn_end", "session.idle", "session.shutdown", "session.task_complete"].includes(JSON.parse(line)?.type) }
+      try { return ["assistant.turn_end", "session.idle", "session.shutdown"].includes(JSON.parse(line)?.type) }
       catch { return false }
     }),
   },

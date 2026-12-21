@@ -7,7 +7,6 @@ import { EMPTY_SESSION_DIGEST, type SessionView } from "../../../../shared/sessi
 import type { SubAgentMessage, ToolCall, Turn } from "../../../../shared/session/types"
 import { formatTaskAttention, formatTaskWakeup } from "../../../../shared/contracts/taskWakeup"
 import { formatCrewChatDelivery } from "../../../../shared/contracts/crewChat"
-import { parseCopilotSession } from "../../../../shared/session/copilot"
 
 const mocks = vi.hoisted(() => ({
   status: "thinking" as "thinking" | "completed",
@@ -584,44 +583,5 @@ describe("TurnSection sessions it started", () => {
     // Rendered by the tool-call group (mocked here to list its calls by name).
     expect(screen.getByText("Task")).toBeInTheDocument()
     expect(screen.getByText("Sub-agent")).toBeInTheDocument()
-  })
-
-  it("renders a Copilot autopilot task_complete summary directly outside the collapsed work fold", () => {
-    mocks.isLive = false
-    mocks.status = "completed"
-    const summary = "Updated the handler and verified the suite."
-    const transcript = [
-      JSON.stringify({ type: "session.start", data: { sessionId: "copilot-auto", selectedModel: "gpt-5" }, timestamp: "2026-08-19T12:00:00.000Z" }),
-      JSON.stringify({ type: "user.message", data: { content: "Fix the bug" }, id: "u1", timestamp: "2026-08-19T12:00:01.000Z" }),
-      JSON.stringify({
-        type: "assistant.message",
-        data: { content: "", toolRequests: [{ toolCallId: "t1", name: "bash", arguments: { command: "bun test" } }] },
-        timestamp: "2026-08-19T12:00:02.000Z",
-      }),
-      JSON.stringify({ type: "tool.execution_complete", data: { toolCallId: "t1", toolName: "bash", success: true, result: { content: "ok" } }, timestamp: "2026-08-19T12:00:05.000Z" }),
-      JSON.stringify({
-        type: "assistant.message",
-        data: { content: "", toolRequests: [{ toolCallId: "t2", name: "task_complete", arguments: { summary } }] },
-        timestamp: "2026-08-19T12:00:06.000Z",
-      }),
-      JSON.stringify({ type: "tool.execution_complete", data: { toolCallId: "t2", toolName: "task_complete", success: true, result: { content: "Task complete" } }, timestamp: "2026-08-19T12:00:06.100Z" }),
-      JSON.stringify({ type: "session.task_complete", data: { summary }, timestamp: "2026-08-19T12:00:06.200Z" }),
-      JSON.stringify({ type: "assistant.turn_end", data: {}, timestamp: "2026-08-19T12:00:07.000Z" }),
-    ].join("\n")
-
-    const [copilotTurn] = parseCopilotSession(transcript).turns
-    render(<TurnSection turn={copilotTurn} index={0} turnKey="copilot-auto" isLast={true} />, { wrapper })
-
-    // Final summary is rendered immediately without expanding the fold.
-    expect(screen.getByTestId("assistant-text")).toHaveTextContent(summary)
-    // Only the actual Bash work is behind the collapsed fold, never task_complete.
-    const fold = screen.getByRole("button", { name: /worked/i })
-    expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByText("Bash")).toBeNull()
-    expect(screen.queryByText(/task_complete/i)).toBeNull()
-
-    fireEvent.click(fold)
-    expect(screen.getByText("Bash")).toBeInTheDocument()
-    expect(screen.queryByText(/task_complete/i)).toBeNull()
   })
 })

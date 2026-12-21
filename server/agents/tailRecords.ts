@@ -175,7 +175,7 @@ function isSubagentNoise(record: RawRecord): boolean {
 
 const copilotTail: AgentTailFormat = {
   kind: "copilot",
-  markers: ['"abort"', '"assistant.message"', '"user.message"', '"subagent.', '"session.task_complete"', '"tool.execution_complete"'],
+  markers: ['"abort"', '"assistant.message"', '"user.message"', '"subagent.'],
 
   classify(record) {
     if (isSubagentLifecycle(record)) return KEEP
@@ -199,9 +199,7 @@ const copilotTail: AgentTailFormat = {
   classifyAfterTurnEnd(record) {
     if (isSubagentLifecycle(record)) return KEEP
     if (isSubagentNoise(record)) return IGNORE
-    if (record.type === "tool.execution_complete") return KEEP
     const decides = record.type === "abort"
-      || record.type === "session.task_complete"
       || record.type === "assistant.message"
       || record.type === "user.message"
     return decides ? ANSWER : IGNORE
