@@ -1478,6 +1478,7 @@ export const zhTW: Readonly<Record<string, string>> = {
   "Search and commands": "搜尋與指令",
   "Agent files": "代理檔案",
   "Simple view": "簡易檢視",
+  "Christmas theme": "聖誕節慶樣式",
   "Copy network URL": "複製網路網址",
   "Help & docs": "說明與文件",
   "Documentation": "說明文件",

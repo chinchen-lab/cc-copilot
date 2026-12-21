@@ -4,6 +4,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react"
 import { TerminalSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ChatArea } from "@/components/ChatArea"
+import { ChristmasChatBackdrop } from "@/components/ChristmasDecor"
 import { DeviceSwitcher } from "@/components/DeviceSwitcher"
 import { AgentCheckHost } from "@/components/AgentCheck/AgentCheckHost"
 import { FolderBrowserHost } from "@/components/FolderBrowserHost"
@@ -18,6 +19,7 @@ import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useEditionUi, useMainView } from "@/edition/hooks"
 import { useSwipeNavigation } from "@/hooks/useSwipeNavigation"
 import { useCan } from "@/hooks/useCapability"
+import { useSyncChristmasDocument } from "@/lib/christmasTheme"
 import { hapticLight } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { MobileAppShellProps } from "./mobileTypes"
@@ -40,6 +42,7 @@ export function MobileAppShell({
   chrome,
 }: MobileAppShellProps) {
   const { state, config } = useAppContext()
+  useSyncChristmasDocument()
   const hasSession = useOpenSession((open) => open !== null)
   const crew = useOpenSessionCrew(useOpenSession((open) => open?.sessionId ?? null))
   const [searchOpen, setSearchOpen] = useState(false)
@@ -91,12 +94,12 @@ export function MobileAppShell({
     <div className="flex h-dvh flex-col bg-canvas text-foreground">
       {chrome.backgroundServers}
       {!(state.mobileTab === "chat" && hasSession) && (
-        <div className="motion-slide-down-in flex h-12 shrink-0 items-center border-b bg-background px-2">
+        <div data-festive-topbar="" className="motion-slide-down-in relative flex h-12 shrink-0 items-center border-b bg-background px-2">
           <DeviceSwitcher compact />
           {headerAccessory}
         </div>
       )}
-      <main ref={swipeRef} className="app-view-transition relative flex flex-1 min-h-0 overflow-hidden">
+      <main ref={swipeRef} data-festive-workspace="" className="app-view-transition relative flex flex-1 min-h-0 overflow-hidden">
         {state.mobileTab === "sessions" && (
           <PrimarySessionBrowser navigation={navigation} mobile />
         )}
@@ -106,6 +109,7 @@ export function MobileAppShell({
           inert={state.mobileTab !== "chat"}
           className={cn("absolute inset-0 flex min-h-0 min-w-0 flex-col", state.mobileTab !== "chat" && "invisible pointer-events-none")}
         >
+          <ChristmasChatBackdrop />
           <MobileChat
             navigation={navigation}
             sessionView={sessionView}

@@ -108,6 +108,29 @@ describe("Markdown tables", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("marks both inline and expanded table viewports for festive theme styling", async () => {
+    const widths = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400)
+    const viewportWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300)
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    })
+
+    try {
+      const view = render(<ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{markdown}</ReactMarkdown>)
+      expect(view.container.querySelector("[data-festive-table-viewport]")).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: "Expand table" }))
+      const expanded = await screen.findByRole("dialog", { name: "Table" })
+      expect(expanded.querySelector("[data-festive-table-viewport]")).toBeInTheDocument()
+      fireEvent.click(within(expanded).getByRole("button", { name: "Close" }))
+    } finally {
+      widths.mockRestore()
+      viewportWidth.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("markdown file links", () => {

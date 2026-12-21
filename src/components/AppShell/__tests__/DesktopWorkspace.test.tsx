@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Users } from "lucide-react"
 import { DesktopWorkspace } from "../DesktopWorkspace"
@@ -11,6 +11,7 @@ import type { SessionControls } from "@/contexts/SessionContext"
 import type { EditionMainView } from "@/edition/contract"
 import { __installEditionUiForTest, __resetEditionUiForTest } from "@/edition/registry"
 import type { MainView } from "@/hooks/useSessionState"
+import { CHRISTMAS_THEME_STORAGE_KEY } from "@/lib/christmasTheme"
 import { showSession } from "@/__tests__/sessionContextMock"
 import { emptyTurn } from "@/__tests__/fixtures"
 
@@ -699,6 +700,41 @@ describe("DesktopWorkspace", () => {
     expect(await screen.findByRole("menuitem", { name: "Worktrees" })).toHaveAttribute("data-active", "true")
     expect(await screen.findByTestId("worktrees-panel")).toBeInTheDocument()
     expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
+  })
+
+  it("applies the whole-app Christmas festive theme through Dec 31 and reverts instantaneously when toggled off", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 11, 20, 23, 30, 0))
+      setContexts({ session: makeSession() })
+      const props = makeProps()
+      const { rerender, unmount } = render(<DesktopWorkspace {...props} />)
+
+      expect(document.documentElement.dataset.festive).toBe("christmas")
+      expect(screen.getByRole("main")).toContainElement(screen.getByTestId("christmas-chat-decor"))
+
+      // Home keeps the cohesive festive theme and backdrop
+      setContexts({ mainView: "mission", session: null })
+      rerender(<DesktopWorkspace {...props} />)
+      expect(document.documentElement.dataset.festive).toBe("christmas")
+      expect(screen.getByTestId("christmas-chat-decor")).toBeInTheDocument()
+
+      // Config view omits corner backdrop while keeping root festive theme
+      setContexts({ mainView: "config", session: makeSession() })
+      rerender(<DesktopWorkspace {...props} />)
+      expect(document.documentElement.dataset.festive).toBe("christmas")
+      expect(screen.queryByTestId("christmas-chat-decor")).not.toBeInTheDocument()
+
+      // Turning the preference off reverts the whole document immediately
+      localStorage.setItem(CHRISTMAS_THEME_STORAGE_KEY, "0")
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: CHRISTMAS_THEME_STORAGE_KEY }))
+      })
+      expect(document.documentElement.dataset.festive).toBeUndefined()
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
 })

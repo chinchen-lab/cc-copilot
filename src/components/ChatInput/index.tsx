@@ -739,7 +739,9 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
         />
         <ImageNotice message={imageError} onDismiss={hasUnsupportedAttachments ? undefined : dismissImageError} />
 
-        <div className={cn(
+        <div
+          data-festive-composer={hasPermissions || isPlanApproval || isUserQuestion ? "alert" : "default"}
+          className={cn(
           "relative overflow-hidden border bg-popover shadow-lg shadow-black/5 transition-[border-color,box-shadow] duration-150",
           stacked ? "rounded-3xl" : "rounded-xl",
           getTextareaBorderClass(isPlanApproval, isUserQuestion, hasPermissions),

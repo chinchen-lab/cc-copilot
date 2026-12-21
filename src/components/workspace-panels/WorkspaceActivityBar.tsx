@@ -214,8 +214,9 @@ export function WorkspaceActivityBar({
   if (!available.length && !actions.length && !footer && !sessionHeader && !sidebarControl) return null
   return (
     <aside
+      data-festive-topbar=""
       aria-label={t("Workspace panels")}
-      className="electron-drag window-inset-start window-inset-end flex h-10 shrink-0 items-center gap-0.5 border-b bg-canvas px-2"
+      className="electron-drag window-inset-start window-inset-end relative flex h-10 shrink-0 items-center gap-0.5 border-b bg-canvas px-2"
     >
       {sidebarControl}
       {home && (

@@ -1,0 +1,286 @@
+/*
+ * Minimalist Scandinavian Christmas edition activated via `html[data-festive="christmas"]`.
+ * Cohesive across the entire app shell (top bar, sidebar, workspace, tables, portals),
+ * built with fine hairline geometry (`1.2px`), restrained Nordic pine / champagne-gold /
+ * muted burgundy tokens, zero text occlusion, and instant 100% revert when toggled off.
+ */
+
+html[data-festive="christmas"],
+html.dark[data-festive="christmas"] .theme-scope:not(.dark) {
+  --festive-pine: #1d543c;
+  --festive-gold: #a67c37;
+  --festive-berry: #9e2a3b;
+  --festive-line-frost: #4f7796;
+  --festive-pine-soft: color-mix(in oklab, #1d543c 4.5%, transparent);
+  --festive-pine-border: color-mix(in oklab, #1d543c 20%, var(--border));
+  --festive-gold-soft: color-mix(in oklab, #a67c37 12%, transparent);
+  --festive-gold-border: color-mix(in oklab, #a67c37 32%, var(--border));
+  --festive-hairline: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, #1d543c 65%, transparent) 22%,
+    color-mix(in oklab, #b48636 82%, transparent) 50%,
+    color-mix(in oklab, #9e2a3b 58%, transparent) 78%,
+    transparent 100%
+  );
+  --festive-table-line: linear-gradient(
+    90deg,
+    #1d543c 0%,
+    #b48636 62%,
+    color-mix(in oklab, #9e2a3b 62%, transparent) 100%
+  );
+  --festive-table-head-bg: color-mix(in oklab, #1d543c 6.5%, var(--canvas));
+  --festive-table-odd-bg: var(--canvas);
+  --festive-table-zebra-bg: color-mix(in oklab, #1d543c 2.6%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #a67c37 6%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #1d543c 10%, var(--border));
+  --festive-bubble-border: rgba(196, 155, 76, 0.34);
+  --festive-top-wash: radial-gradient(58% 150px at 50% 0%, rgba(29, 84, 60, 0.048), transparent 72%);
+  --festive-sidebar-wash: radial-gradient(95% 160px at 50% 0%, rgba(29, 84, 60, 0.045), transparent 75%);
+  /* Crisp 10px 4-point Nordic star (gold) */
+  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1.5L9.3 6.7L14.5 8L9.3 9.3L8 14.5L6.7 9.3L1.5 8L6.7 6.7Z' fill='%23a67c37'/%3E%3C/svg%3E");
+  /* Crisp 15px 6-point hairline snowflake (winter slate) */
+  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%234f7796' stroke-opacity='0.52' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3Cpath d='M10.1 5.4L12 7.1L13.9 5.4M10.1 18.6L12 16.9L13.9 18.6'/%3E%3C/g%3E%3C/svg%3E");
+  /* Minimalist gold-line snowflake for horizontal rule */
+  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23a67c37' stroke-opacity='0.82' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.4' fill='%231d543c'/%3E%3C/svg%3E");
+  /* Blind-embossed fine-line pine & snowflake watermark for sidebar bottom-right */
+  --festive-sidebar-watermark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112' fill='none'%3E%3Cg stroke='%231d543c' stroke-opacity='0.11' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M74 28L74 96M66 96H82'/%3E%3Cpath d='M62 46L74 32L86 46'/%3E%3Cpath d='M55 64L74 44L93 64'/%3E%3Cpath d='M48 82L74 58L100 82'/%3E%3C/g%3E%3Cpath d='M74 16L75.4 20.6L80 22L75.4 23.4L74 28L72.6 23.4L68 22L72.6 20.6Z' fill='%23a67c37' fill-opacity='0.18'/%3E%3Cg transform='translate(18 54) scale(0.95)' stroke='%234f7796' stroke-opacity='0.12' stroke-width='1.1' stroke-linecap='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+html.dark[data-festive="christmas"],
+html[data-festive="christmas"] .theme-scope.dark {
+  --festive-pine: #6ec59a;
+  --festive-gold: #d9b366;
+  --festive-berry: #d96b7c;
+  --festive-line-frost: #9ec2dc;
+  --festive-pine-soft: color-mix(in oklab, #3a8f67 10%, transparent);
+  --festive-pine-border: color-mix(in oklab, #6ec59a 22%, var(--border));
+  --festive-gold-soft: color-mix(in oklab, #d9b366 13%, transparent);
+  --festive-gold-border: color-mix(in oklab, #d9b366 30%, var(--border));
+  --festive-hairline: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, #6ec59a 60%, transparent) 22%,
+    color-mix(in oklab, #d9b366 78%, transparent) 50%,
+    color-mix(in oklab, #d96b7c 56%, transparent) 78%,
+    transparent 100%
+  );
+  --festive-table-line: linear-gradient(
+    90deg,
+    #4da67b 0%,
+    #d9b366 62%,
+    color-mix(in oklab, #d96b7c 62%, transparent) 100%
+  );
+  --festive-table-head-bg: color-mix(in oklab, #2d7a56 14%, var(--canvas));
+  --festive-table-odd-bg: var(--canvas);
+  --festive-table-zebra-bg: color-mix(in oklab, #2d7a56 5.5%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #d9b366 8%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #6ec59a 12%, var(--border));
+  --festive-bubble-border: rgba(29, 84, 60, 0.24);
+  --festive-top-wash: radial-gradient(58% 150px at 50% 0%, rgba(62, 152, 108, 0.08), transparent 72%);
+  --festive-sidebar-wash: radial-gradient(95% 160px at 50% 0%, rgba(62, 152, 108, 0.075), transparent 75%);
+  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1.5L9.3 6.7L14.5 8L9.3 9.3L8 14.5L6.7 9.3L1.5 8L6.7 6.7Z' fill='%23d9b366'/%3E%3C/svg%3E");
+  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%239ec2dc' stroke-opacity='0.52' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3Cpath d='M10.1 5.4L12 7.1L13.9 5.4M10.1 18.6L12 16.9L13.9 18.6'/%3E%3C/g%3E%3C/svg%3E");
+  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23d9b366' stroke-opacity='0.82' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.4' fill='%236ec59a'/%3E%3C/svg%3E");
+  --festive-sidebar-watermark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112' fill='none'%3E%3Cg stroke='%236ec59a' stroke-opacity='0.12' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M74 28L74 96M66 96H82'/%3E%3Cpath d='M62 46L74 32L86 46'/%3E%3Cpath d='M55 64L74 44L93 64'/%3E%3Cpath d='M48 82L74 58L100 82'/%3E%3C/g%3E%3Cpath d='M74 16L75.4 20.6L80 22L75.4 23.4L74 28L72.6 23.4L68 22L72.6 20.6Z' fill='%23d9b366' fill-opacity='0.2'/%3E%3Cg transform='translate(18 54) scale(0.95)' stroke='%239ec2dc' stroke-opacity='0.12' stroke-width='1.1' stroke-linecap='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* ── App shell: top bar, sidebar, and workspace atmosphere ───────────────── */
+
+html[data-festive="christmas"] [data-festive-topbar]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-hairline);
+  pointer-events: none;
+  z-index: 10;
+}
+
+html[data-festive="christmas"] [data-festive-topbar] {
+  border-bottom-color: var(--festive-pine-border);
+  background-image: var(--festive-top-wash);
+}
+
+html[data-festive="christmas"] [data-festive-sidebar] {
+  border-right-color: var(--festive-pine-border);
+}
+
+html[data-festive="christmas"] [data-festive-sidebar-surface] {
+  background-image: var(--festive-sidebar-watermark), var(--festive-sidebar-wash);
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 0.75rem bottom 0.75rem, top center;
+  background-size: 6.5rem 6.5rem, 100% 100%;
+}
+
+html[data-festive="christmas"] [data-festive-workspace] {
+  background-image: var(--festive-top-wash);
+}
+
+/* ── Markdown tables (inline & expanded dialog) ──────────────────────────── */
+
+html[data-festive="christmas"] [data-festive-table-viewport] {
+  border-color: var(--festive-pine-border);
+  box-shadow: 0 4px 16px -12px var(--festive-pine-border);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] thead th {
+  background-color: var(--festive-table-head-bg);
+  background-image: var(--festive-table-line);
+  background-size: 100% 1.5px;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  color: var(--festive-pine);
+  font-weight: 600;
+  border-bottom: 1px solid var(--festive-gold-border);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] thead th:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.38rem;
+  vertical-align: -0.06rem;
+  background: var(--festive-star-svg) center / contain no-repeat;
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] thead th:last-child {
+  padding-right: 2rem;
+  background-image: var(--festive-table-line), var(--festive-flake-svg);
+  background-size: 100% 1.5px, 0.95rem 0.95rem;
+  background-position: 0 0, right 0.6rem center;
+  background-repeat: no-repeat, no-repeat;
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] tbody td {
+  border-bottom-color: var(--festive-table-divider);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] tbody tr:last-child td {
+  border-bottom-width: 0;
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] tbody tr:nth-child(even) {
+  background-color: var(--festive-table-zebra-bg);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] tbody tr:hover {
+  background-color: var(--festive-table-hover-bg);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] table[data-pinned-column="first"] tr > *:first-child {
+  border-inline-end-color: var(--festive-table-divider);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody td:first-child {
+  background-color: var(--festive-table-odd-bg);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody tr:nth-child(even) > td:first-child {
+  background-color: var(--festive-table-zebra-bg);
+}
+
+html[data-festive="christmas"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody tr:hover > td:first-child {
+  background-color: var(--festive-table-hover-bg);
+}
+
+/* ── Assistant Markdown typography & blocks ──────────────────────────────── */
+
+html[data-festive="christmas"] [data-festive-markdown] h1 {
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-image: linear-gradient(90deg, var(--festive-pine), var(--festive-gold) 48%, transparent 88%) 1;
+}
+
+html[data-festive="christmas"] [data-festive-markdown] h2 {
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-image: linear-gradient(90deg, var(--festive-pine-border), var(--festive-gold-border) 55%, transparent 90%) 1;
+}
+
+html[data-festive="christmas"] [data-festive-markdown] blockquote {
+  border-left: 2px solid var(--festive-berry);
+  background-color: var(--festive-pine-soft);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] ul > li::marker {
+  color: var(--festive-berry);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] ol > li::marker {
+  color: var(--festive-pine);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] input[type="checkbox"] {
+  accent-color: var(--festive-pine);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-slot="separator"] {
+  position: relative;
+  overflow: visible;
+  background: var(--festive-hairline);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-slot="separator"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2rem;
+  height: 1rem;
+  transform: translate(-50%, -50%);
+  background-color: var(--canvas);
+  background-image: var(--festive-hr-flake-svg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0.9rem 0.9rem;
+}
+
+/* ── Code blocks & inline code (studio-clean, syntax colors untouched) ───── */
+
+html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock] {
+  border-color: var(--festive-pine-border);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock-header] {
+  border-bottom-color: var(--festive-pine-border);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-festive-inline-code] {
+  border-color: var(--festive-pine-border);
+}
+
+/* ── Reader prompt bubble (keeps monochrome contrast, subtle gold rim) ───── */
+
+html[data-festive="christmas"] [data-reader-prompt] {
+  border: 1px solid var(--festive-bubble-border);
+}
+
+html[data-festive="christmas"] [data-reader-prompt] [data-festive-table-viewport] {
+  --festive-table-odd-bg: var(--background);
+  --festive-table-head-bg: color-mix(in oklab, var(--festive-pine) 14%, var(--background));
+  --festive-table-zebra-bg: color-mix(in oklab, var(--festive-pine) 6%, var(--background));
+  --festive-table-hover-bg: color-mix(in oklab, var(--festive-gold) 10%, var(--background));
+}
+
+/* ── Composer card (keeps warning/info approval borders untouched) ───────── */
+
+html[data-festive="christmas"] [data-festive-composer="default"] {
+  border-color: var(--festive-pine-border);
+}
+
+html[data-festive="christmas"] [data-festive-composer="default"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-hairline);
+  pointer-events: none;
+  z-index: 1;
+}
+
+html[data-festive="christmas"] [data-festive-composer="default"]:focus-within {
+  border-color: var(--festive-pine);
+  box-shadow: 0 0 0 3px var(--festive-gold-soft);
+}

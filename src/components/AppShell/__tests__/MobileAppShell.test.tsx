@@ -226,3 +226,29 @@ describe("mobile edition main view", () => {
     expect(mocks.tab).toBe(tabAfterSwipe)
   })
 })
+
+describe("mobile Christmas festive theme", () => {
+  it("applies the whole-app festive attribute through December and turns off on Jan 1", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 11, 20, 23, 30, 0))
+      const { rerender, unmount } = render(<MobileAppShell {...props()} />)
+      expect(document.documentElement.dataset.festive).toBe("christmas")
+
+      mocks.tab = "sessions"
+      rerender(<MobileAppShell {...props()} />)
+      expect(document.documentElement.dataset.festive).toBe("christmas")
+
+      unmount()
+      expect(document.documentElement.dataset.festive).toBeUndefined()
+
+      mocks.tab = "chat"
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0))
+      const janView = render(<MobileAppShell {...props()} />)
+      expect(document.documentElement.dataset.festive).toBeUndefined()
+      janView.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

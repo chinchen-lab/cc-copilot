@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { DisabledHint } from "@/components/ui/disabled-hint"
 import { AppDock } from "@/components/AppDock"
 import { ChatArea } from "@/components/ChatArea"
+import { ChristmasChatBackdrop } from "@/components/ChristmasDecor"
 import { StickyPromptSlot } from "@/components/StickyPromptBanner"
 import { SessionHeader } from "@/components/SessionHeader"
 import { HeaderIconButton } from "@/components/header-shared"
@@ -26,6 +27,7 @@ import { useIsRemoteDevice } from "@/contexts/DevicePaneContext"
 import { isBuiltInEditorEnabled, openProject, revealInFolder } from "@/lib/fileOpener"
 import { dirNameToPath } from "@/lib/format"
 import { shortcutLabel } from "@/lib/keybindings"
+import { useSyncChristmasDocument } from "@/lib/christmasTheme"
 import { useSimpleView } from "@/lib/simpleView"
 import { cn } from "@/lib/utils"
 import { BUILT_IN_WORKSPACE_PANEL_IDS } from "@/plugins/builtInPanelIds"
@@ -252,6 +254,7 @@ export function DesktopWorkspace({
   const { t } = useTranslation()
   const can = useCan()
   const [simple] = useSimpleView()
+  useSyncChristmasDocument()
   const railViews = useMainViews().filter((view) => view.inRail)
   const { state, config } = useAppContext()
   const { sessionSource } = useSessionControls()
@@ -547,7 +550,10 @@ export function DesktopWorkspace({
     />
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {sidebarRendered && (
-        <div className={cn("view-transition-sidebar panel-enter w-80 shrink-0 border-r bg-sidebar text-sidebar-foreground", panelExpanded && "hidden")}>
+        <div
+          data-festive-sidebar=""
+          className={cn("view-transition-sidebar panel-enter relative w-80 shrink-0 border-r bg-sidebar text-sidebar-foreground", panelExpanded && "hidden")}
+        >
           <PrimarySessionBrowser navigation={navigation} />
         </div>
       )}
@@ -580,7 +586,11 @@ export function DesktopWorkspace({
         }}
         onClosePanel={guardedCloseActivePanel}
       >
-        <main className="app-view-transition relative flex size-full min-w-0 flex-col overflow-hidden">
+        <main
+          data-festive-workspace=""
+          className="app-view-transition relative flex size-full min-w-0 flex-col overflow-hidden"
+        >
+          {view !== "config" && view !== "extension" && <ChristmasChatBackdrop />}
           <StickyPromptSlot.Provider value={promptSlot}>
             <DesktopMainView
               navigation={navigation}

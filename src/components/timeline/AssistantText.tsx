@@ -87,7 +87,7 @@ export const AssistantText = memo(function AssistantText({
 
   return (
     <div data-scroll-anchor="" className="group/text relative min-w-0">
-      <div ref={contentRef} className={cn("overflow-hidden break-words text-sm", compact && "leading-relaxed")}>
+      <div ref={contentRef} data-festive-markdown="" className={cn("overflow-hidden break-words text-sm", compact && "leading-relaxed")}>
         <CogpitBlockScope.Provider value={blockScope}>
           <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{markdownText}</ReactMarkdown>
         </CogpitBlockScope.Provider>

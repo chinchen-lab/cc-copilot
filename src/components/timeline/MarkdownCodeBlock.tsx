@@ -106,6 +106,7 @@ export function MarkdownCodeBlock({ children, className, node: _node, ...rest }:
   if (isInline) {
     return (
       <code
+        data-festive-inline-code=""
         className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.9em] text-foreground"
         {...rest}
       >
@@ -162,8 +163,8 @@ export function HighlightedCodeBlock({
   const Chevron = collapsed ? ChevronRight : ChevronDown
 
   return (
-    <div data-scroll-anchor="" className="my-3 overflow-hidden rounded-lg border border-border bg-muted">
-      <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5">
+    <div data-scroll-anchor="" data-festive-codeblock="" className="my-3 overflow-hidden rounded-lg border border-border bg-muted">
+      <div data-festive-codeblock-header="" className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5">
         <div className="flex items-center gap-2">
           {isLong && (
             <Button

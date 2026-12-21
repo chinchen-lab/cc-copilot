@@ -248,4 +248,33 @@ describe("AppMenu", () => {
 
     expect(screen.queryByRole("menuitem", { name: /release notes/ })).not.toBeInTheDocument()
   })
+
+  it("offers the Christmas theme toggle only through December 31", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 20, 23, 30, 0))
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const view = render(<Menu />)
+
+      await openMenu(user)
+      const toggle = screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })
+      expect(toggle).toHaveAttribute("aria-checked", "true")
+      await user.click(toggle)
+
+      await openMenu(user)
+      expect(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })).toHaveAttribute("aria-checked", "false")
+      await user.click(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" }))
+
+      await openMenu(user)
+      expect(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })).toHaveAttribute("aria-checked", "true")
+      view.unmount()
+
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0))
+      render(<Menu />)
+      await openMenu(user)
+      expect(screen.queryByRole("menuitemcheckbox", { name: "Christmas theme" })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

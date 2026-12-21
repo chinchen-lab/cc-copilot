@@ -37,7 +37,7 @@ function StreamingBlock({ block, showCursor }: { block: OverlayBlock; showCursor
 
   if (!block.text) return null
   return (
-    <div className="text-sm leading-relaxed break-words my-2">
+    <div data-festive-markdown="" className="text-sm leading-relaxed break-words my-2">
       <StreamingMarkdown text={block.text} />
       {showCursor && <StreamCursor />}
     </div>

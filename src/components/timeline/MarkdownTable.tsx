@@ -36,6 +36,7 @@ function TableViewport({ children, expanded = false, onOverflowChange }: {
   return (
     <div
       ref={viewportRef}
+      data-festive-table-viewport=""
       role={overflowing || expanded ? "region" : undefined}
       aria-label={overflowing || expanded ? t("Table contents") : undefined}
       tabIndex={overflowing || expanded ? 0 : undefined}

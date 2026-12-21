@@ -24,6 +24,7 @@ export const SessionBrowser = memo(function SessionBrowser({
   const { t } = useTranslation()
   return (
     <aside
+      data-festive-sidebar-surface=""
       className={cn(
         "flex h-full max-w-full shrink-0 flex-col bg-sidebar",
         isMobile ? "w-full" : "w-80",
