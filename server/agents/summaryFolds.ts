@@ -3,6 +3,11 @@ import { formatForRecords } from "../../shared/session/agents"
 import type { AgentKind } from "../../shared/session/agent-descriptors"
 import { createCodexPromptReader } from "../../shared/session/codex"
 import {
+  extractCopilotTaskCompleteSummary,
+  isCopilotTaskCompleteTool,
+  isCopilotToolExecutionError,
+} from "../../shared/session/copilot"
+import {
   hasFailedExit,
   normalizeFunctionName,
   parseCustomToolOutput,
@@ -281,6 +286,49 @@ function copilotModel(type: string, data: Record<string, unknown>): string {
   }
 }
 
+interface PendingCopilotTaskComplete {
+  name: string
+  summary: string
+  input: unknown
+  nested: boolean
+}
+
+const pendingCopilotTaskCompletes = new WeakMap<
+  SessionAccumulator,
+  Map<string, PendingCopilotTaskComplete>
+>()
+
+function copilotPendingTaskCompletes(
+  acc: SessionAccumulator,
+): Map<string, PendingCopilotTaskComplete> {
+  let map = pendingCopilotTaskCompletes.get(acc)
+  if (!map) {
+    map = new Map()
+    pendingCopilotTaskCompletes.set(acc, map)
+  }
+  return map
+}
+
+function recordFoldTaskComplete(
+  acc: SessionAccumulator,
+  id: string,
+  name: string,
+  args: unknown,
+  nested: boolean,
+): void {
+  if (!id) return
+  const map = copilotPendingTaskCompletes(acc)
+  const existing = map.get(id)
+  const summary = extractCopilotTaskCompleteSummary(args) || existing?.summary || ""
+  const hasArgs = Object.keys(asRecordOrEmpty(args)).length > 0
+  map.set(id, {
+    name: name || existing?.name || "task_complete",
+    summary,
+    input: hasArgs ? args : existing?.input ?? {},
+    nested: existing?.nested ?? nested,
+  })
+}
+
 const foldCopilot: SummaryFold = (acc, entry) => {
   const type = str(entry.type)
   const data = asRecordOrEmpty(entry.data)
@@ -296,15 +344,26 @@ const foldCopilot: SummaryFold = (acc, entry) => {
     return
   }
 
+  if (type === "session.task_complete") {
+    if (!nested) notePreview(acc, extractCopilotTaskCompleteSummary(data))
+    return
+  }
+
   if (type === "assistant.message") {
     if (!nested) notePreview(acc, copilotText(data.content))
     if (Array.isArray(data.toolRequests)) {
       for (const value of data.toolRequests) {
         const request = asRecordOrEmpty(value)
+        const toolName = str(request.name)
+        const id = str(request.toolCallId)
+        if (isCopilotTaskCompleteTool(toolName)) {
+          recordFoldTaskComplete(acc, id, toolName, request.arguments, nested)
+          continue
+        }
         foldCopilotToolUse(
           acc,
-          str(request.toolCallId),
-          str(request.name),
+          id,
+          toolName,
           request.arguments,
         )
       }
@@ -313,17 +372,46 @@ const foldCopilot: SummaryFold = (acc, entry) => {
   }
 
   if (type === "tool.execution_start") {
-    foldCopilotToolUse(acc, str(data.toolCallId), str(data.toolName), data.arguments)
+    const id = str(data.toolCallId)
+    const toolName = str(data.toolName)
+    if (isCopilotTaskCompleteTool(toolName) || (id && pendingCopilotTaskCompletes.get(acc)?.has(id))) {
+      recordFoldTaskComplete(acc, id, toolName, data.arguments, nested)
+      return
+    }
+    foldCopilotToolUse(acc, id, toolName, data.arguments)
     return
   }
 
   if (type === "tool.execution_complete") {
     const id = str(data.toolCallId)
-    if (!acc.announcedToolUses.has(id) && str(data.toolName)) {
-      foldCopilotToolUse(acc, id, str(data.toolName), data.arguments)
+    const toolName = str(data.toolName)
+    const errored = isCopilotToolExecutionError(data)
+    const pendingMap = pendingCopilotTaskCompletes.get(acc)
+    const pending = id ? pendingMap?.get(id) : undefined
+    if (pending || isCopilotTaskCompleteTool(toolName)) {
+      if (id) pendingMap?.delete(id)
+      if (errored) {
+        const callName = pending?.name || toolName || "task_complete"
+        const hasArgs = Object.keys(asRecordOrEmpty(data.arguments)).length > 0
+        if (!acc.announcedToolUses.has(id)) {
+          foldCopilotToolUse(acc, id, callName, hasArgs ? data.arguments : pending?.input)
+        }
+        if (id) acc.pendingToolUses.delete(id)
+        acc.lastToolErrored = true
+      } else {
+        if (!(pending?.nested ?? nested)) {
+          notePreview(acc, pending?.summary || extractCopilotTaskCompleteSummary(data.arguments))
+          acc.lastToolErrored = false
+        }
+        if (id) acc.pendingToolUses.delete(id)
+      }
+      return
+    }
+    if (!acc.announcedToolUses.has(id) && toolName) {
+      foldCopilotToolUse(acc, id, toolName, data.arguments)
     }
     if (id) acc.pendingToolUses.delete(id)
-    acc.lastToolErrored = data.success === false || data.error !== undefined
+    acc.lastToolErrored = errored
     return
   }
 

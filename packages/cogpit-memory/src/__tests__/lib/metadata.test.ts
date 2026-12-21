@@ -91,6 +91,47 @@ describe("Copilot durable session status", () => {
     })
     await expect(getSessionStatus(completed)).resolves.toEqual({ status: "processing" })
   })
+
+  it("treats a Copilot turn ending with task_complete as completed", async () => {
+    const withSessionEvent = sessionFile(
+      event("user.message", { content: "Finish task" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{ toolCallId: "tc-1", name: "task_complete", arguments: { summary: "All done" } }],
+      }),
+      event("tool.execution_complete", { toolCallId: "tc-1", toolName: "task_complete", success: true }),
+      event("session.task_complete", { summary: "All done" }),
+      event("assistant.turn_end", { turnId: "0" }),
+    )
+    const toolOnly = sessionFile(
+      event("user.message", { content: "Finish task" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{ toolCallId: "tc-1", name: "task_complete" }],
+      }),
+      event("tool.execution_complete", { toolCallId: "tc-1", success: true }),
+      event("assistant.turn_end", { turnId: "0" }),
+    )
+    const failed = sessionFile(
+      event("user.message", { content: "Finish task" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{ toolCallId: "tc-1", name: "task_complete" }],
+      }),
+      event("tool.execution_complete", { toolCallId: "tc-1", success: false }),
+      event("assistant.turn_end", { turnId: "0" }),
+    )
+    const trailingTaskComplete = sessionFile(
+      event("user.message", { content: "Finish task" }),
+      event("subagent.started", { agentDisplayName: "worker" }, "sub-1"),
+      event("session.task_complete", { summary: "All done" }),
+    )
+
+    await expect(getSessionStatus(withSessionEvent)).resolves.toEqual({ status: "completed" })
+    await expect(getSessionStatus(toolOnly)).resolves.toEqual({ status: "completed" })
+    await expect(getSessionStatus(failed)).resolves.toEqual({ status: "processing" })
+    await expect(getSessionStatus(trailingTaskComplete)).resolves.toEqual({ status: "completed" })
+  })
 })
 
 describe("Claude session metadata", () => {

@@ -711,6 +711,57 @@ describe("deriveSessionStatus — Copilot format", () => {
     ])).toEqual({ status: "completed" })
   })
 
+  it("reports Copilot autopilot task_complete turns as completed once task_complete succeeds", () => {
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete", arguments: { summary: "Done" } }] } },
+      { type: "tool.execution_start", data: { toolCallId: "c1", toolName: "task_complete" } },
+      { type: "tool.execution_complete", data: { toolCallId: "c1", toolName: "task_complete", success: true } },
+      { type: "session.task_complete", data: { summary: "Done" } },
+      { type: "assistant.turn_end", data: {} },
+    ])).toEqual({ status: "completed" })
+
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete" }] } },
+      { type: "tool.execution_complete", data: { toolCallId: "c1", success: true } },
+      { type: "assistant.turn_end", data: {} },
+    ])).toEqual({ status: "completed" })
+
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "task_complete" }] } },
+      { type: "tool.execution_complete", data: { toolCallId: "c1", success: false } },
+      { type: "assistant.turn_end", data: {} },
+    ])).toEqual({ status: "processing" })
+
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "bash" }, { toolCallId: "c2", name: "task_complete" }] } },
+      { type: "tool.execution_complete", data: { toolCallId: "c2", toolName: "task_complete", success: true } },
+      { type: "assistant.turn_end", data: {} },
+    ])).toEqual({ status: "processing" })
+
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "subagent.started", agentId: "sub-1", data: { agentDisplayName: "worker" } },
+      { type: "session.task_complete", data: { summary: "Done" } },
+    ])).toEqual({ status: "completed" })
+
+    expect(deriveSessionStatus([
+      { type: "session.start", data: { sessionId: "copilot-1" } },
+      { type: "user.message", data: { content: "fix it" } },
+      { type: "assistant.message", data: { toolRequests: [{ toolCallId: "c1", name: "shell" }] } },
+      { type: "session.task_complete", agentId: "sub-1", data: { summary: "Nested done" } },
+      { type: "assistant.turn_end", data: {} },
+    ])).toEqual({ status: "processing" })
+  })
+
   it.each([
     ["abort", {}, { status: "completed" }],
     ["session.shutdown", {}, { status: "completed" }],

@@ -603,6 +603,240 @@ describe("parseCopilotSession", () => {
     expect(session.stats.turnCount).toBe(1)
     expect(session.stats.totalInputTokens).toBe(0)
   })
+
+  it("promotes Copilot task_complete summary to visible assistant text without duplicating or adding a tool card", () => {
+    const summary = "## Done\n\nUpdated the parser and verified all tests."
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Fix the bug", turnId: "turn-1" }, {
+        id: "user-1",
+        timestamp: "2026-08-01T12:00:01.000Z",
+      }),
+      event("assistant.message", {
+        content: "Checking the files first.",
+        toolRequests: [{
+          toolCallId: "tool-1",
+          name: "bash",
+          arguments: { command: "git status" },
+        }],
+      }, { timestamp: "2026-08-01T12:00:02.000Z" }),
+      event("tool.execution_start", {
+        toolCallId: "tool-1",
+        toolName: "bash",
+        arguments: { command: "git status" },
+      }, { timestamp: "2026-08-01T12:00:02.500Z" }),
+      event("tool.execution_complete", {
+        toolCallId: "tool-1",
+        toolName: "bash",
+        success: true,
+        result: { content: "clean" },
+      }, { timestamp: "2026-08-01T12:00:03.000Z" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "complete-1",
+          name: "task_complete",
+          arguments: { summary },
+        }],
+      }, { timestamp: "2026-08-01T12:00:04.000Z" }),
+      event("tool.execution_start", {
+        toolCallId: "complete-1",
+        toolName: "task_complete",
+        arguments: { summary },
+      }, { timestamp: "2026-08-01T12:00:04.100Z" }),
+      event("tool.execution_complete", {
+        toolCallId: "complete-1",
+        toolName: "task_complete",
+        success: true,
+        result: { content: "Task marked as complete" },
+      }, { timestamp: "2026-08-01T12:00:04.200Z" }),
+      event("session.task_complete", { summary }, {
+        timestamp: "2026-08-01T12:00:04.300Z",
+      }),
+      event("assistant.turn_end", {}, { timestamp: "2026-08-01T12:00:05.000Z" }),
+    ].join("\n")
+
+    const session = parseCopilotSession(text)
+    const [turn] = session.turns
+
+    expect(turn.toolCalls.map((call) => call.name)).toEqual(["Bash"])
+    expect(turn.assistantText).toEqual(["Checking the files first.", summary])
+    expect(turn.contentBlocks.map((block) => block.kind)).toEqual(["text", "tool_calls", "text"])
+    expect(turn.contentBlocks[2]).toEqual({
+      kind: "text",
+      text: [summary],
+      timestamp: "2026-08-01T12:00:04.200Z",
+    })
+    expect(session.stats.toolCallCounts).toEqual({ Bash: 1 })
+  })
+
+  it("renders session.task_complete summary even when no task_complete tool call was recorded", () => {
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Summarize the repo" }),
+      event("session.task_complete", { summary: "This repo is Cogpit." }, {
+        timestamp: "2026-08-01T12:00:02.000Z",
+      }),
+    ].join("\n")
+
+    const [turn] = parseCopilotSession(text).turns
+    expect(turn.toolCalls).toEqual([])
+    expect(turn.assistantText).toEqual(["This repo is Cogpit."])
+    expect(turn.contentBlocks).toEqual([{
+      kind: "text",
+      text: ["This repo is Cogpit."],
+      timestamp: "2026-08-01T12:00:02.000Z",
+    }])
+  })
+
+  it("deduplicates identical assistant text and task_complete summary", () => {
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Say hi" }),
+      event("assistant.message", {
+        content: "Hello!",
+        toolRequests: [{
+          toolCallId: "complete-1",
+          name: "task_complete",
+          arguments: { summary: "Hello!" },
+        }],
+      }),
+      event("tool.execution_complete", {
+        toolCallId: "complete-1",
+        toolName: "task_complete",
+        success: true,
+        result: { content: "Task complete" },
+      }),
+      event("session.task_complete", { summary: "Hello!" }),
+    ].join("\n")
+
+    const [turn] = parseCopilotSession(text).turns
+    expect(turn.toolCalls).toEqual([])
+    expect(turn.assistantText).toEqual(["Hello!"])
+  })
+
+  it("keeps a failed task_complete call visible as an error instead of promoting its summary", () => {
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Finish up" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "complete-fail",
+          name: "task_complete",
+          arguments: { summary: "Premature summary" },
+        }],
+      }),
+      event("tool.execution_complete", {
+        toolCallId: "complete-fail",
+        toolName: "task_complete",
+        success: false,
+        error: { message: "Tool task_complete is not available" },
+      }),
+    ].join("\n")
+
+    const [turn] = parseCopilotSession(text).turns
+    expect(turn.assistantText).toEqual([])
+    expect(turn.toolCalls).toEqual([expect.objectContaining({
+      id: "complete-fail",
+      name: "task_complete",
+      isError: true,
+      result: "Tool task_complete is not available",
+    })])
+  })
+
+  it("flushes pending task_complete summary for incomplete transcripts and subagents", () => {
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Delegate and finish" }),
+      event("subagent.started", { agentDisplayName: "worker" }, { agentId: "sub-1" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "sub-complete",
+          name: "task_complete",
+          arguments: { summary: "Subagent finished." },
+        }],
+      }, { agentId: "sub-1" }),
+      event("tool.execution_complete", {
+        toolCallId: "sub-complete",
+        toolName: "task_complete",
+        success: true,
+      }, { agentId: "sub-1" }),
+      event("session.task_complete", { summary: "Subagent finished." }, { agentId: "sub-1" }),
+      event("tool.execution_start", {
+        toolCallId: "root-complete",
+        toolName: "task_complete",
+        arguments: JSON.stringify({ summary: "Root finished." }),
+      }),
+    ].join("\n")
+
+    const [turn] = parseCopilotSession(text).turns
+    expect(turn.subAgentActivity[0].toolCalls).toEqual([])
+    expect(turn.subAgentActivity[0].text).toEqual(["Subagent finished."])
+    expect(turn.toolCalls).toEqual([])
+    expect(turn.assistantText).toEqual(["Root finished."])
+  })
+
+  it("handles task_complete variants, fallback fields, missing toolName, failed subagents, and append transitions", () => {
+    const text = [
+      sessionStart(),
+      event("user.message", { content: "Turn 1" }, { id: "u1" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "tc-json",
+          name: "task-complete",
+          arguments: JSON.stringify({ summary: "   ", message: "Fallback message" }),
+        }],
+      }),
+      event("tool.execution_start", { toolCallId: "tc-json" }),
+      event("tool.execution_complete", { toolCallId: "tc-json", success: true, error: null }),
+      event("user.message", { content: "Turn 2" }, { id: "u2" }),
+      event("subagent.started", { agentDisplayName: "worker" }, { agentId: "sub-fail" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "sub-tc",
+          name: "taskComplete",
+          arguments: { result: "Should not flush after subagent failure" },
+        }],
+      }, { agentId: "sub-fail" }),
+      event("subagent.failed", { error: "Timed out" }, { agentId: "sub-fail" }),
+      event("assistant.message", {
+        content: "",
+        toolRequests: [{
+          toolCallId: "tc-fail",
+          name: "task_complete",
+          arguments: { summary: "Pending summary" },
+        }],
+      }),
+      event("tool.execution_start", { toolCallId: "tc-fail" }),
+    ].join("\n")
+
+    const initial = parseSession(text)
+    expect(initial.turns).toHaveLength(2)
+    expect(initial.turns[0].assistantText).toEqual(["Fallback message"])
+    expect(initial.turns[0].toolCalls).toEqual([])
+    expect(initial.turns[1].subAgentActivity[0].text).toEqual(["Timed out"])
+    expect(initial.turns[1].assistantText).toEqual(["Pending summary"])
+
+    const afterFailure = parseSessionAppend(
+      initial,
+      event("tool.execution_complete", {
+        toolCallId: "tc-fail",
+        success: false,
+        error: { message: "Rejected by hook" },
+      }),
+    )
+    expect(afterFailure.turns[1].assistantText).toEqual([])
+    expect(afterFailure.turns[1].toolCalls).toEqual([expect.objectContaining({
+      id: "tc-fail",
+      name: "task_complete",
+      isError: true,
+      result: "Rejected by hook",
+    })])
+  })
 })
 
 describe("Copilot append parsing", () => {

@@ -431,6 +431,118 @@ function normalizeAskUserInput(input: Record<string, unknown>): Record<string, u
   return questions.length > 0 ? { ...input, questions } : input
 }
 
+export function isCopilotTaskCompleteTool(name: string): boolean {
+  const normalized = name.trim().toLowerCase().replace(/[\s-]+/g, "_")
+  return normalized === "task_complete" || normalized === "taskcomplete"
+}
+
+export function extractCopilotTaskCompleteSummary(value: unknown): string {
+  let input: unknown = value
+  if (isObject(input) && typeof input.value === "string" && Object.keys(input).length === 1) {
+    input = input.value
+  }
+  if (typeof input === "string") {
+    const trimmed = input.trim()
+    if (!trimmed.startsWith("{")) return ""
+    try {
+      input = JSON.parse(trimmed)
+    } catch {
+      return ""
+    }
+  }
+  if (!isObject(input)) return ""
+  return (
+    textFromValue(input.summary).trim()
+    || textFromValue(input.message).trim()
+    || textFromValue(input.result).trim()
+  )
+}
+
+export function isCopilotToolExecutionError(data: Record<string, unknown>): boolean {
+  return data.success === false || (data.error !== undefined && data.error !== null)
+}
+
+function appendTaskCompleteSummary(turn: Turn, summary: string, timestamp: string): void {
+  const trimmed = summary.trim()
+  if (!trimmed) return
+  const last = turn.contentBlocks[turn.contentBlocks.length - 1]
+  if (last?.kind === "text" && last.text[last.text.length - 1]?.trim() === trimmed) return
+  appendAssistantText(turn, trimmed, timestamp)
+}
+
+function appendAgentText(message: SubAgentMessage, text: string): void {
+  const trimmed = text.trim()
+  if (!trimmed) return
+  if (message.text[message.text.length - 1]?.trim() === trimmed) return
+  message.text.push(trimmed)
+}
+
+interface PendingTaskComplete<T> {
+  target: T
+  name: string
+  summary: string
+  input: Record<string, unknown>
+  timestamp: string
+}
+
+function recordPendingTaskComplete<T>(
+  map: Map<string, PendingTaskComplete<T>>,
+  callId: string,
+  target: T,
+  name: string,
+  args: unknown,
+  timestamp: string,
+): void {
+  const existing = map.get(callId)
+  const resolvedName = name || existing?.name || "task_complete"
+  const input = normalizeToolInput(resolvedName, args)
+  map.set(callId, {
+    target: existing?.target ?? target,
+    name: resolvedName,
+    summary: extractCopilotTaskCompleteSummary(args) || existing?.summary || "",
+    input: Object.keys(input).length > 0 ? input : existing?.input ?? {},
+    timestamp: timestamp || existing?.timestamp || "",
+  })
+}
+
+function resolveTaskComplete<T>(
+  map: Map<string, PendingTaskComplete<T>>,
+  callId: string,
+  rawName: string,
+  data: Record<string, unknown>,
+  timestamp: string,
+  binaryAssets: Map<string, CopilotBinaryAsset>,
+  fallbackTarget: () => T,
+  onSuccess: (target: T, summary: string, ts: string) => void,
+  onError: (target: T, call: ToolCall) => void,
+): T | null {
+  const pending = map.get(callId)
+  if (!pending && !isCopilotTaskCompleteTool(rawName)) return null
+  map.delete(callId)
+  const target = pending?.target ?? fallbackTarget()
+  if (isCopilotToolExecutionError(data)) {
+    const callName = pending?.name || rawName || "task_complete"
+    const input = pending && Object.keys(pending.input).length > 0
+      ? pending.input
+      : normalizeToolInput(callName, data.arguments)
+    const call = newToolCall(
+      callId,
+      callName,
+      input,
+      pending?.timestamp || timestamp,
+    )
+    updateToolCallResult(call, data, binaryAssets)
+    onError(target, call)
+  } else {
+    onSuccess(
+      target,
+      pending?.summary || extractCopilotTaskCompleteSummary(data.arguments),
+      timestamp || pending?.timestamp || "",
+    )
+  }
+  return target
+}
+
 function normalizeToolName(name: string): string {
   switch (name.toLowerCase().replace(/-/g, "_")) {
     case "ask_user": return "AskUserQuestion"
@@ -571,7 +683,7 @@ function updateToolCallResult(
   call.result = extractToolResult(data)
   const resultImages = extractToolResultImages(data, binaryAssets)
   if (resultImages.length > 0) call.resultImages = resultImages
-  call.isError = data.success === false || (data.error !== undefined && data.error !== null)
+  call.isError = isCopilotToolExecutionError(data)
 }
 
 function createTurn(
@@ -616,8 +728,10 @@ export function parseCopilotSession(
   const binaryAssets = collectBinaryAssets(events)
   const turns: Turn[] = []
   const pendingToolCalls = new Map<string, { call: ToolCall; turn: Turn }>()
+  const pendingTaskComplete = new Map<string, PendingTaskComplete<Turn>>()
   const agentMessages = new Map<string, { message: SubAgentMessage; turn: Turn }>()
   const pendingAgentToolCalls = new Map<string, { call: ToolCall; message: SubAgentMessage }>()
+  const pendingAgentTaskComplete = new Map<string, PendingTaskComplete<SubAgentMessage>>()
   const endTimestamps = new WeakMap<Turn, string>()
   const apiDurationMs = new WeakMap<Turn, number>()
 
@@ -646,8 +760,17 @@ export function parseCopilotSession(
     return current
   }
 
+  function flushPendingTaskComplete(turn: Turn): void {
+    for (const [callId, pending] of pendingTaskComplete) {
+      if (pending.target !== turn) continue
+      pendingTaskComplete.delete(callId)
+      appendTaskCompleteSummary(turn, pending.summary, pending.timestamp)
+    }
+  }
+
   function finalizeCurrent(): void {
     if (!current) return
+    flushPendingTaskComplete(current)
     if (hasTurnContent(current)) turns.push(current)
     current = null
   }
@@ -717,6 +840,11 @@ export function parseCopilotSession(
       message.durationMs = readNumber(data.durationMs) || message.durationMs
       message.toolUseCount = readNumber(data.totalToolCalls) || message.toolUseCount
       message.status = event.type === "subagent.completed" ? "completed" : "failed"
+      if (event.type === "subagent.failed") {
+        for (const [callId, pending] of pendingAgentTaskComplete) {
+          if (pending.target === message) pendingAgentTaskComplete.delete(callId)
+        }
+      }
       const failure = readString(data.error, data.message)
       if (failure && !message.text.includes(failure)) message.text.push(failure)
       return true
@@ -742,11 +870,20 @@ export function parseCopilotSession(
       for (const call of toolCallsFromRequests(
         data.toolRequests,
         timestamp,
-        (id) => pendingAgentToolCalls.has(id),
+        (id) => pendingAgentToolCalls.has(id) || pendingAgentTaskComplete.has(id),
       )) {
+        if (isCopilotTaskCompleteTool(call.name)) {
+          recordPendingTaskComplete(pendingAgentTaskComplete, call.id, message, call.name, call.input, call.timestamp)
+          continue
+        }
         message.toolCalls.push(call)
         pendingAgentToolCalls.set(call.id, { call, message })
       }
+      return true
+    }
+
+    if (event.type === "session.task_complete") {
+      appendAgentText(message, textFromValue(data.summary))
       return true
     }
 
@@ -759,8 +896,12 @@ export function parseCopilotSession(
 
     if (event.type === "tool.execution_start") {
       const callId = readString(data.toolCallId) || eventId(event, "copilot-agent-tool")
-      const rawName = readString(data.toolName) || "Tool"
-      const name = normalizeToolName(rawName)
+      const rawName = readString(data.toolName)
+      if (isCopilotTaskCompleteTool(rawName) || pendingAgentTaskComplete.has(callId)) {
+        recordPendingTaskComplete(pendingAgentTaskComplete, callId, message, rawName, data.arguments, timestamp)
+        return true
+      }
+      const name = normalizeToolName(rawName || "Tool")
       const existing = pendingAgentToolCalls.get(callId)
       if (existing) {
         updateToolCallStart(existing.call, name, data.arguments, timestamp)
@@ -779,10 +920,24 @@ export function parseCopilotSession(
 
     if (event.type === "tool.execution_complete") {
       const callId = readString(data.toolCallId) || eventId(event, "copilot-agent-tool")
+      const rawName = readString(data.toolName)
+      if (resolveTaskComplete(
+        pendingAgentTaskComplete,
+        callId,
+        rawName,
+        data,
+        timestamp,
+        binaryAssets,
+        () => message,
+        (target, summary) => appendAgentText(target, summary),
+        (target, call) => target.toolCalls.push(call),
+      )) {
+        return true
+      }
       let pending = pendingAgentToolCalls.get(callId)
       if (!pending) {
-        const rawName = readString(data.toolName) || "Tool"
-        const name = normalizeToolName(rawName)
+        const fallbackName = rawName || "Tool"
+        const name = normalizeToolName(fallbackName)
         const call = newToolCall(callId, name, {}, timestamp)
         message.toolCalls.push(call)
         pending = { call, message }
@@ -883,12 +1038,23 @@ export function parseCopilotSession(
       for (const call of toolCallsFromRequests(
         data.toolRequests,
         timestamp,
-        (id) => pendingToolCalls.has(id),
+        (id) => pendingToolCalls.has(id) || pendingTaskComplete.has(id),
       )) {
+        if (isCopilotTaskCompleteTool(call.name)) {
+          recordPendingTaskComplete(pendingTaskComplete, call.id, turn, call.name, call.input, call.timestamp)
+          continue
+        }
         appendToolCall(turn, call, timestamp)
         pendingToolCalls.set(call.id, { call, turn })
       }
 
+      noteTimestamp(turn, timestamp)
+      continue
+    }
+
+    if (event.type === "session.task_complete") {
+      const turn = ensureTurn(event)
+      appendTaskCompleteSummary(turn, textFromValue(data.summary), timestamp)
       noteTimestamp(turn, timestamp)
       continue
     }
@@ -914,8 +1080,13 @@ export function parseCopilotSession(
       const turn = ensureTurn(event)
       turn.model = currentModel
       const callId = readString(data.toolCallId) || eventId(event, "copilot-tool")
-      const rawName = readString(data.toolName) || "Tool"
-      const name = normalizeToolName(rawName)
+      const rawName = readString(data.toolName)
+      if (isCopilotTaskCompleteTool(rawName) || pendingTaskComplete.has(callId)) {
+        recordPendingTaskComplete(pendingTaskComplete, callId, turn, rawName, data.arguments, timestamp)
+        noteTimestamp(turn, timestamp)
+        continue
+      }
+      const name = normalizeToolName(rawName || "Tool")
       const existing = pendingToolCalls.get(callId)
       if (existing) {
         updateToolCallStart(existing.call, name, data.arguments, timestamp)
@@ -936,11 +1107,27 @@ export function parseCopilotSession(
     if (event.type === "tool.execution_complete") {
       currentModel = readString(data.model) || currentModel
       const callId = readString(data.toolCallId) || eventId(event, "copilot-tool")
+      const rawName = readString(data.toolName)
+      const completedTurn = resolveTaskComplete(
+        pendingTaskComplete,
+        callId,
+        rawName,
+        data,
+        timestamp,
+        binaryAssets,
+        () => ensureTurn(event),
+        (target, summary, ts) => appendTaskCompleteSummary(target, summary, ts),
+        (target, call) => appendToolCall(target, call, call.timestamp),
+      )
+      if (completedTurn) {
+        noteTimestamp(completedTurn, timestamp)
+        continue
+      }
       let pending = pendingToolCalls.get(callId)
       if (!pending) {
         const turn = ensureTurn(event)
-        const rawName = readString(data.toolName) || "Tool"
-        const name = normalizeToolName(rawName)
+        const fallbackName = rawName || "Tool"
+        const name = normalizeToolName(fallbackName)
         const call = newToolCall(callId, name, {}, timestamp)
         appendToolCall(turn, call, timestamp)
         pending = { call, turn }
@@ -979,6 +1166,10 @@ export function parseCopilotSession(
   }
 
   finalizeCurrent()
+  for (const pending of pendingAgentTaskComplete.values()) {
+    if (pending.target.status !== "failed") appendAgentText(pending.target, pending.summary)
+  }
+  pendingAgentTaskComplete.clear()
 
   if (!sawAssistantUsage && shutdownUsage && turns.length === 1) {
     turns[0].tokenUsage = mergeTokenUsage(turns[0].tokenUsage, shutdownUsage)
@@ -1062,7 +1253,12 @@ export function deriveCopilotSessionStatus(rawMessages: readonly RawRecord[]): S
     const agentId = typeof event.agentId === "string" ? event.agentId : ""
     if (
       !agentId
-      && (event.type === "abort" || event.type === "session.shutdown" || event.type === "session.error")
+      && (
+        event.type === "abort"
+        || event.type === "session.shutdown"
+        || event.type === "session.error"
+        || event.type === "session.task_complete"
+      )
     ) {
       agents.clear()
       continue
@@ -1098,20 +1294,41 @@ export function deriveCopilotSessionStatus(rawMessages: readonly RawRecord[]): S
     switch (event.type) {
       case "abort":
       case "session.shutdown":
+      case "session.task_complete":
         return { status: "completed" }
       case "assistant.turn_end": {
         // session.idle is not durable in every CLI version. Infer whether this
         // model iteration ended the request or handed work to tools.
+        const completedToolCalls = new Map<string, boolean>()
+        let sawSuccessfulTaskComplete = false
         for (let j = i - 1; j >= 0; j--) {
           const previous = rawMessages[j]
           if (typeof previous.agentId === "string" && previous.agentId) continue
           if (previous.type === "user.message") break
-          if (previous.type === "abort") return { status: "completed" }
+          if (previous.type === "abort" || previous.type === "session.task_complete") {
+            return { status: "completed" }
+          }
+          if (previous.type === "tool.execution_complete") {
+            const previousData = isObject(previous.data) ? previous.data : {}
+            const succeeded = !isCopilotToolExecutionError(previousData)
+            const callId = readString(previousData.toolCallId)
+            if (callId && !completedToolCalls.has(callId)) completedToolCalls.set(callId, succeeded)
+            if (succeeded && isCopilotTaskCompleteTool(readString(previousData.toolName))) {
+              sawSuccessfulTaskComplete = true
+            }
+            continue
+          }
           if (previous.type !== "assistant.message") continue
           const previousData = isObject(previous.data) ? previous.data : {}
-          return Array.isArray(previousData.toolRequests) && previousData.toolRequests.length > 0
-            ? { status: "processing" }
-            : { status: "completed" }
+          if (!Array.isArray(previousData.toolRequests) || previousData.toolRequests.length === 0) {
+            return { status: "completed" }
+          }
+          const allCompletedTaskComplete = previousData.toolRequests.every((request) => {
+            if (!isObject(request) || !isCopilotTaskCompleteTool(readString(request.name))) return false
+            const callId = readString(request.toolCallId)
+            return callId ? completedToolCalls.get(callId) === true : sawSuccessfulTaskComplete
+          })
+          return allCompletedTaskComplete ? { status: "completed" } : { status: "processing" }
         }
         return { status: "processing" }
       }
