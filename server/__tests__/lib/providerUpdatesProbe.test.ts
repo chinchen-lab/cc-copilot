@@ -13,7 +13,12 @@ vi.mock("../../lib/cliProcess", async (importOriginal) => ({
   runCli: mocks.runCli,
 }))
 
-import { _resetProviderUpdateCachesForTests, getProviderUpdates } from "../../lib/providerUpdates"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { _resetProviderUpdateCachesForTests, getProviderUpdates, runProviderUpdate } from "../../lib/providerUpdates"
+import { npmRetiredPath } from "../../lib/npmRetiredFolders"
 
 const fetchMock = vi.fn()
 const CODEX = "/Users/x/.bun/bin/codex"
@@ -59,6 +64,105 @@ describe("getProviderUpdates", () => {
     mocks.spawnedExecutableFor.mockImplementation((kind: string) =>
       kind === "codex" ? { path: CODEX, source: "path" } : null)
     expect(await entry("codex")).toMatchObject({ installed: true, installMethod: "bun", status: "behind", latestVersion: "9.9.9" })
+  })
+
+  describe("running an npm update", () => {
+    let root: string
+    let pkg: string
+    let retired: string
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), "provider-update-"))
+      pkg = join(root, "lib", "node_modules", "@openai", "codex")
+      mkdirSync(join(pkg, "bin"), { recursive: true })
+      writeFileSync(join(pkg, "bin", "codex.js"), "")
+      retired = npmRetiredPath(pkg)
+      mkdirSync(retired, { recursive: true })
+      writeFileSync(join(retired, "package.json"), "{}")
+      mocks.spawnedExecutableFor.mockImplementation((kind: string) =>
+        kind === "codex" ? { path: join(pkg, "bin", "codex.js"), source: "path" } : null)
+    })
+    afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+    const enotempty = () => ({
+      code: 217,
+      stdout: "",
+      stderr: `npm error code ENOTEMPTY\nnpm error errno -39\nnpm error ENOTEMPTY: directory not empty, rename '${pkg}' -> '${retired}'`,
+      timedOut: false,
+    })
+
+    it("clears the folder an interrupted install left behind and retries once", async () => {
+      const installs: unknown[] = []
+      mocks.runCli.mockImplementation(async (_exe: string, args: string[]) => {
+        if (args[0] !== "install") return LOGGED_IN
+        installs.push(args)
+        if (existsSync(retired)) return enotempty()
+        mocks.probeCliVersion.mockResolvedValue("9.9.9")
+        return { code: 0, stdout: "changed 1 package", stderr: "", timedOut: false }
+      })
+
+      const result = await runProviderUpdate("codex")
+
+      expect(installs).toHaveLength(2)
+      expect(existsSync(retired)).toBe(false)
+      expect(result).toMatchObject({ status: "succeeded" })
+      expect(result.output).toContain("interrupted npm install")
+    })
+
+    it("does not retry an ENOTEMPTY it has nothing to clear for", async () => {
+      rmSync(retired, { recursive: true, force: true })
+      mocks.runCli.mockImplementation(async (_exe: string, args: string[]) =>
+        args[0] === "install" ? { ...enotempty(), stderr: "npm error code ENOTEMPTY" } : LOGGED_IN)
+
+      const result = await runProviderUpdate("codex")
+
+      expect(mocks.runCli.mock.calls.filter(([, args]) => args[0] === "install")).toHaveLength(1)
+      expect(result).toMatchObject({ status: "failed" })
+      expect(result.message).toContain("exited with code 217")
+    })
+
+    it("keeps both the recovery note and the retry error tail when the retry also fails", async () => {
+      const installs: unknown[] = []
+      mocks.runCli.mockImplementation(async (_exe: string, args: string[]) => {
+        if (args[0] !== "install") return LOGGED_IN
+        installs.push(args)
+        if (installs.length === 1) return enotempty()
+        return {
+          code: 1,
+          stdout: "x".repeat(9_900),
+          stderr: "y".repeat(500) + "\nFINAL_RETRY_ERROR",
+          timedOut: false,
+        }
+      })
+
+      const result = await runProviderUpdate("codex")
+
+      expect(installs).toHaveLength(2)
+      expect(result).toMatchObject({ status: "failed" })
+      expect(result.output).toContain("interrupted npm install")
+      expect(result.output).toContain("FINAL_RETRY_ERROR")
+    })
+
+    it("does not retry when the first attempt timed out", async () => {
+      mocks.runCli.mockImplementation(async (_exe: string, args: string[]) =>
+        args[0] === "install" ? { ...enotempty(), timedOut: true } : LOGGED_IN)
+
+      const timedOut = await runProviderUpdate("codex")
+      expect(mocks.runCli.mock.calls.filter(([, args]) => args[0] === "install")).toHaveLength(1)
+      expect(timedOut).toMatchObject({ status: "failed" })
+      expect(existsSync(retired)).toBe(true)
+    })
+
+    it("does not clear retired folders or retry when installMethod is not npm", async () => {
+      mocks.spawnedExecutableFor.mockImplementation((kind: string) =>
+        kind === "codex" ? { path: CODEX, source: "path" } : null)
+      mocks.runCli.mockImplementation(async (exe: string, args: string[]) =>
+        exe === "bun" && args[0] === "i" ? enotempty() : LOGGED_IN)
+
+      const nonNpm = await runProviderUpdate("codex")
+      expect(mocks.runCli.mock.calls.filter(([exe, args]) => exe === "bun" && args[0] === "i")).toHaveLength(1)
+      expect(nonNpm).toMatchObject({ status: "failed" })
+      expect(existsSync(retired)).toBe(true)
+    })
   })
 
   describe("whether the account is signed in", () => {

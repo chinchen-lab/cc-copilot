@@ -7,6 +7,7 @@
  * probe now, and `shared/versions.extractVersion` is the only parser.
  */
 import { spawn } from "node:child_process"
+import { StringDecoder } from "node:string_decoder"
 import { extractVersion } from "../../shared/versions"
 import { resolveAgentCommand } from "./binaryResolver"
 
@@ -40,25 +41,36 @@ export function runCli(
     })
     let stdout = ""
     let stderr = ""
+    const stdoutDecoder = new StringDecoder("utf8")
+    const stderrDecoder = new StringDecoder("utf8")
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
       child.kill("SIGKILL")
     }, timeoutMs)
 
-    // npm's progress output is unbounded; only the tail-end matters and the
-    // response truncates anyway, so stop accumulating well before that.
-    const append = (buffer: string, chunk: Buffer): string =>
-      buffer.length >= CLI_OUTPUT_MAX_CHARS ? buffer : buffer + chunk.toString()
+    // npm's progress output is unbounded and its error comes last, so keep
+    // only the tail: that is where the diagnosis (and `ENOTEMPTY`) is.
+    const append = (buffer: string, text: string): string => {
+      if (!text) return buffer
+      const next = buffer + text
+      return next.length > CLI_OUTPUT_MAX_CHARS ? next.slice(-CLI_OUTPUT_MAX_CHARS) : next
+    }
+    const flush = () => {
+      stdout = append(stdout, stdoutDecoder.end())
+      stderr = append(stderr, stderrDecoder.end())
+    }
 
-    child.stdout?.on("data", (chunk: Buffer) => { stdout = append(stdout, chunk) })
-    child.stderr?.on("data", (chunk: Buffer) => { stderr = append(stderr, chunk) })
+    child.stdout?.on("data", (chunk: Buffer) => { stdout = append(stdout, stdoutDecoder.write(chunk)) })
+    child.stderr?.on("data", (chunk: Buffer) => { stderr = append(stderr, stderrDecoder.write(chunk)) })
     child.on("error", () => {
       clearTimeout(timer)
+      flush()
       resolve({ code: null, stdout, stderr, timedOut })
     })
     child.on("close", (code) => {
       clearTimeout(timer)
+      flush()
       resolve({ code, stdout, stderr, timedOut })
     })
   })

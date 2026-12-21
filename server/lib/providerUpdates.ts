@@ -28,7 +28,8 @@ import { compareVersions } from "../../shared/versions"
 import { signInState } from "../agents/agentCheck"
 import { spawnedExecutableFor } from "../agents/executables"
 import { agentSignInCommand } from "../agents/signIn"
-import { CLI_OUTPUT_MAX_CHARS, probeCliVersion, runCli } from "./cliProcess"
+import { CLI_OUTPUT_MAX_CHARS, probeCliVersion, runCli, type CliRunResult } from "./cliProcess"
+import { clearStaleNpmRetiredFolders, isNpmDirectoryNotEmptyFailure } from "./npmRetiredFolders"
 
 const REGISTRY_TIMEOUT_MS = 4_000
 const REGISTRY_CACHE_TTL_MS = 60 * 60 * 1_000
@@ -357,12 +358,21 @@ export function isProviderUpdateId(value: unknown): value is ProviderUpdateId {
 /** In-flight update per package-manager store, so two global installs queue. */
 const updateLocks = new Map<string, Promise<unknown>>()
 
-function truncate(text: string): string | null {
+function truncate(text: string, prefix = ""): string | null {
+  const trimmedPrefix = prefix.trim()
   const trimmed = text.trim()
-  if (!trimmed) return null
-  return trimmed.length <= CLI_OUTPUT_MAX_CHARS
-    ? trimmed
-    : trimmed.slice(0, CLI_OUTPUT_MAX_CHARS)
+  if (!trimmedPrefix && !trimmed) return null
+  if (!trimmedPrefix) {
+    return trimmed.length <= CLI_OUTPUT_MAX_CHARS
+      ? trimmed
+      : trimmed.slice(-CLI_OUTPUT_MAX_CHARS)
+  }
+  if (!trimmed) return trimmedPrefix.slice(0, CLI_OUTPUT_MAX_CHARS)
+  const combined = `${trimmedPrefix}\n${trimmed}`
+  if (combined.length <= CLI_OUTPUT_MAX_CHARS) return combined
+  const budget = CLI_OUTPUT_MAX_CHARS - trimmedPrefix.length - 1
+  if (budget <= 0) return trimmedPrefix.slice(0, CLI_OUTPUT_MAX_CHARS)
+  return `${trimmedPrefix}\n${trimmed.slice(-budget)}`
 }
 
 async function withUpdateLock<T>(lockKey: string, run: () => Promise<T>): Promise<T> {
@@ -400,10 +410,29 @@ export async function runProviderUpdate(
     )
   }
 
-  const run = await withUpdateLock(command.lockKey, () =>
-    runCli(command.executable, command.args, UPDATE_TIMEOUT_MS),
-  )
-  const output = truncate(`${run.stderr}\n${run.stdout}`)
+  let recovery = ""
+  const run = await withUpdateLock(command.lockKey, async (): Promise<CliRunResult> => {
+    const first = await runCli(command.executable, command.args, UPDATE_TIMEOUT_MS)
+    if (
+      before.installMethod !== "npm" ||
+      first.code === 0 ||
+      first.timedOut ||
+      !isNpmDirectoryNotEmptyFailure(`${first.stderr}\n${first.stdout}`)
+    ) {
+      return first
+    }
+    // An earlier interrupted install left npm's backup folder behind, and npm
+    // reuses that exact name, so every retry would fail the same way.
+    const removed = await clearStaleNpmRetiredFolders({
+      packageName: descriptor.cli.packageName,
+      binaryPaths: before.binaryPath ? resolveBinaryPaths(before.binaryPath) : [],
+      output: `${first.stderr}\n${first.stdout}`,
+    })
+    if (removed.length === 0) return first
+    recovery = `Removed ${removed.join(", ")} left behind by an interrupted npm install, then retried.\n`
+    return runCli(command.executable, command.args, UPDATE_TIMEOUT_MS)
+  })
+  const output = truncate([run.stdout.trim(), run.stderr.trim()].filter(Boolean).join("\n"), recovery)
 
   if (run.timedOut || run.code !== 0) {
     return result(
