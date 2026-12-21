@@ -10,24 +10,40 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { SessionStatus, SessionStatusInfo } from "../../../shared/session/sessionStatus"
 import type { BackgroundAgent } from "../../../shared/session/types"
 import { AgentFailureNotice } from "@/components/AgentSetupHelp"
+import {
+  ChristmasCompletedIcon,
+  ChristmasCompletionVignette,
+  ChristmasReadyIcon,
+  ChristmasSleighTrack,
+} from "@/components/ChristmasDecor"
 import { agentKindForDirName } from "@/lib/agents"
+import { useChristmasThemeActive } from "@/lib/christmasTheme"
 import { signInTargetFor } from "@/lib/agents/signIn"
 
-function StatusIcon({ status }: { status: SessionStatus }) {
+function StatusIcon({ status, festive, isWarning }: { status: SessionStatus; festive: boolean; isWarning?: boolean }) {
   switch (status) {
     case "thinking":
-      return <Brain className="size-5 text-warning" />
+      return <Brain className="size-5 shrink-0 text-warning" />
     case "tool_use":
-      return <TerminalSquare className="size-5 text-info" />
+      return <TerminalSquare className="size-5 shrink-0 text-info" />
     case "processing":
-      return <CircleEllipsis className="size-5 text-warning" />
+      return <CircleEllipsis className="size-5 shrink-0 text-warning" />
     case "compacting":
-      return <ChevronsDownUp className="size-5 text-warning" />
+      return <ChevronsDownUp className="size-5 shrink-0 text-warning" />
     case "completed":
-      return <CheckCircle2 className="size-5 text-success" />
+      return festive && !isWarning
+        ? <ChristmasCompletedIcon />
+        : <CheckCircle2 className="size-5 shrink-0 text-success" />
     default:
       return null
   }
+}
+
+function isRunningStatus(status: SessionStatus): boolean {
+  return status === "thinking"
+    || status === "tool_use"
+    || status === "processing"
+    || status === "compacting"
 }
 
 // ── Main component ──────────────────────────────────────────────────────────
@@ -40,27 +56,31 @@ function AgentStatusLine({
   label,
   fading = false,
   startTimestamp,
+  festive = false,
 }: {
   status: SessionStatusInfo
   label: string
   fading?: boolean
   startTimestamp?: string
+  festive?: boolean
 }) {
   const { t } = useTranslation()
   const isCompleted = status.status === "completed"
+  const showSleigh = festive && isRunningStatus(status.status)
 
   return (
     <div
       className={cn(
         "flex items-center gap-2.5 min-w-0 transition-opacity",
+        showSleigh && "flex-1",
         fading ? "opacity-0" : "opacity-100",
       )}
       style={{ transitionDuration: `${FADE_DURATION}ms` }}
     >
-      <StatusIcon status={status.status} />
+      <StatusIcon status={status.status} festive={festive} isWarning={Boolean(status.terminalReason)} />
       <span
         className={cn(
-          "text-xs font-medium shrink-0",
+          "min-w-0 truncate text-xs font-medium",
           !isCompleted && "text-muted-foreground",
           isCompleted && status.terminalReason && "text-warning",
           isCompleted && !status.terminalReason && "text-success",
@@ -69,13 +89,14 @@ function AgentStatusLine({
         {t(label)}
       </span>
       {!isCompleted && startTimestamp && (
-        <LiveElapsed startTimestamp={startTimestamp} />
+        <LiveElapsed startTimestamp={startTimestamp} className="shrink-0" />
       )}
       {(status.pendingQueue ?? 0) > 0 && (
         <span className="ml-1 shrink-0 text-xs text-muted-foreground">
           +{status.pendingQueue} {t(" queued")}
         </span>
       )}
+      {showSleigh && <ChristmasSleighTrack className="ml-1" />}
     </div>
   )
 }
@@ -90,9 +111,11 @@ function AgentStatusLine({
 function AwaitingAgentsStatus({
   status,
   startTimestamp,
+  festive,
 }: {
   status: SessionStatusInfo
   startTimestamp?: string
+  festive: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
@@ -116,6 +139,7 @@ function AwaitingAgentsStatus({
             ? t("Waiting on {0} of {1} agents", { 0: running, 1: agents.length })
             : running === 1 ? t("Waiting on {0} agent", { 0: running }) : t("Waiting on {0} agents", { 0: running })}
         </span>
+        {festive && running > 0 && <ChristmasSleighTrack compact className="ml-1" />}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {(status.pendingQueue ?? 0) > 0 && (
             <span className="text-xs text-muted-foreground">{t("+{0} queued", { 0: status.pendingQueue })}</span>
@@ -140,10 +164,14 @@ function AwaitingAgentsStatus({
 
 function BatchProgress({ agents }: { agents: BackgroundAgent[] }) {
   return (
-    <div className="px-3 pb-2.5" aria-hidden>
+    <div className="px-3 pb-2.5" aria-hidden data-festive-batch-progress="">
       <div className="flex h-1 gap-0.5">
         {agents.map((agent, index) => (
-          <span key={index} className={cn("flex-1 rounded-full", agent.done ? "bg-success" : "bg-info/25")} />
+          <span
+            key={index}
+            data-segment-done={agent.done || undefined}
+            className={cn("flex-1 rounded-full", agent.done ? "bg-success" : "bg-info/25")}
+          />
         ))}
       </div>
     </div>
@@ -183,12 +211,15 @@ function BackgroundAgentRow({ agent }: { agent: BackgroundAgent }) {
 function CompletedAgentStatus({
   status,
   durationLabel,
+  festive,
 }: {
   status: SessionStatusInfo
   durationLabel: string | null
+  festive: boolean
 }) {
   const { t } = useTranslation()
   const [fadePhase, setFadePhase] = useState<"visible" | "fading" | "ready">("visible")
+  const cleanCompletion = festive && !status.terminalReason
 
   useEffect(() => {
     const fadeTimer = setTimeout(() => setFadePhase("fading"), FADE_DELAY)
@@ -205,7 +236,9 @@ function CompletedAgentStatus({
   if (fadePhase === "ready") {
     return (
       <div className="flex items-center gap-2 py-3 px-4" data-agent-ready>
-        <CheckCircle2 className="size-3.5 shrink-0 text-success" />
+        {cleanCompletion
+          ? <ChristmasReadyIcon />
+          : <CheckCircle2 className="size-3.5 shrink-0 text-success" />}
         <span className={cn(
           "text-xs",
           status.terminalReason ? "text-warning" : "text-muted-foreground",
@@ -228,11 +261,24 @@ function CompletedAgentStatus({
         status={status}
         label={label}
         fading={fadePhase === "fading"}
+        festive={festive}
       />
       {durationLabel && (
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+        <span
+          className={cn(
+            "font-mono text-xs tabular-nums text-muted-foreground transition-opacity",
+            fadePhase === "fading" ? "opacity-0" : "opacity-100",
+          )}
+          style={{ transitionDuration: `${FADE_DURATION}ms` }}
+        >
           {t("in ")}{durationLabel}
         </span>
+      )}
+      {cleanCompletion && (
+        <ChristmasCompletionVignette
+          className={cn("transition-opacity", fadePhase === "fading" ? "opacity-0" : "opacity-100")}
+          style={{ transitionDuration: `${FADE_DURATION}ms` }}
+        />
       )}
     </div>
   )
@@ -240,6 +286,7 @@ function CompletedAgentStatus({
 
 export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
   const { t } = useTranslation()
+  const festive = useChristmasThemeActive()
   const { session, sessionSource, isLive, sseState, isCompacting, pendingInteraction } = useSessionContext()
 
   // Suppress stale "completed" when isLive transitions false→true (new turn starting).
@@ -348,11 +395,11 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
   if (!agentStatus) return null
 
   if (isCompleted) {
-    return <CompletedAgentStatus status={agentStatus} durationLabel={durationLabel} />
+    return <CompletedAgentStatus status={agentStatus} durationLabel={durationLabel} festive={festive} />
   }
 
   if (agentStatus.status === "awaiting_agents") {
-    return <AwaitingAgentsStatus status={agentStatus} startTimestamp={lastTurn?.timestamp} />
+    return <AwaitingAgentsStatus status={agentStatus} startTimestamp={lastTurn?.timestamp} festive={festive} />
   }
 
   const label = getStatusLabel(agentStatus.status, agentStatus.toolName, agentStatus.terminalReason)
@@ -364,6 +411,7 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
         status={agentStatus}
         label={label}
         startTimestamp={lastTurn?.timestamp}
+        festive={festive}
       />
     </div>
   )

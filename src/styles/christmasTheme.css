@@ -121,15 +121,19 @@ html[data-festive="christmas"] [data-festive-workspace] {
 
 html[data-festive="christmas"] [data-festive-table-viewport] {
   border-color: var(--festive-pine-border);
+  border-top-width: 1.5px;
+  border-top-color: transparent;
+  background-image: linear-gradient(var(--festive-table-odd-bg, var(--canvas)), var(--festive-table-odd-bg, var(--canvas))), var(--festive-table-line);
+  background-size: 100% 100%, 100% 1.5px;
+  background-position: 0 0, 0 0;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
   box-shadow: 0 4px 16px -12px var(--festive-pine-border);
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] thead th {
   background-color: var(--festive-table-head-bg);
-  background-image: var(--festive-table-line);
-  background-size: 100% 1.5px;
-  background-position: 0 0;
-  background-repeat: no-repeat;
   color: var(--festive-pine);
   font-weight: 600;
   border-bottom: 1px solid var(--festive-gold-border);
@@ -147,10 +151,10 @@ html[data-festive="christmas"] [data-festive-table-viewport] thead th:first-chil
 
 html[data-festive="christmas"] [data-festive-table-viewport] thead th:last-child {
   padding-right: 2rem;
-  background-image: var(--festive-table-line), var(--festive-flake-svg);
-  background-size: 100% 1.5px, 0.95rem 0.95rem;
-  background-position: 0 0, right 0.6rem center;
-  background-repeat: no-repeat, no-repeat;
+  background-image: var(--festive-flake-svg);
+  background-size: 0.95rem 0.95rem;
+  background-position: right 0.6rem center;
+  background-repeat: no-repeat;
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] tbody td {
@@ -283,4 +287,188 @@ html[data-festive="christmas"] [data-festive-composer="default"]::before {
 html[data-festive="christmas"] [data-festive-composer="default"]:focus-within {
   border-color: var(--festive-pine);
   box-shadow: 0 0 0 3px var(--festive-gold-soft);
+}
+
+/* ── Live running & completion Christmas animations ──────────────────────── */
+
+.festive-sleigh-track {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+
+.festive-sleigh-carrier {
+  will-change: transform;
+  animation: festive-sleigh-travel 4.8s linear infinite;
+}
+
+.festive-sleigh-bob {
+  will-change: transform;
+  animation: festive-sleigh-bob 1.15s ease-in-out infinite;
+}
+
+.festive-sparkle-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-sparkle-twinkle 1.4s ease-in-out infinite;
+}
+
+.festive-sparkle-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-sparkle-twinkle 1.4s ease-in-out 0.7s infinite;
+}
+
+.festive-rudolph-glow {
+  animation: festive-rudolph-pulse 1.6s ease-in-out infinite;
+}
+
+.festive-check-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: festive-check-draw 420ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+}
+
+.festive-star-bloom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-star-bloom 580ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) 120ms backwards;
+}
+
+.festive-burst-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-burst-spark 720ms ease-out 180ms both;
+}
+
+.festive-sleigh-arrive {
+  animation: festive-sleigh-arrive 680ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+}
+
+html[data-festive="christmas"] [data-festive-batch-progress] span {
+  background-color: var(--festive-gold-border);
+}
+
+html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-done] {
+  background-color: var(--festive-pine);
+}
+
+@keyframes festive-sleigh-travel {
+  0% {
+    transform: translate3d(-100px, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes festive-sleigh-bob {
+  0%, 100% {
+    transform: translate3d(0, 0.8px, 0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translate3d(0, -1.7px, 0) rotate(1deg);
+  }
+}
+
+@keyframes festive-sparkle-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes festive-rudolph-pulse {
+  0%, 100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes festive-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes festive-star-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-25deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes festive-burst-spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 0.9;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes festive-sleigh-arrive {
+  from {
+    opacity: 0.15;
+    transform: translate3d(-20px, -2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-sleigh-carrier {
+    justify-content: center;
+    will-change: auto;
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .festive-sleigh-bob {
+    will-change: auto;
+  }
+
+  .festive-sleigh-bob,
+  .festive-sparkle-a,
+  .festive-sparkle-b,
+  .festive-rudolph-glow,
+  .festive-check-draw,
+  .festive-star-bloom,
+  .festive-burst-dot,
+  .festive-sleigh-arrive {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .festive-check-draw {
+    stroke-dashoffset: 0;
+  }
+
+  .festive-burst-dot {
+    opacity: 0;
+  }
 }
