@@ -6,7 +6,7 @@ import { NO_COGPIT_SESSION } from "../browser/paths"
 import { findExecutableOnPath } from "../lib/binaryResolver"
 import { createAcpRuntime, type AcpProfile, type AcpToolCallState, type AcpToolUse, type AcpTurnSetting } from "./acpRuntime"
 import { antigravityStore } from "./acpStore"
-import { AgentRuntimeError, type AgentRuntime, type SendRequest } from "./runtimeTypes"
+import { AgentRuntimeError, isSessionStarting, type AgentRuntime, type SendRequest } from "./runtimeTypes"
 import { agentNotInstalledError } from "./spawnError"
 
 /** The first CLI release whose `agy acp` speaks the protocol this runtime expects. */
@@ -134,10 +134,14 @@ export function createAntigravityRuntime(
 ): AgentRuntime {
   const standard = createAcpRuntime(standardProfile)
   const turbo = createAcpRuntime(turboProfile)
-  const migrating = new Set<string>()
+  const migrating = new Map<string, Promise<unknown>>()
   const ownerOf = (sessionId: string): AgentRuntime | null => (
     turbo.hasSession(sessionId) ? turbo : standard.hasSession(sessionId) ? standard : null
   )
+  const waitMigration = async (sessionId: string): Promise<void> => {
+    const pending = migrating.get(sessionId)
+    if (pending) await pending.catch(() => {})
+  }
   return {
     kind: standard.kind,
     descriptor: standard.descriptor,
@@ -145,45 +149,55 @@ export function createAntigravityRuntime(
       return (isTurboMode(request.permissions?.mode) ? turbo : standard).start(request)
     },
     async send(sessionId, request) {
-      if (migrating.has(sessionId)) return { delivery: "busy" as const }
+      if (isSessionStarting(sessionId) || migrating.has(sessionId)) return { delivery: "busy" as const }
       const current = ownerOf(sessionId)
       const desired = request.permissions?.mode !== undefined
         ? (isTurboMode(request.permissions.mode) ? turbo : standard)
         : (current ?? standard)
       if (current && current !== desired) {
         if (current.activity(sessionId).running || request.onlyWhileRunning) return { delivery: "busy" as const }
-        migrating.add(sessionId)
-        try {
+        const handoff = (async () => {
           await current.stop(sessionId)
           return await desired.send(sessionId, request)
+        })()
+        migrating.set(sessionId, handoff)
+        try {
+          return await handoff
         } finally {
-          migrating.delete(sessionId)
+          if (migrating.get(sessionId) === handoff) migrating.delete(sessionId)
         }
       }
       return desired.send(sessionId, request)
     },
     async setPermissionMode(sessionId, mode) {
+      await waitMigration(sessionId)
       const owner = ownerOf(sessionId)
       return owner?.setPermissionMode ? owner.setPermissionMode(sessionId, mode) : false
     },
     async interrupt(sessionId) {
+      await waitMigration(sessionId)
       const owner = ownerOf(sessionId)
       return owner ? owner.interrupt(sessionId) : false
     },
     async stop(sessionId) {
+      await waitMigration(sessionId)
       const [stoppedStandard, stoppedTurbo] = await Promise.all([standard.stop(sessionId), turbo.stop(sessionId)])
       return stoppedStandard || stoppedTurbo
     },
     async stopAll() {
+      await Promise.all([...migrating.values()].map((pending) => pending.catch(() => {})))
       const [a, b] = await Promise.all([standard.stopAll(), turbo.stopAll()])
       return { stopped: a.stopped + b.stopped, failed: a.failed + b.failed }
     },
     async deleteSession(sessionId, filePath) {
+      await waitMigration(sessionId)
       await turbo.stop(sessionId)
       await standard.deleteSession(sessionId, filePath)
     },
-    activity: (sessionId) => (ownerOf(sessionId) ?? standard).activity(sessionId),
-    hasSession: (sessionId) => standard.hasSession(sessionId) || turbo.hasSession(sessionId),
+    activity: (sessionId) => migrating.has(sessionId)
+      ? { live: true, running: true, agentsRunning: false }
+      : (ownerOf(sessionId) ?? standard).activity(sessionId),
+    hasSession: (sessionId) => standard.hasSession(sessionId) || turbo.hasSession(sessionId) || migrating.has(sessionId),
     listActive: () => [...standard.listActive(), ...turbo.listActive()],
     listPendingApprovals: (sessionId) => [...standard.listPendingApprovals(sessionId), ...turbo.listPendingApprovals(sessionId)],
     async respondToApproval(sessionId, requestId, decision) {

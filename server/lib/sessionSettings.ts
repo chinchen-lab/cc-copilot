@@ -26,11 +26,12 @@ export async function writeSessionConfig(
   key: string,
   sessionId: string | null,
   patch: SessionConfig,
-  { fill = false }: { fill?: boolean } = {},
+  { fill = false, onChanged }: { fill?: boolean; onChanged?: (changed: readonly string[]) => void } = {},
 ): Promise<SessionConfig> {
   const update = await updateSessionConfig(key, (stored) => (
     fill ? Object.fromEntries(Object.entries(patch).filter(([field]) => stored[field] === undefined)) : patch
   ))
+  onChanged?.(update.changed)
   if (sessionId !== null && update.changed.length > 0) {
     await editionModule().sessionSettings.onConfigWrite(req, sessionId, update)
   }

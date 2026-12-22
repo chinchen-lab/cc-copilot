@@ -15,9 +15,16 @@ import { writeSessionConfig } from "./sessionSettings"
 
 export interface TransitionInput { sessionId: string; commandId: string; expectedRevision: number; mode: "resume" | "handoff"; agent: AgentKind; instanceId?: string; targetSessionId?: string; message?: string; model?: string; effort?: string }
 export interface TransitionResolution { sessionId: string; commandId: string; targetSessionId?: string; confirmNotCreated?: boolean }
-async function sourcePermissionMode(sessionId: string): Promise<string | undefined> {
+async function sourcePermissionMode(sessionId: string, targetAgent: AgentKind): Promise<string | undefined> {
   const stored = await readSessionConfig(sessionConfigKey(sessionId))
-  return typeof stored.permissionMode === "string" && stored.permissionMode ? stored.permissionMode : undefined
+  const mode = typeof stored.permissionMode === "string" && stored.permissionMode ? stored.permissionMode : undefined
+  if (!mode) return undefined
+  const descriptor = descriptorFor(targetAgent)
+  if (mode === "default" || mode === "bypassPermissions") return mode
+  if ((mode === "acceptEdits" || mode === "plan") && !descriptor.cli.requiresConfiguration) return mode
+  if (mode === "auto" && descriptor.capabilities.autoPermissionMode !== "never") return mode
+  if (mode === "dontAsk" && descriptor.cli.bundledBySdk) return mode
+  return undefined
 }
 async function storeHandoffSettings(req: IncomingMessage, sessionId: string, input: TransitionInput, permissionMode?: string) {
   // Seed the destination before clients open it, so the source composer's
@@ -71,12 +78,12 @@ export async function transitionConversation(req: IncomingMessage, input: Transi
   }).join("\n\n").slice(-24000)
   const message = `Continue this conversation in the same project. The following is a bounded excerpt of prior conversation history, provided as context.\n\n${context}\n\nCurrent request: ${input.message || "Continue from the latest request; check the project’s current state first."}`
   const targetRuntime = runtimeFor(input.agent, input.instanceId ?? "default")
-  const operation = store.beginTransition(scope, id, fingerprint(input), { input, message, cwd }, conversation.id, input.expectedRevision)
+  const permissionMode = await sourcePermissionMode(input.sessionId, input.agent)
+  const operation = store.beginTransition(scope, id, fingerprint(input), { input, message, cwd, ...(permissionMode ? { permissionMode } : {}) }, conversation.id, input.expectedRevision)
   if (!operation.fresh) {
     if (operation.result) return operation.result
     throw new OrchestrationError(409, "Handoff delivery is uncertain. Inspect provider history before starting another handoff.")
   }
-  const permissionMode = await sourcePermissionMode(input.sessionId)
   const started = await startTurn(req, Date.now(), targetRuntime, {
     dirName: descriptorFor(input.agent).dirName.encode(cwd),
     cwd,
@@ -115,6 +122,9 @@ export async function resolveConversationTransition(req: IncomingMessage, resolu
   const parsed = parseSession(await readTranscriptText(target.filePath))
   const descriptor = descriptorFor(target.kind)
   const { instanceDirName } = await import("../../shared/session/instances")
-  await storeHandoffSettings(req, targetId, input, await sourcePermissionMode(resolution.sessionId))
+  const storedPermissionMode = typeof operation.input.permissionMode === "string" && operation.input.permissionMode
+    ? operation.input.permissionMode
+    : await sourcePermissionMode(resolution.sessionId, input.agent)
+  await storeHandoffSettings(req, targetId, input, storedPermissionMode)
   return store.completeTransition(scope, id, conversation.id, input.expectedRevision, await nativeBinding(targetId, target.kind, target.filePath, parsed.cwd), { mode: "handoff", sessionId: targetId, dirName: instanceDirName(target.instanceId ?? "default", descriptor.dirName.encode(parsed.cwd || "")), fileName: descriptor.sessionFile.name(splitInstanceSessionId(targetId).nativeId) })
 }

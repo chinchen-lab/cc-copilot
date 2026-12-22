@@ -139,13 +139,23 @@ describe("session-config routes", () => {
     const setPermissionMode = vi.fn(async () => true)
     mockRuntimeForSession.mockReturnValue({ setPermissionMode })
 
-    const put = await invoke("PUT", "/live-123.jsonl", JSON.stringify({
+    const put = await invoke("PUT", "/Live-123.jsonl", JSON.stringify({
       permissionMode: "bypassPermissions",
     }))
 
     expect(put.statusCode).toBe(200)
-    expect(mockRuntimeForSession).toHaveBeenCalledWith("live-123")
-    expect(setPermissionMode).toHaveBeenCalledWith("live-123", "bypassPermissions")
+    expect(mockRuntimeForSession).toHaveBeenCalledWith("Live-123")
+    expect(setPermissionMode).toHaveBeenCalledWith("Live-123", "bypassPermissions")
+
+    // A no-op ?fill when permissionMode is already stored must not trigger a live update.
+    mockRuntimeForSession.mockClear()
+    setPermissionMode.mockClear()
+    const fill = await invoke("PUT", "/Live-123.jsonl?fill", JSON.stringify({
+      permissionMode: "default",
+    }))
+    expect(fill.statusCode).toBe(200)
+    expect(mockRuntimeForSession).not.toHaveBeenCalled()
+    expect(setPermissionMode).not.toHaveBeenCalled()
   })
 
   it("merges partial PUTs so independent writers keep their fields", async () => {

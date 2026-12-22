@@ -125,10 +125,15 @@ export function registerSessionConfigRoutes(use: UseFn) {
         // Shallow merge; a field explicitly set to null is removed. `?fill`
         // sets only the fields nothing is stored for, as a client seeding a
         // session does, so a mode the server stored first stays.
-        const updated = await writeSessionConfig(req, key, target === "project" ? null : target.sessionId, patch, { fill: url.searchParams.has("fill") })
-        if (target !== "project" && typeof patch.permissionMode === "string" && typeof updated.permissionMode === "string") {
+        let permissionModeChanged = false
+        const updated = await writeSessionConfig(req, key, target === "project" ? null : target.sessionId, patch, {
+          fill: url.searchParams.has("fill"),
+          onChanged: (changed) => { permissionModeChanged = changed.includes("permissionMode") },
+        })
+        const rawSessionId = sessionOfKey(key)
+        if (target !== "project" && rawSessionId && permissionModeChanged && typeof updated.permissionMode === "string") {
           try {
-            await runtimeForSession(target.sessionId)?.setPermissionMode?.(target.sessionId, updated.permissionMode)
+            await runtimeForSession(rawSessionId)?.setPermissionMode?.(rawSessionId, updated.permissionMode)
           } catch {
             // Live permission sync is best-effort; the stored mode still applies on the next turn.
           }

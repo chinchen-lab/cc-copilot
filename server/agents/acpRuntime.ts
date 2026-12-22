@@ -412,12 +412,22 @@ export function createAcpRuntime(profile: AcpProfile): AgentRuntime {
       for (const [key, pending] of [...permissions]) {
         if (pending.approval.sessionId !== sessionId) continue
         const route = profile.routePermission?.(pending.request, mode) ?? "ask"
+        if (route === "cancel") {
+          permissions.delete(key)
+          clearTimeout(pending.timer)
+          pending.resolve(CANCELLED)
+          continue
+        }
         if (typeof route === "object") {
           const option = selectPermissionOption(pending.options, route.optionKind)
           if (option) {
             permissions.delete(key)
             clearTimeout(pending.timer)
             pending.resolve({ outcome: { outcome: "selected", optionId: option.optionId } })
+          } else if (route.fallback === "cancel") {
+            permissions.delete(key)
+            clearTimeout(pending.timer)
+            pending.resolve(CANCELLED)
           }
         }
       }
@@ -436,10 +446,20 @@ export function createAcpRuntime(profile: AcpProfile): AgentRuntime {
       } finally { session.cancelling = false }
       return true
     },
-    async stop(id) { if (!sessions.has(id)) return false; await runtime.interrupt(id); sessions.delete(id); cancelPending(id); return true },
+    async stop(id) {
+      const session = sessions.get(id)
+      if (!session) return false
+      await runtime.interrupt(id)
+      sessions.delete(id)
+      cancelPending(id)
+      if (connection && !connection.signal.aborted && initialization?.agentCapabilities?.sessionCapabilities?.close) {
+        await connection.agent.request("session/close", { sessionId: session.nativeId }, { cancellationSignal: AbortSignal.timeout(5000) }).catch(() => {})
+      }
+      return true
+    },
     async stopAll() { const ids = [...sessions.keys()]; for (const id of ids) await runtime.stop(id); return { stopped: ids.length, failed: 0 } },
     async deleteSession(id, filePath) { await runtime.stop(id); if (!store.ownsPath(filePath)) throw error(403, "Transcript is outside this provider instance"); rmSync(filePath, { force: true }) },
-    activity: (id) => ({ live: sessions.has(id) && Boolean(connection && !connection.signal.aborted), running: sessions.get(id)?.running ?? false, agentsRunning: false }),
+    activity: (id) => ({ live: sessions.has(id) && Boolean(connection && !connection.signal.aborted), running: Boolean(sessions.get(id)?.running || sessions.get(id)?.loading), agentsRunning: false }),
     hasSession: (id) => sessions.has(id), listActive: () => [...sessions].filter(([, value]) => value.running).map(([sessionId]) => ({ sessionId })),
     listPendingApprovals: (id) => [...permissions.values()].map((value) => value.approval).filter((value) => !id || value.sessionId === id),
     respondToApproval: respond,

@@ -340,6 +340,7 @@ describe("Antigravity Turbo runtime routing", () => {
     })
     expect(toTurbo.delivery).toBe("started")
     await toTurbo.completion
+    expect(await requestsIn(standardLog, "session/close")).toEqual([{ sessionId: started.sessionId }])
     expect(await requestsIn(turboLog, "session/resume")).toEqual([{ sessionId: started.sessionId, cwd: home, mcpServers: [] }])
 
     const backToStandard = await agent.send(started.sessionId, {
@@ -349,7 +350,23 @@ describe("Antigravity Turbo runtime routing", () => {
     })
     expect(backToStandard.delivery).toBe("started")
     await backToStandard.completion
+    expect(await requestsIn(turboLog, "session/close")).toEqual([{ sessionId: started.sessionId }])
     expect(await requestsIn(standardLog, "session/resume")).toEqual([{ sessionId: started.sessionId, cwd: home, mcpServers: [] }])
+  })
+
+  it("refuses cross-pool migration while a turn is running and cleans up turbo-owned sessions on delete", async () => {
+    const { agent } = dualRuntime()
+
+    const started = await start(agent, "wait", { permissions: { mode: "bypassPermissions" } })
+    await until(() => agent.activity(started.sessionId).running)
+    expect(await agent.send(started.sessionId, {
+      message: "switch while busy",
+      filePath: started.filePath,
+      permissions: { mode: "default" },
+    })).toEqual({ delivery: "busy" })
+
+    await agent.deleteSession(started.sessionId, started.filePath)
+    expect(agent.hasSession(started.sessionId)).toBe(false)
   })
 
   it("starts a full-access session directly on the Turbo runtime without starting the standard process", async () => {

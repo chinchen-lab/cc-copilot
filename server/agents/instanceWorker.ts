@@ -84,12 +84,12 @@ process.on("message", (message: unknown) => {
       })
       else args[0].beforeFirstTurn = undefined
     }
-    if (typeof args[0] === "string") watch(args[0])
     const operation = runtime[method as keyof typeof runtime]
     if (typeof operation !== "function") {
       if (method === "setPermissionMode") return false
       throw new Error("Unsupported runtime operation")
     }
+    if (typeof args[0] === "string") watch(args[0])
     const result: unknown = await Reflect.apply(operation, runtime, args)
     if (method === "setPermissionMode" && result) publishSnapshot()
     if (method === "deleteSession" || method === "stop") unwatch(String(args[0]))

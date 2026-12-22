@@ -53,6 +53,18 @@ describe("provider transition recovery", () => {
       permissionMode: "bypassPermissions",
     })
   })
+  it("drops a source permission mode the target agent does not support instead of failing the handoff", async () => {
+    await updateSessionConfig("source.jsonl", () => ({ permissionMode: "dontAsk" }))
+    await transitionConversation(request(), { ...input(), model: "gpt-6-sol" })
+    expect(mocks.start.mock.calls[0][0].permissions).toBeUndefined()
+    expect(await readSessionConfig("recovered.jsonl")).not.toHaveProperty("permissionMode")
+  })
+  it("drops auto permission mode when handing off to an agent without auto mode support", async () => {
+    await updateSessionConfig("source.jsonl", () => ({ permissionMode: "auto" }))
+    await transitionConversation(request(), { ...input(), agent: "antigravity" })
+    expect(mocks.start.mock.calls[0][0].permissions).toBeUndefined()
+    expect(await readSessionConfig("recovered.jsonl")).not.toHaveProperty("permissionMode")
+  })
   it("stores provider defaults so the source composer's choices do not leak into the next send", async () => {
     await transitionConversation(request(), input())
     expect(mocks.start.mock.calls[0][0].model).toBeUndefined()
