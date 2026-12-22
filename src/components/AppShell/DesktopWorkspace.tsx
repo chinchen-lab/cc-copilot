@@ -591,15 +591,17 @@ export function DesktopWorkspace({
           className="app-view-transition relative flex size-full min-w-0 flex-col overflow-hidden"
         >
           {view !== "config" && view !== "extension" && <ChristmasChatBackdrop />}
-          <StickyPromptSlot.Provider value={promptSlot}>
-            <DesktopMainView
-              navigation={navigation}
-              sessionView={sessionView}
-              project={project}
-              view={view}
-              extensionView={extensionView}
-            />
-          </StickyPromptSlot.Provider>
+          <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col">
+            <StickyPromptSlot.Provider value={promptSlot}>
+              <DesktopMainView
+                navigation={navigation}
+                sessionView={sessionView}
+                project={project}
+                view={view}
+                extensionView={extensionView}
+              />
+            </StickyPromptSlot.Provider>
+          </div>
         </main>
       </DesktopWorkspacePanels>
       </div>

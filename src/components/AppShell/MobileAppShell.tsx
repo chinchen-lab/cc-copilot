@@ -109,7 +109,6 @@ export function MobileAppShell({
           inert={state.mobileTab !== "chat"}
           className={cn("absolute inset-0 flex min-h-0 min-w-0 flex-col", state.mobileTab !== "chat" && "invisible pointer-events-none")}
         >
-          <ChristmasChatBackdrop />
           <MobileChat
             navigation={navigation}
             sessionView={sessionView}
@@ -118,6 +117,7 @@ export function MobileAppShell({
             headerAccessory={headerAccessory}
             searchOpen={searchOpen}
             onSearchOpenChange={setSearchOpen}
+            chatActive={state.mobileTab === "chat"}
           />
         </div>
 
@@ -175,10 +175,11 @@ interface MobileChatProps extends MobileAppShellProps {
   headerAccessory: ReactNode
   searchOpen: boolean
   onSearchOpenChange: (open: boolean) => void
+  chatActive: boolean
 }
 
 function MobileChat({
-  navigation, sessionView, project, chrome, headerAccessory, searchOpen, onSearchOpenChange,
+  navigation, sessionView, project, chrome, headerAccessory, searchOpen, onSearchOpenChange, chatActive,
 }: MobileChatProps) {
   const { t } = useTranslation()
   const can = useCan()
@@ -191,31 +192,40 @@ function MobileChat({
       {hasSession ? (
         <div className="flex flex-1 min-h-0 flex-col">
           {sessionView.teamMembersBar}
-          <SessionInfoBar
-            headerAccessory={headerAccessory}
-            creatingSession={navigation.creatingSession}
-            onNewSession={navigation.onStartNewSession}
-            onDuplicateSession={navigation.handlers.handleDuplicateSession}
-            onBackToMain={isSubAgentView ? sessionView.onBackToMain : undefined}
-            onShowFileChanges={() => chrome.onFileChangesOpenChange(true)}
-            hasFileChanges={project.hasFileChanges}
-            onShowWorkflows={sessionView.onShowWorkflows}
-            workflowCount={sessionView.workflowCount}
-            onSearch={() => onSearchOpenChange(true)}
-            expandAll={state.expandAll}
-            onToggleExpandAll={sessionView.onToggleExpandAll}
-          />
-          <ChatArea
-            searchInputRef={sessionView.searchInputRef}
-            hasMore={sessionView.hasMoreTurns}
-            isLoadingOlder={sessionView.isLoadingOlderTurns}
-            onLoadMore={sessionView.onLoadMoreTurns}
-            mobileSearchOpen={searchOpen}
-            onMobileSearchClose={() => onSearchOpenChange(false)}
-          />
+          <div className="relative z-20 shrink-0">
+            <SessionInfoBar
+              headerAccessory={headerAccessory}
+              creatingSession={navigation.creatingSession}
+              onNewSession={navigation.onStartNewSession}
+              onDuplicateSession={navigation.handlers.handleDuplicateSession}
+              onBackToMain={isSubAgentView ? sessionView.onBackToMain : undefined}
+              onShowFileChanges={() => chrome.onFileChangesOpenChange(true)}
+              hasFileChanges={project.hasFileChanges}
+              onShowWorkflows={sessionView.onShowWorkflows}
+              workflowCount={sessionView.workflowCount}
+              onSearch={() => onSearchOpenChange(true)}
+              expandAll={state.expandAll}
+              onToggleExpandAll={sessionView.onToggleExpandAll}
+            />
+          </div>
+          <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+            {chatActive && <ChristmasChatBackdrop />}
+            <div className="relative z-10 flex flex-1 min-h-0 flex-col">
+              <ChatArea
+                searchInputRef={sessionView.searchInputRef}
+                hasMore={sessionView.hasMoreTurns}
+                isLoadingOlder={sessionView.isLoadingOlderTurns}
+                onLoadMore={sessionView.onLoadMoreTurns}
+                mobileSearchOpen={searchOpen}
+                onMobileSearchClose={() => onSearchOpenChange(false)}
+              />
+            </div>
+          </div>
         </div>
       ) : state.pendingDirName ? (
-        <div className="flex flex-1 min-h-0 flex-col">
+        <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+          {chatActive && <ChristmasChatBackdrop />}
+          <div className="relative z-10 flex flex-1 min-h-0 flex-col">
           {sessionView.pendingTurns.length > 0 ? (
             <div className="flex-1 overflow-y-auto px-1 py-3">
               {sessionView.pendingTurns}
@@ -242,9 +252,15 @@ function MobileChat({
               )}
             </div>
           )}
+          </div>
         </div>
       ) : (
-        <MissionControlView navigation={navigation} />
+        <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+          {chatActive && <ChristmasChatBackdrop />}
+          <div className="relative z-10 flex flex-1 min-h-0 flex-col">
+            <MissionControlView navigation={navigation} />
+          </div>
+        </div>
       )}
       <div className="shrink-0">
         {chrome.processPanel}

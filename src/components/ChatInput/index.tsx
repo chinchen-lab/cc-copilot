@@ -741,6 +741,7 @@ const ScopedChatInput = forwardRef<ChatInputHandle, ChatInputProps & { scope: st
 
         <div
           data-festive-composer={hasPermissions || isPlanApproval || isUserQuestion ? "alert" : "default"}
+          data-festive-running={isLive ? "true" : undefined}
           className={cn(
           "relative overflow-hidden border bg-popover shadow-lg shadow-black/5 transition-[border-color,box-shadow] duration-150",
           stacked ? "rounded-3xl" : "rounded-xl",

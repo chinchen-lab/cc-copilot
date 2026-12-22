@@ -45,6 +45,7 @@ export function ActionButtons({
       )}
 
       <Button
+        data-festive-send={hasContent ? "ready" : undefined}
         variant={hasContent ? "default" : "secondary"}
         size="icon-sm"
         className={cn("shrink-0 rounded-full", !hasContent && "text-muted-foreground")}

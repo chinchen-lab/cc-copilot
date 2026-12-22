@@ -1,105 +1,199 @@
 /*
- * Minimalist Scandinavian Christmas edition activated via `html[data-festive="christmas"]`.
- * Cohesive across the entire app shell (top bar, sidebar, workspace, tables, portals),
- * built with fine hairline geometry (`1.2px`), restrained Nordic pine / champagne-gold /
- * muted burgundy tokens, zero text occlusion, and instant 100% revert when toggled off.
+ * Aurora Winter Nights Christmas edition activated via `html[data-festive="christmas"]`.
+ * Cohesive across the entire app shell (top bar, fairy lights, aurora canopy, mask-cutout
+ * snowfall, illuminated sidebar tree, frosted aurora composer, glowing sleigh status,
+ * elevated tables and code headers), zero text occlusion, instant 100% revert when toggled off.
  */
 
 html[data-festive="christmas"],
 html.dark[data-festive="christmas"] .theme-scope:not(.dark) {
-  --festive-pine: #1d543c;
-  --festive-gold: #a67c37;
-  --festive-berry: #9e2a3b;
-  --festive-line-frost: #4f7796;
-  --festive-pine-soft: color-mix(in oklab, #1d543c 4.5%, transparent);
-  --festive-pine-border: color-mix(in oklab, #1d543c 20%, var(--border));
-  --festive-gold-soft: color-mix(in oklab, #a67c37 12%, transparent);
-  --festive-gold-border: color-mix(in oklab, #a67c37 32%, var(--border));
+  --festive-pine: #16653f;
+  --festive-gold: #bd8322;
+  --festive-gold-bright: #e0a738;
+  --festive-berry: #c62847;
+  --festive-line-frost: #2b74b0;
+  --festive-pine-soft: color-mix(in oklab, #16653f 9%, transparent);
+  --festive-pine-border: color-mix(in oklab, #16653f 34%, var(--border));
+  --festive-gold-soft: color-mix(in oklab, #d99b2e 16%, transparent);
+  --festive-gold-border: color-mix(in oklab, #c48824 44%, var(--border));
+  --festive-berry-soft: color-mix(in oklab, #c62847 12%, transparent);
+  --festive-aurora-a: rgba(22, 101, 63, 0.16);
+  --festive-aurora-b: rgba(43, 116, 176, 0.15);
+  --festive-aurora-c: rgba(224, 167, 56, 0.17);
+  --festive-glow-gold: rgba(224, 167, 56, 0.44);
+  --festive-glow-berry: rgba(198, 40, 71, 0.36);
+  --festive-glow-pine: rgba(22, 101, 63, 0.34);
+  --festive-glow-frost: rgba(43, 116, 176, 0.38);
+  --festive-snow-orb: radial-gradient(circle, rgba(43, 116, 176, 0.85) 0%, rgba(125, 178, 218, 0.32) 60%, transparent 100%);
   --festive-hairline: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in oklab, #1d543c 65%, transparent) 22%,
-    color-mix(in oklab, #b48636 82%, transparent) 50%,
-    color-mix(in oklab, #9e2a3b 58%, transparent) 78%,
+    #16653f 18%,
+    #e0a738 48%,
+    #c62847 72%,
+    #3b82b8 88%,
     transparent 100%
+  );
+  --festive-shimmer-bar: linear-gradient(
+    90deg,
+    #16653f 0%,
+    #e0a738 24%,
+    #c62847 50%,
+    #3b82b8 76%,
+    #16653f 100%
   );
   --festive-table-line: linear-gradient(
     90deg,
-    #1d543c 0%,
-    #b48636 62%,
-    color-mix(in oklab, #9e2a3b 62%, transparent) 100%
+    #16653f 0%,
+    #e0a738 52%,
+    #c62847 86%,
+    #3b82b8 100%
   );
-  --festive-table-head-bg: color-mix(in oklab, #1d543c 6.5%, var(--canvas));
+  --festive-table-head-solid: color-mix(in oklab, #16653f 11%, var(--canvas));
+  --festive-table-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #16653f 12%, var(--canvas)) 0%,
+    color-mix(in oklab, #e0a738 8%, var(--canvas)) 58%,
+    color-mix(in oklab, #3b82b8 9%, var(--canvas)) 100%
+  );
   --festive-table-odd-bg: var(--canvas);
-  --festive-table-zebra-bg: color-mix(in oklab, #1d543c 2.6%, var(--canvas));
-  --festive-table-hover-bg: color-mix(in oklab, #a67c37 6%, var(--canvas));
-  --festive-table-divider: color-mix(in oklab, #1d543c 10%, var(--border));
-  --festive-bubble-border: rgba(196, 155, 76, 0.34);
-  --festive-top-wash: radial-gradient(58% 150px at 50% 0%, rgba(29, 84, 60, 0.048), transparent 72%);
-  --festive-sidebar-wash: radial-gradient(95% 160px at 50% 0%, rgba(29, 84, 60, 0.045), transparent 75%);
-  /* Crisp 10px 4-point Nordic star (gold) */
-  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1.5L9.3 6.7L14.5 8L9.3 9.3L8 14.5L6.7 9.3L1.5 8L6.7 6.7Z' fill='%23a67c37'/%3E%3C/svg%3E");
-  /* Crisp 15px 6-point hairline snowflake (winter slate) */
-  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%234f7796' stroke-opacity='0.52' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3Cpath d='M10.1 5.4L12 7.1L13.9 5.4M10.1 18.6L12 16.9L13.9 18.6'/%3E%3C/g%3E%3C/svg%3E");
-  /* Minimalist gold-line snowflake for horizontal rule */
-  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23a67c37' stroke-opacity='0.82' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.4' fill='%231d543c'/%3E%3C/svg%3E");
-  /* Blind-embossed fine-line pine & snowflake watermark for sidebar bottom-right */
-  --festive-sidebar-watermark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112' fill='none'%3E%3Cg stroke='%231d543c' stroke-opacity='0.11' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M74 28L74 96M66 96H82'/%3E%3Cpath d='M62 46L74 32L86 46'/%3E%3Cpath d='M55 64L74 44L93 64'/%3E%3Cpath d='M48 82L74 58L100 82'/%3E%3C/g%3E%3Cpath d='M74 16L75.4 20.6L80 22L75.4 23.4L74 28L72.6 23.4L68 22L72.6 20.6Z' fill='%23a67c37' fill-opacity='0.18'/%3E%3Cg transform='translate(18 54) scale(0.95)' stroke='%234f7796' stroke-opacity='0.12' stroke-width='1.1' stroke-linecap='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3C/svg%3E");
+  --festive-table-zebra-bg: color-mix(in oklab, #16653f 4.2%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #e0a738 11%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #16653f 16%, var(--border));
+  --festive-code-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #16653f 8%, var(--muted)) 0%,
+    color-mix(in oklab, #3b82b8 6%, var(--muted)) 100%
+  );
+  --festive-bubble-border: rgba(204, 152, 48, 0.56);
+  --festive-top-wash: linear-gradient(
+    90deg,
+    rgba(22, 101, 63, 0.08) 0%,
+    rgba(224, 167, 56, 0.09) 50%,
+    rgba(198, 40, 71, 0.07) 100%
+  );
+  --festive-sidebar-wash: radial-gradient(
+    110% 190px at 50% 0%,
+    rgba(22, 101, 63, 0.11),
+    rgba(224, 167, 56, 0.05) 48%,
+    transparent 82%
+  );
+  --festive-sleigh-sky: linear-gradient(
+    90deg,
+    rgba(22, 101, 63, 0.08) 0%,
+    rgba(59, 130, 184, 0.12) 50%,
+    rgba(224, 167, 56, 0.1) 100%
+  );
+  --festive-frost-cap-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='10' viewBox='0 0 160 10' fill='none'%3E%3Cpath d='M0 0H160V4.5C150 4.5 147 8.5 136 8.5C124 8.5 122 3.8 110 3.8C98 3.8 94 9 80 9C66 9 62 4 50 4C38 4 35 8.5 23 8.5C12 8.5 9 4.5 0 4.5V0Z' fill='%233b82b8' fill-opacity='0.14'/%3E%3C/svg%3E");
+  /* Crisp 12px 4-point Nordic star (gold) */
+  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z' fill='%23d49422'/%3E%3C/svg%3E");
+  /* Crisp 16px 6-point winter crystal (glacier blue) */
+  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%233b82b8' stroke-opacity='0.82' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='2.5' x2='12' y2='21.5'/%3E%3Cline x1='3.8' y1='7.2' x2='20.2' y2='16.8'/%3E%3Cline x1='20.2' y1='7.2' x2='3.8' y2='16.8'/%3E%3Cpath d='M9.8 5.2L12 7.2L14.2 5.2M9.8 18.8L12 16.8L14.2 18.8'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.5' fill='%23e0a738'/%3E%3C/svg%3E");
+  /* Gold-and-emerald crystal for horizontal rules */
+  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23d49422' stroke-opacity='0.95' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='2.5' x2='12' y2='21.5'/%3E%3Cline x1='3.8' y1='7.2' x2='20.2' y2='16.8'/%3E%3Cline x1='20.2' y1='7.2' x2='3.8' y2='16.8'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.8' fill='%23c62847'/%3E%3C/svg%3E");
 }
 
 html.dark[data-festive="christmas"],
 html[data-festive="christmas"] .theme-scope.dark {
-  --festive-pine: #6ec59a;
-  --festive-gold: #d9b366;
-  --festive-berry: #d96b7c;
-  --festive-line-frost: #9ec2dc;
-  --festive-pine-soft: color-mix(in oklab, #3a8f67 10%, transparent);
-  --festive-pine-border: color-mix(in oklab, #6ec59a 22%, var(--border));
-  --festive-gold-soft: color-mix(in oklab, #d9b366 13%, transparent);
-  --festive-gold-border: color-mix(in oklab, #d9b366 30%, var(--border));
+  --festive-pine: #4ade9b;
+  --festive-gold: #eab955;
+  --festive-gold-bright: #ffe28a;
+  --festive-berry: #ff5c78;
+  --festive-line-frost: #7dd3fc;
+  --festive-pine-soft: color-mix(in oklab, #34d399 15%, transparent);
+  --festive-pine-border: color-mix(in oklab, #4ade9b 34%, var(--border));
+  --festive-gold-soft: color-mix(in oklab, #f2c96d 18%, transparent);
+  --festive-gold-border: color-mix(in oklab, #f2c96d 42%, var(--border));
+  --festive-berry-soft: color-mix(in oklab, #ff5c78 16%, transparent);
+  --festive-aurora-a: rgba(52, 211, 153, 0.28);
+  --festive-aurora-b: rgba(56, 189, 248, 0.24);
+  --festive-aurora-c: rgba(251, 191, 36, 0.2);
+  --festive-glow-gold: rgba(255, 226, 138, 0.72);
+  --festive-glow-berry: rgba(255, 92, 120, 0.64);
+  --festive-glow-pine: rgba(74, 222, 155, 0.58);
+  --festive-glow-frost: rgba(125, 211, 252, 0.62);
+  --festive-snow-orb: radial-gradient(circle, rgba(240, 249, 255, 0.96) 0%, rgba(125, 211, 252, 0.45) 55%, transparent 100%);
   --festive-hairline: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in oklab, #6ec59a 60%, transparent) 22%,
-    color-mix(in oklab, #d9b366 78%, transparent) 50%,
-    color-mix(in oklab, #d96b7c 56%, transparent) 78%,
+    #4ade9b 18%,
+    #ffe28a 48%,
+    #ff5c78 72%,
+    #7dd3fc 88%,
     transparent 100%
+  );
+  --festive-shimmer-bar: linear-gradient(
+    90deg,
+    #4ade9b 0%,
+    #ffe28a 24%,
+    #ff5c78 50%,
+    #7dd3fc 76%,
+    #4ade9b 100%
   );
   --festive-table-line: linear-gradient(
     90deg,
-    #4da67b 0%,
-    #d9b366 62%,
-    color-mix(in oklab, #d96b7c 62%, transparent) 100%
+    #4ade9b 0%,
+    #ffe28a 52%,
+    #ff5c78 86%,
+    #7dd3fc 100%
   );
-  --festive-table-head-bg: color-mix(in oklab, #2d7a56 14%, var(--canvas));
+  --festive-table-head-solid: color-mix(in oklab, #2d9e6b 20%, var(--canvas));
+  --festive-table-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #2d9e6b 22%, var(--canvas)) 0%,
+    color-mix(in oklab, #eab955 13%, var(--canvas)) 58%,
+    color-mix(in oklab, #38bdf8 14%, var(--canvas)) 100%
+  );
   --festive-table-odd-bg: var(--canvas);
-  --festive-table-zebra-bg: color-mix(in oklab, #2d7a56 5.5%, var(--canvas));
-  --festive-table-hover-bg: color-mix(in oklab, #d9b366 8%, var(--canvas));
-  --festive-table-divider: color-mix(in oklab, #6ec59a 12%, var(--border));
-  --festive-bubble-border: rgba(29, 84, 60, 0.24);
-  --festive-top-wash: radial-gradient(58% 150px at 50% 0%, rgba(62, 152, 108, 0.08), transparent 72%);
-  --festive-sidebar-wash: radial-gradient(95% 160px at 50% 0%, rgba(62, 152, 108, 0.075), transparent 75%);
-  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1.5L9.3 6.7L14.5 8L9.3 9.3L8 14.5L6.7 9.3L1.5 8L6.7 6.7Z' fill='%23d9b366'/%3E%3C/svg%3E");
-  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%239ec2dc' stroke-opacity='0.52' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3Cpath d='M10.1 5.4L12 7.1L13.9 5.4M10.1 18.6L12 16.9L13.9 18.6'/%3E%3C/g%3E%3C/svg%3E");
-  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23d9b366' stroke-opacity='0.82' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.4' fill='%236ec59a'/%3E%3C/svg%3E");
-  --festive-sidebar-watermark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112' fill='none'%3E%3Cg stroke='%236ec59a' stroke-opacity='0.12' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M74 28L74 96M66 96H82'/%3E%3Cpath d='M62 46L74 32L86 46'/%3E%3Cpath d='M55 64L74 44L93 64'/%3E%3Cpath d='M48 82L74 58L100 82'/%3E%3C/g%3E%3Cpath d='M74 16L75.4 20.6L80 22L75.4 23.4L74 28L72.6 23.4L68 22L72.6 20.6Z' fill='%23d9b366' fill-opacity='0.2'/%3E%3Cg transform='translate(18 54) scale(0.95)' stroke='%239ec2dc' stroke-opacity='0.12' stroke-width='1.1' stroke-linecap='round'%3E%3Cline x1='12' y1='3' x2='12' y2='21'/%3E%3Cline x1='4.2' y1='7.5' x2='19.8' y2='16.5'/%3E%3Cline x1='19.8' y1='7.5' x2='4.2' y2='16.5'/%3E%3C/g%3E%3C/svg%3E");
+  --festive-table-zebra-bg: color-mix(in oklab, #34d399 7.5%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #f2c96d 12%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #4ade9b 18%, var(--border));
+  --festive-code-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #34d399 13%, var(--muted)) 0%,
+    color-mix(in oklab, #38bdf8 10%, var(--muted)) 100%
+  );
+  --festive-bubble-border: rgba(255, 226, 138, 0.45);
+  --festive-top-wash: linear-gradient(
+    90deg,
+    rgba(52, 211, 153, 0.14) 0%,
+    rgba(255, 226, 138, 0.11) 50%,
+    rgba(255, 92, 120, 0.1) 100%
+  );
+  --festive-sidebar-wash: radial-gradient(
+    110% 210px at 50% 0%,
+    rgba(52, 211, 153, 0.16),
+    rgba(56, 189, 248, 0.08) 46%,
+    transparent 82%
+  );
+  --festive-sleigh-sky: linear-gradient(
+    90deg,
+    rgba(52, 211, 153, 0.14) 0%,
+    rgba(56, 189, 248, 0.16) 50%,
+    rgba(255, 226, 138, 0.13) 100%
+  );
+  --festive-frost-cap-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='10' viewBox='0 0 160 10' fill='none'%3E%3Cpath d='M0 0H160V4.5C150 4.5 147 8.5 136 8.5C124 8.5 122 3.8 110 3.8C98 3.8 94 9 80 9C66 9 62 4 50 4C38 4 35 8.5 23 8.5C12 8.5 9 4.5 0 4.5V0Z' fill='%23bae6fd' fill-opacity='0.18'/%3E%3C/svg%3E");
+  --festive-star-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z' fill='%23ffe28a'/%3E%3C/svg%3E");
+  --festive-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%237dd3fc' stroke-opacity='0.88' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='2.5' x2='12' y2='21.5'/%3E%3Cline x1='3.8' y1='7.2' x2='20.2' y2='16.8'/%3E%3Cline x1='20.2' y1='7.2' x2='3.8' y2='16.8'/%3E%3Cpath d='M9.8 5.2L12 7.2L14.2 5.2M9.8 18.8L12 16.8L14.2 18.8'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.5' fill='%23ffe28a'/%3E%3C/svg%3E");
+  --festive-hr-flake-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cg stroke='%23ffe28a' stroke-opacity='0.95' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='2.5' x2='12' y2='21.5'/%3E%3Cline x1='3.8' y1='7.2' x2='20.2' y2='16.8'/%3E%3Cline x1='20.2' y1='7.2' x2='3.8' y2='16.8'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1.8' fill='%23ff5c78'/%3E%3C/svg%3E");
 }
 
-/* ── App shell: top bar, sidebar, and workspace atmosphere ───────────────── */
+/* ── App shell: glowing top bar, aurora workspace, illuminated sidebar ───── */
 
 html[data-festive="christmas"] [data-festive-topbar]::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
-  height: 1.5px;
+  height: 2px;
   background: var(--festive-hairline);
   pointer-events: none;
   z-index: 10;
 }
 
 html[data-festive="christmas"] [data-festive-topbar] {
-  border-bottom-color: var(--festive-pine-border);
+  border-bottom-color: var(--festive-gold-border);
   background-image: var(--festive-top-wash);
+  box-shadow: 0 1px 14px -8px var(--festive-glow-gold);
 }
 
 html[data-festive="christmas"] [data-festive-sidebar] {
@@ -107,54 +201,143 @@ html[data-festive="christmas"] [data-festive-sidebar] {
 }
 
 html[data-festive="christmas"] [data-festive-sidebar-surface] {
-  background-image: var(--festive-sidebar-watermark), var(--festive-sidebar-wash);
-  background-repeat: no-repeat, no-repeat;
-  background-position: right 0.75rem bottom 0.75rem, top center;
-  background-size: 6.5rem 6.5rem, 100% 100%;
+  background-image: var(--festive-sidebar-wash);
+  background-repeat: no-repeat;
+  background-position: top center;
+  background-size: 100% 100%;
 }
 
 html[data-festive="christmas"] [data-festive-workspace] {
-  background-image: var(--festive-top-wash);
+  background-image: radial-gradient(
+    80% 240px at 50% 0%,
+    var(--festive-aurora-a),
+    transparent 74%
+  );
+}
+
+/* ── Flowing Northern Lights aurora canopy ───────────────────────────────── */
+
+.festive-aurora-canopy {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.72) 42%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.72) 42%, transparent 100%);
+}
+
+.festive-aurora-ribbon-a,
+.festive-aurora-ribbon-b {
+  position: absolute;
+  inset: -45% -15% 10% -15%;
+  will-change: transform, opacity;
+}
+
+.festive-aurora-ribbon-a {
+  background:
+    radial-gradient(48% 58% at 24% 38%, var(--festive-aurora-a), transparent 72%),
+    radial-gradient(42% 52% at 76% 32%, var(--festive-aurora-b), transparent 72%);
+  animation: festive-aurora-drift-a 16s ease-in-out infinite alternate;
+}
+
+.festive-aurora-ribbon-b {
+  background:
+    radial-gradient(44% 52% at 52% 28%, var(--festive-aurora-c), transparent 70%),
+    radial-gradient(36% 48% at 86% 42%, var(--festive-aurora-a), transparent 72%);
+  animation: festive-aurora-drift-b 20s ease-in-out infinite alternate;
+}
+
+/* ── Mask-cutout winter snowfall (top aurora sky + outer gutters only) ───── */
+
+.festive-snow-layer {
+  /*
+   * Keep snowfall strictly in the left/right outer margins so the central reading
+   * column has 0% occlusion even across tall viewports.
+   */
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 13%, transparent 20%, transparent 80%, #000 87%, #000 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 13%, transparent 20%, transparent 80%, #000 87%, #000 100%);
+}
+
+.festive-snow-fall {
+  will-change: transform;
+  animation: festive-snow-fall var(--snow-duration, 14s) linear var(--snow-delay, 0s) infinite;
+}
+
+.festive-snow-orb {
+  background: var(--festive-snow-orb);
+}
+
+/* ── Breathing fairy lights & tree ornament twinkle ──────────────────────── */
+
+.festive-bulb-1,
+.festive-bulb-2,
+.festive-bulb-3,
+.festive-bulb-4,
+.festive-tree-star {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.festive-bulb-1 {
+  animation: festive-bulb-breathe 3.2s ease-in-out 0s infinite;
+}
+
+.festive-bulb-2 {
+  animation: festive-bulb-breathe 3.6s ease-in-out 0.9s infinite;
+}
+
+.festive-bulb-3 {
+  animation: festive-bulb-breathe 3.4s ease-in-out 1.8s infinite;
+}
+
+.festive-bulb-4 {
+  animation: festive-bulb-breathe 3.8s ease-in-out 2.5s infinite;
+}
+
+.festive-tree-star {
+  animation: festive-star-glow 2.8s ease-in-out infinite;
 }
 
 /* ── Markdown tables (inline & expanded dialog) ──────────────────────────── */
 
 html[data-festive="christmas"] [data-festive-table-viewport] {
   border-color: var(--festive-pine-border);
-  border-top-width: 1.5px;
+  border-top-width: 2.5px;
   border-top-color: transparent;
-  background-image: linear-gradient(var(--festive-table-odd-bg, var(--canvas)), var(--festive-table-odd-bg, var(--canvas))), var(--festive-table-line);
-  background-size: 100% 100%, 100% 1.5px;
+  background-image:
+    linear-gradient(var(--festive-table-odd-bg, var(--canvas)), var(--festive-table-odd-bg, var(--canvas))),
+    var(--festive-table-line);
+  background-size: 100% 100%, 100% 2.5px;
   background-position: 0 0, 0 0;
   background-repeat: no-repeat;
   background-origin: border-box;
   background-clip: padding-box, border-box;
-  box-shadow: 0 4px 16px -12px var(--festive-pine-border);
+  box-shadow:
+    0 6px 22px -12px var(--festive-glow-pine),
+    0 1px 0 0 var(--festive-gold-soft);
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] thead th {
-  background-color: var(--festive-table-head-bg);
+  background-color: var(--festive-table-head-solid);
+  background-image: var(--festive-table-head-bg);
   color: var(--festive-pine);
   font-weight: 600;
-  border-bottom: 1px solid var(--festive-gold-border);
+  border-bottom: 1.5px solid var(--festive-gold-border);
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] thead th:first-child::before {
   content: "";
   display: inline-block;
-  width: 0.65rem;
-  height: 0.65rem;
-  margin-right: 0.38rem;
-  vertical-align: -0.06rem;
+  width: 0.78rem;
+  height: 0.78rem;
+  margin-right: 0.42rem;
+  vertical-align: -0.1rem;
   background: var(--festive-star-svg) center / contain no-repeat;
+  filter: drop-shadow(0 0 4px var(--festive-glow-gold));
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] thead th:last-child {
-  padding-right: 2rem;
-  background-image: var(--festive-flake-svg);
-  background-size: 0.95rem 0.95rem;
-  background-position: right 0.6rem center;
-  background-repeat: no-repeat;
+  padding-right: 2.25rem;
+  background-image: var(--festive-flake-svg), var(--festive-table-head-bg);
+  background-size: 1.05rem 1.05rem, 100% 100%;
+  background-position: right 0.65rem center, 0 0;
+  background-repeat: no-repeat, no-repeat;
 }
 
 html[data-festive="christmas"] [data-festive-table-viewport] tbody td {
@@ -192,20 +375,20 @@ html[data-festive="christmas"] [data-festive-table-viewport] table[data-pinned-c
 /* ── Assistant Markdown typography & blocks ──────────────────────────────── */
 
 html[data-festive="christmas"] [data-festive-markdown] h1 {
-  border-width: 0 0 1px 0;
+  border-width: 0 0 1.5px 0;
   border-style: solid;
-  border-image: linear-gradient(90deg, var(--festive-pine), var(--festive-gold) 48%, transparent 88%) 1;
+  border-image: linear-gradient(90deg, var(--festive-pine), var(--festive-gold-bright) 48%, var(--festive-berry) 76%, transparent 95%) 1;
 }
 
 html[data-festive="christmas"] [data-festive-markdown] h2 {
   border-width: 0 0 1px 0;
   border-style: solid;
-  border-image: linear-gradient(90deg, var(--festive-pine-border), var(--festive-gold-border) 55%, transparent 90%) 1;
+  border-image: linear-gradient(90deg, var(--festive-pine-border), var(--festive-gold-border) 55%, transparent 92%) 1;
 }
 
 html[data-festive="christmas"] [data-festive-markdown] blockquote {
-  border-left: 2px solid var(--festive-berry);
-  background-color: var(--festive-pine-soft);
+  border-left: 2.5px solid var(--festive-berry);
+  background-image: linear-gradient(90deg, var(--festive-pine-soft), transparent 88%);
 }
 
 html[data-festive="christmas"] [data-festive-markdown] ul > li::marker {
@@ -223,6 +406,7 @@ html[data-festive="christmas"] [data-festive-markdown] input[type="checkbox"] {
 html[data-festive="christmas"] [data-festive-markdown] [data-slot="separator"] {
   position: relative;
   overflow: visible;
+  height: 1.5px;
   background: var(--festive-hairline);
 }
 
@@ -231,95 +415,160 @@ html[data-festive="christmas"] [data-festive-markdown] [data-slot="separator"]::
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 2rem;
-  height: 1rem;
+  width: 2.4rem;
+  height: 1.15rem;
   transform: translate(-50%, -50%);
   background-color: var(--canvas);
   background-image: var(--festive-hr-flake-svg);
   background-repeat: no-repeat;
   background-position: center;
-  background-size: 0.9rem 0.9rem;
+  background-size: 1rem 1rem;
 }
 
-/* ── Code blocks & inline code (studio-clean, syntax colors untouched) ───── */
+/* ── Code blocks & inline code (festive header accent, syntax colors untouched) ── */
 
 html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock] {
   border-color: var(--festive-pine-border);
+  box-shadow: 0 4px 16px -12px var(--festive-glow-pine);
 }
 
 html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock-header] {
-  border-bottom-color: var(--festive-pine-border);
+  position: relative;
+  border-bottom-color: var(--festive-gold-border);
+  background-image: var(--festive-code-head-bg);
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock-header]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-table-line);
+  pointer-events: none;
+}
+
+html[data-festive="christmas"] [data-festive-markdown] [data-festive-codeblock-header] > div:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+  background: var(--festive-flake-svg) center / contain no-repeat;
 }
 
 html[data-festive="christmas"] [data-festive-markdown] [data-festive-inline-code] {
   border-color: var(--festive-pine-border);
+  background-color: color-mix(in oklab, var(--festive-pine) 6%, var(--muted));
 }
 
-/* ── Reader prompt bubble (keeps monochrome contrast, subtle gold rim) ───── */
+/* ── Reader prompt bubble (keeps monochrome contrast, warm golden rim) ───── */
 
 html[data-festive="christmas"] [data-reader-prompt] {
   border: 1px solid var(--festive-bubble-border);
+  box-shadow: 0 4px 18px -12px var(--festive-glow-gold);
 }
 
 html[data-festive="christmas"] [data-reader-prompt] [data-festive-table-viewport] {
   --festive-table-odd-bg: var(--background);
-  --festive-table-head-bg: color-mix(in oklab, var(--festive-pine) 14%, var(--background));
-  --festive-table-zebra-bg: color-mix(in oklab, var(--festive-pine) 6%, var(--background));
-  --festive-table-hover-bg: color-mix(in oklab, var(--festive-gold) 10%, var(--background));
+  --festive-table-head-solid: color-mix(in oklab, var(--festive-pine) 16%, var(--background));
+  --festive-table-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--festive-pine) 16%, var(--background)),
+    color-mix(in oklab, var(--festive-gold) 10%, var(--background))
+  );
+  --festive-table-zebra-bg: color-mix(in oklab, var(--festive-pine) 7%, var(--background));
+  --festive-table-hover-bg: color-mix(in oklab, var(--festive-gold) 12%, var(--background));
 }
 
-/* ── Composer card (keeps warning/info approval borders untouched) ───────── */
+/* ── Composer card: frosted winter snow cap + aurora shimmer border ──────── */
 
 html[data-festive="christmas"] [data-festive-composer="default"] {
   border-color: var(--festive-pine-border);
+  box-shadow:
+    0 8px 28px -14px var(--festive-glow-pine),
+    0 2px 10px -6px var(--festive-glow-gold);
 }
 
 html[data-festive="christmas"] [data-festive-composer="default"]::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
-  height: 1.5px;
-  background: var(--festive-hairline);
+  height: 2.5px;
+  background: var(--festive-shimmer-bar);
+  background-size: 200% 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+html[data-festive="christmas"] [data-festive-composer="default"]::after {
+  content: "";
+  position: absolute;
+  inset: 2px 0 auto 0;
+  height: 10px;
+  background-image: var(--festive-frost-cap-svg);
+  background-repeat: repeat-x;
+  background-position: top left;
   pointer-events: none;
   z-index: 1;
 }
 
-html[data-festive="christmas"] [data-festive-composer="default"]:focus-within {
+html[data-festive="christmas"] [data-festive-composer="default"][data-festive-running="true"] {
   border-color: var(--festive-pine);
-  box-shadow: 0 0 0 3px var(--festive-gold-soft);
+  box-shadow:
+    0 10px 30px -12px var(--festive-glow-pine),
+    0 2px 12px -6px var(--festive-glow-gold);
+}
+
+html[data-festive="christmas"] [data-festive-composer="default"]:focus-within {
+  border-color: var(--festive-gold-border);
+  box-shadow:
+    0 0 0 3px var(--festive-gold-soft),
+    0 10px 30px -12px var(--festive-glow-gold),
+    0 4px 18px -10px var(--festive-glow-pine);
+}
+
+html[data-festive="christmas"] [data-festive-composer="default"]:focus-within::before,
+html[data-festive="christmas"] [data-festive-composer="default"][data-festive-running="true"]::before {
+  animation: festive-shimmer-slide 4.5s linear infinite;
+}
+
+html[data-festive="christmas"] [data-festive-send="ready"] {
+  box-shadow:
+    0 0 0 1.5px var(--festive-gold-border),
+    0 0 14px -2px var(--festive-glow-gold);
 }
 
 /* ── Live running & completion Christmas animations ──────────────────────── */
 
 .festive-sleigh-track {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  background-image: var(--festive-sleigh-sky);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 
 .festive-sleigh-carrier {
-  will-change: transform;
-  animation: festive-sleigh-travel 4.8s linear infinite;
+  will-change: transform, opacity;
+  animation: festive-sleigh-travel 18.4s linear infinite;
 }
 
 .festive-sleigh-bob {
-  will-change: transform;
-  animation: festive-sleigh-bob 1.15s ease-in-out infinite;
+  animation: festive-sleigh-bob 1.1s ease-in-out infinite;
 }
 
 .festive-sparkle-a {
   transform-box: fill-box;
   transform-origin: center;
-  animation: festive-sparkle-twinkle 1.4s ease-in-out infinite;
+  animation: festive-sparkle-twinkle 1.3s ease-in-out infinite;
 }
 
 .festive-sparkle-b {
   transform-box: fill-box;
   transform-origin: center;
-  animation: festive-sparkle-twinkle 1.4s ease-in-out 0.7s infinite;
+  animation: festive-sparkle-twinkle 1.3s ease-in-out 0.65s infinite;
 }
 
 .festive-rudolph-glow {
-  animation: festive-rudolph-pulse 1.6s ease-in-out infinite;
+  animation: festive-rudolph-pulse 1.4s ease-in-out infinite;
 }
 
 .festive-check-draw {
@@ -331,62 +580,151 @@ html[data-festive="christmas"] [data-festive-composer="default"]:focus-within {
 .festive-star-bloom {
   transform-box: fill-box;
   transform-origin: center;
-  animation: festive-star-bloom 580ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) 120ms backwards;
+  animation: festive-star-bloom 620ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) 100ms backwards;
 }
 
 .festive-burst-dot {
   transform-box: fill-box;
   transform-origin: center;
-  animation: festive-burst-spark 720ms ease-out 180ms both;
+  animation: festive-burst-spark 880ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
 }
 
 .festive-sleigh-arrive {
-  animation: festive-sleigh-arrive 680ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+  animation: festive-sleigh-arrive 720ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
 }
 
+/* Flowing festive candy-cane / aurora progress bar for background agents */
 html[data-festive="christmas"] [data-festive-batch-progress] span {
-  background-color: var(--festive-gold-border);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--festive-gold-soft) 0 6px,
+    var(--festive-berry-soft) 6px 12px
+  );
+  background-size: 24px 24px;
+  animation: festive-candy-stripe 1.8s linear infinite;
 }
 
 html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-done] {
-  background-color: var(--festive-pine);
+  background-image: linear-gradient(90deg, var(--festive-pine), var(--festive-gold-bright));
+  background-size: 100% 100%;
+  animation: none;
+  box-shadow: 0 0 8px -2px var(--festive-glow-pine);
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────────────── */
+
+@keyframes festive-shimmer-slide {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes festive-aurora-drift-a {
+  0% {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(4%, 3%, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes festive-aurora-drift-b {
+  0% {
+    transform: translate3d(3%, 2%, 0) scale(1.04);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-4%, -2%, 0) scale(0.98);
+    opacity: 0.96;
+  }
+}
+
+@keyframes festive-snow-fall {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 12px), 52vh, 0) rotate(140deg);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0) rotate(280deg);
+  }
+}
+
+@keyframes festive-bulb-breathe {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes festive-star-glow {
+  0%, 100% {
+    opacity: 0.82;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
 }
 
 @keyframes festive-sleigh-travel {
   0% {
-    transform: translate3d(-100px, 0, 0);
+    transform: translate3d(-118px, 0, 0);
+    opacity: 0;
+  }
+  1.2% {
+    opacity: 1;
+  }
+  23.6% {
+    opacity: 1;
+  }
+  25% {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0;
   }
   100% {
     transform: translate3d(100%, 0, 0);
+    opacity: 0;
   }
 }
 
 @keyframes festive-sleigh-bob {
   0%, 100% {
-    transform: translate3d(0, 0.8px, 0) rotate(-0.8deg);
+    transform: translate3d(0, 1px, 0) rotate(-1deg);
   }
   50% {
-    transform: translate3d(0, -1.7px, 0) rotate(1deg);
+    transform: translate3d(0, -2px, 0) rotate(1.2deg);
   }
 }
 
 @keyframes festive-sparkle-twinkle {
   0%, 100% {
     opacity: 0.25;
-    transform: scale(0.75);
+    transform: scale(0.7);
   }
   50% {
-    opacity: 0.95;
-    transform: scale(1.15);
+    opacity: 1;
+    transform: scale(1.25);
   }
 }
 
 @keyframes festive-rudolph-pulse {
   0%, 100% {
-    opacity: 0.16;
+    opacity: 0.2;
   }
   50% {
-    opacity: 0.42;
+    opacity: 0.58;
   }
 }
 
@@ -402,11 +740,11 @@ html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-d
 @keyframes festive-star-bloom {
   0% {
     opacity: 0;
-    transform: scale(0.3) rotate(-25deg);
+    transform: scale(0.25) rotate(-28deg);
   }
-  65% {
+  62% {
     opacity: 1;
-    transform: scale(1.18) rotate(5deg);
+    transform: scale(1.22) rotate(6deg);
   }
   100% {
     opacity: 1;
@@ -417,22 +755,22 @@ html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-d
 @keyframes festive-burst-spark {
   0% {
     opacity: 0;
-    transform: scale(0.4);
+    transform: translate3d(0, 0, 0) scale(0.35);
   }
-  40% {
-    opacity: 0.9;
-    transform: scale(1.2);
+  28% {
+    opacity: 1;
+    transform: translate3d(calc(var(--burst-x, 0px) * 0.55), calc(var(--burst-y, 0px) * 0.55), 0) scale(1.25);
   }
   100% {
     opacity: 0;
-    transform: scale(0.7);
+    transform: translate3d(var(--burst-x, 0px), var(--burst-y, 0px), 0) scale(0.5);
   }
 }
 
 @keyframes festive-sleigh-arrive {
   from {
-    opacity: 0.15;
-    transform: translate3d(-20px, -2px, 0);
+    opacity: 0.12;
+    transform: translate3d(-26px, -2.5px, 0);
   }
   to {
     opacity: 1;
@@ -440,18 +778,45 @@ html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-d
   }
 }
 
+@keyframes festive-candy-stripe {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 24px 0;
+  }
+}
+
+/* ── Reduced motion accessibility ────────────────────────────────────────── */
+
 @media (prefers-reduced-motion: reduce) {
   .festive-sleigh-carrier {
     justify-content: center;
     will-change: auto;
     animation: none !important;
     transform: none !important;
+    opacity: 1 !important;
   }
 
-  .festive-sleigh-bob {
+  .festive-sleigh-carrier:not([data-parade-lead]) {
+    display: none;
+  }
+
+  .festive-sleigh-bob,
+  .festive-aurora-ribbon-a,
+  .festive-aurora-ribbon-b,
+  .festive-snow-fall {
     will-change: auto;
   }
 
+  .festive-aurora-ribbon-a,
+  .festive-aurora-ribbon-b,
+  .festive-snow-fall,
+  .festive-bulb-1,
+  .festive-bulb-2,
+  .festive-bulb-3,
+  .festive-bulb-4,
+  .festive-tree-star,
   .festive-sleigh-bob,
   .festive-sparkle-a,
   .festive-sparkle-b,
@@ -459,9 +824,16 @@ html[data-festive="christmas"] [data-festive-batch-progress] span[data-segment-d
   .festive-check-draw,
   .festive-star-bloom,
   .festive-burst-dot,
-  .festive-sleigh-arrive {
+  .festive-sleigh-arrive,
+  html[data-festive="christmas"] [data-festive-topbar]::before,
+  html[data-festive="christmas"] [data-festive-composer="default"]::before,
+  html[data-festive="christmas"] [data-festive-batch-progress] span {
     animation: none !important;
     transform: none !important;
+  }
+
+  .festive-snow-fall {
+    display: none;
   }
 
   .festive-check-draw {

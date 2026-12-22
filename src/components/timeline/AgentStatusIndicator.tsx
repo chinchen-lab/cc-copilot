@@ -15,6 +15,7 @@ import {
   ChristmasCompletionVignette,
   ChristmasReadyIcon,
   ChristmasSleighTrack,
+  type ChristmasParadeScene,
 } from "@/components/ChristmasDecor"
 import { agentKindForDirName } from "@/lib/agents"
 import { useChristmasThemeActive } from "@/lib/christmasTheme"
@@ -44,6 +45,15 @@ function isRunningStatus(status: SessionStatus): boolean {
     || status === "tool_use"
     || status === "processing"
     || status === "compacting"
+}
+
+function paradeStartScene(status: SessionStatus): ChristmasParadeScene {
+  switch (status) {
+    case "tool_use": return "train"
+    case "processing": return "snowman"
+    case "compacting": return "gifts"
+    default: return "sleigh"
+  }
 }
 
 // ── Main component ──────────────────────────────────────────────────────────
@@ -96,7 +106,7 @@ function AgentStatusLine({
           +{status.pendingQueue} {t(" queued")}
         </span>
       )}
-      {showSleigh && <ChristmasSleighTrack className="ml-1" />}
+      {showSleigh && <ChristmasSleighTrack startScene={paradeStartScene(status.status)} className="ml-1" />}
     </div>
   )
 }
