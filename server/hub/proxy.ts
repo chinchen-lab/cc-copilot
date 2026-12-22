@@ -17,6 +17,7 @@ import {
   type DeviceTokenLease,
 } from "./device-client"
 import { onDeviceConnectionsInvalidated } from "./connection-invalidation"
+import { deviceReadAgent } from "./deviceConnections"
 import { rejectWebsocketUpgrade } from "../security"
 import type { NextFn } from "../http"
 import type { MintFailureCode } from "../../shared/contracts/hub"
@@ -43,6 +44,8 @@ import { getHubPluginRelay, isPluginRelayHeader, isPluginRelayPath } from "./plu
 
 // ── Tuning ───────────────────────────────────────────────────────────
 
+/** A read on a reused connection that has no answer by now is sent again on a new one. */
+const REUSED_CONNECTION_ANSWER_MS = 3_000
 /** Give up if the device hasn't accepted the TCP connection / first byte by this. */
 export const CONNECT_WATCHDOG_MS = 7000
 
@@ -354,7 +357,9 @@ function dispatch(
     sendJson(res, 404, { error: `Unknown device "${deviceId}"`, code: "UNKNOWN_DEVICE" }, deviceId)
   }
 
-  function attempt(device: HubDevice, lease: DeviceTokenLease, allowRetry: boolean): void {
+  const isRead = method === "GET" || method === "HEAD"
+
+  function attempt(device: HubDevice, lease: DeviceTokenLease, allowRetry: boolean, reuse = isRead): void {
     if (invalidated) return
     const requestFn = device.tls ? httpsRequest : httpRequest
     const proxyReq = requestFn({
@@ -363,8 +368,18 @@ function dispatch(
       method,
       path: outboundPath,
       headers: buildOutboundHeaders(req.headers, body, lease.token, device),
+      ...(isRead ? { agent: reuse ? deviceReadAgent(device.tls) : false } : {}),
     })
     currentProxyReq = proxyReq
+    // A connection reused after a pause may have died with nobody told; the read goes out again on a new one.
+    let abandoned = false
+    const abandonDeadConnection = (): boolean => {
+      if (!reuse || !proxyReq.reusedSocket || currentProxyRes || responded || abandoned || invalidated || res.destroyed) return false
+      abandoned = true
+      proxyReq.destroy()
+      attempt(device, lease, allowRetry, false)
+      return true
+    }
     // No idle timeout: send-message holds the response open for minutes.
     proxyReq.setTimeout(0)
 
@@ -382,13 +397,23 @@ function dispatch(
       }
     }
 
+    let reusedWatchdog: ReturnType<typeof setTimeout> | undefined
+    proxyReq.on("close", () => clearTimeout(reusedWatchdog))
     proxyReq.on("socket", (socket) => {
       if (socket.connecting) socket.once("connect", clearWatchdog)
-      else clearWatchdog()
+      else {
+        clearWatchdog()
+        if (reuse) reusedWatchdog = setTimeout(abandonDeadConnection, REUSED_CONNECTION_ANSWER_MS)
+      }
     })
 
     proxyReq.on("response", (proxyRes) => {
+      if (abandoned) {
+        proxyRes.destroy()
+        return
+      }
       clearWatchdog()
+      clearTimeout(reusedWatchdog)
       currentProxyRes = proxyRes
       if (invalidated) {
         proxyRes.destroy()
@@ -440,6 +465,7 @@ function dispatch(
     proxyReq.on("error", (err: NodeJS.ErrnoException) => {
       clearWatchdog()
       void err
+      if (abandoned || abandonDeadConnection()) return
       failGateway("DEVICE_UNREACHABLE", DEVICE_FAILURE_MESSAGES.DEVICE_UNREACHABLE(device.name))
     })
 
