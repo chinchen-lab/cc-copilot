@@ -148,7 +148,11 @@ export async function logoutSession(): Promise<void> {
 /** The hub's verdicts on its own proxy attempts that raise the device banner: every failed device token. */
 const DEVICE_BANNER_ERRORS: ReadonlySet<string> = new Set(MINT_FAILURE_CODES)
 
-/** {@link authFetch}'s options beyond fetch's own. */
+/**
+ * {@link authFetch}'s options beyond fetch's own. A read is sent with low
+ * `priority` unless it asks for more: the browser queues requests past its six
+ * connections, and what the user is waiting for has to pass the polls in there.
+ */
 export interface AuthFetchInit extends RequestInit {
   /** Sent without the user asking, such as a hover prefetch. */
   background?: boolean
@@ -159,6 +163,10 @@ export class AuthRequiredError extends Error {
   constructor() {
     super("Authentication required")
   }
+}
+
+function isRead(method = "GET"): boolean {
+  return method.toUpperCase() === "GET"
 }
 
 /** Scrub legacy tokens, announce the login requirement, and fail the call. */
@@ -205,7 +213,8 @@ function requestWithAuth(
   headers.delete("Authorization")
   headers.set("X-Cogpit-Client", "1")
 
-  return fetch(input, { ...requestInit, headers, credentials: "same-origin" }).then((res) => {
+  const priority = requestInit.priority ?? (isRead(requestInit.method) ? "low" : "auto")
+  return fetch(input, { ...requestInit, priority, headers, credentials: "same-origin" }).then((res) => {
     announceRefusal(res, background)
     announceGate(res)
     if (res.status === 401) {
