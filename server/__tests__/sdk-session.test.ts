@@ -1494,7 +1494,8 @@ describe("sdk-session effort propagation", () => {
       dispatcher.start()
       const conversation = store.ensureConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: id })
       store.admit("owner", "settings-failed", conversation.id, { message: "must not send", effort: "high" }, "queue")
-      store.admit("owner", "next-prompt", conversation.id, { message: "next", effort: "high" }, "queue")
+      // Different turn settings keep this queued command in its own turn rather than batching with the failing one.
+      store.admit("owner", "next-prompt", conversation.id, { message: "next", effort: "xhigh" }, "queue")
       dispatcher.attach("owner", conversation.id, {
         authorize: async () => true,
         activity: () => claudeRuntime.activity(id),
@@ -1507,7 +1508,7 @@ describe("sdk-session effort propagation", () => {
       })
       expect(await input.next()).toMatchObject({ value: { message: { content: [{ text: "next" }] } } })
       expect(applyFlagSettingsSpy).toHaveBeenCalledTimes(2)
-      expect(applyFlagSettingsSpy).toHaveBeenLastCalledWith({ effortLevel: "high" })
+      expect(applyFlagSettingsSpy).toHaveBeenLastCalledWith({ effortLevel: "xhigh" })
       scriptedMessages = [
         { type: "result", is_error: false, queued_turn_count: 1 },
         { type: "result", is_error: false, queued_turn_count: 0 },

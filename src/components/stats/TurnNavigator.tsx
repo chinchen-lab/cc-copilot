@@ -8,6 +8,7 @@ import type { Turn } from "../../../shared/session/types"
 import { truncate } from "@/lib/format"
 import { getUserMessageText } from "../../../shared/session/parser"
 import { generatedPromptSummary } from "@/lib/userMessageContent"
+import { splitMessageBatch } from "../../../shared/session/messageBatch"
 import { useSessionNamer } from "@/hooks/useSessionNamer"
 import { turnKeysOf } from "@/lib/timelineScroll/turnKeys"
 import { Button } from "@/components/ui/button"
@@ -32,7 +33,9 @@ export function TurnNavigator({ turns, onJumpToTurn, standalone = false, showTur
 
   function renderTurn(turn: Turn, index: number) {
     const text = getUserMessageText(turn.userMessage)
-    const preview = generatedPromptSummary(text, nameOf) ?? text
+    const messages = splitMessageBatch(text)
+    const first = generatedPromptSummary(messages[0]!, nameOf) ?? messages[0]!
+    const preview = messages.length > 1 ? `${messages.length} messages: ${first}` : first
     const key = keys[index]
     const isActive = activeKey === key
     return (
