@@ -77,13 +77,18 @@ export interface AcpToolCallState {
 
 interface PendingBlock { kind: "text" | "thinking"; text: string; messageId: string }
 interface LiveSession { nativeId: string; cwd: string; filePath: string; running: boolean; terminalWritten?: boolean; loading?: boolean; preparing?: AbortController; completion?: Promise<TurnResult>; configOptions?: acp.SessionConfigOption[]; mode?: string; cancelling?: boolean; tools: Map<string, AcpToolCallState>; pendingBlock?: PendingBlock }
-interface Permission { approval: PendingApproval; options: acp.PermissionOption[]; resolve: (value: acp.RequestPermissionResponse) => void; timer: ReturnType<typeof setTimeout> }
+interface Permission { request: acp.RequestPermissionRequest; approval: PendingApproval; options: acp.PermissionOption[]; resolve: (value: acp.RequestPermissionResponse) => void; timer: ReturnType<typeof setTimeout> }
 interface Question { question: PendingQuestion; options: acp.PermissionOption[]; resolve: (value: acp.RequestPermissionResponse) => void; timer: ReturnType<typeof setTimeout> }
 
 const REQUEST_TIMEOUT_MS = 15 * 60 * 1000
 const CANCELLED: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } }
 
 const defaultToolUse = (tool: AcpToolCallState): AcpToolUse => ({ name: tool.title || tool.kind || "Tool", input: (tool.rawInput ?? {}) as Record<string, unknown> })
+
+function selectPermissionOption(options: acp.PermissionOption[], optionKind: acp.PermissionOptionKind): acp.PermissionOption | undefined {
+  return options.find((value) => value.kind === optionKind)
+    ?? (optionKind === "allow_once" ? options.find((value) => value.kind === "allow_always") : undefined)
+}
 
 /** The native session a transcript's first record binds it to; null when the record is missing or invalid. */
 function nativeBinding(line: string | undefined): { nativeSessionId: string; cwd: string } | null {
@@ -220,8 +225,7 @@ export function createAcpRuntime(profile: AcpProfile): AgentRuntime {
     const route = profile.routePermission?.(params, session.mode) ?? "ask"
     if (route === "cancel") return CANCELLED
     if (typeof route === "object") {
-      const option = params.options.find((value) => value.kind === route.optionKind)
-        ?? (route.optionKind === "allow_once" ? params.options.find((value) => value.kind === "allow_always") : undefined)
+      const option = selectPermissionOption(params.options, route.optionKind)
       if (option) return { outcome: { outcome: "selected", optionId: option.optionId } }
       if (route.fallback === "cancel") return CANCELLED
     }
@@ -243,7 +247,7 @@ export function createAcpRuntime(profile: AcpProfile): AgentRuntime {
       const decisions: ApprovalDecision[] = params.options.flatMap((option) => option.kind === "allow_once" ? ["allow" as const] : option.kind === "allow_always" ? ["allow_always" as const] : ["deny" as const])
       const tool = session.tools.get(params.toolCall.toolCallId)
       const use = toolUse({ ...tool, ...params.toolCall, title: params.toolCall.title ?? tool?.title, rawInput: params.toolCall.rawInput ?? tool?.rawInput })
-      permissions.set(key, { approval: { timestamp: Date.now(), sessionId, requestId: key, toolUseId: params.toolCall.toolCallId, toolName: use.name, input: use.input, availableDecisions: [...new Set(decisions)] }, options: params.options, resolve: settle, timer })
+      permissions.set(key, { request: params, approval: { timestamp: Date.now(), sessionId, requestId: key, toolUseId: params.toolCall.toolCallId, toolName: use.name, input: use.input, availableDecisions: [...new Set(decisions)] }, options: params.options, resolve: settle, timer })
     })
   }
   async function connect(): Promise<acp.ClientConnection> {
@@ -401,6 +405,24 @@ export function createAcpRuntime(profile: AcpProfile): AgentRuntime {
     kind: profile.kind, descriptor,
     start,
     send,
+    async setPermissionMode(sessionId, mode) {
+      const session = sessions.get(sessionId)
+      if (!session) return false
+      session.mode = mode
+      for (const [key, pending] of [...permissions]) {
+        if (pending.approval.sessionId !== sessionId) continue
+        const route = profile.routePermission?.(pending.request, mode) ?? "ask"
+        if (typeof route === "object") {
+          const option = selectPermissionOption(pending.options, route.optionKind)
+          if (option) {
+            permissions.delete(key)
+            clearTimeout(pending.timer)
+            pending.resolve({ outcome: { outcome: "selected", optionId: option.optionId } })
+          }
+        }
+      }
+      return true
+    },
     async interrupt(id) {
       const session = sessions.get(id)
       session?.preparing?.abort()

@@ -169,6 +169,7 @@ export function createInstanceRuntime(instance: ProviderInstance, dataRoot: stri
       })
       return { delivery: value.delivery, turnId: value.turnId, completion }
     },
+    setPermissionMode: (id, mode) => rpc("setPermissionMode", [native(id), mode]),
     interrupt: (id) => rpc("interrupt", [native(id)]), stop: (id) => rpc("stop", [native(id)]), stopAll: () => rpc("stopAll", []),
     deleteSession: (id, path) => rpc("deleteSession", [native(id), path]),
     activity: (id) => splitInstanceSessionId(id).instanceId === instance.id ? activity[native(id)] ?? NO_ACTIVITY : NO_ACTIVITY,

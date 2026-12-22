@@ -6,14 +6,16 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Middleware, UseFn } from "../../http"
 
-const { mockDirs, mockFindJsonlPath, mockReadTranscriptEffort } = vi.hoisted(() => ({
+const { mockDirs, mockFindJsonlPath, mockReadTranscriptEffort, mockRuntimeForSession } = vi.hoisted(() => ({
   mockDirs: { SESSION_CONFIG_DIR: "" },
   mockFindJsonlPath: vi.fn(async (_sessionId: string): Promise<string | null> => null),
   mockReadTranscriptEffort: vi.fn(async (_filePath: string): Promise<string | null> => null),
+  mockRuntimeForSession: vi.fn((_sessionId: string): { setPermissionMode?: (sessionId: string, mode: string) => Promise<boolean> } | null => null),
 }))
 
 vi.mock("../../sessionPaths", () => ({ findJsonlPath: mockFindJsonlPath }))
 vi.mock("../../dirs", () => ({ dirs: mockDirs }))
+vi.mock("../../agents/runtimes", () => ({ runtimeForSession: mockRuntimeForSession }))
 
 vi.mock("../../helpers", async () => {
   return {
@@ -98,8 +100,10 @@ beforeEach(async () => {
   mockDirs.SESSION_CONFIG_DIR = join(tempDir, "session-config")
   mockFindJsonlPath.mockReset()
   mockReadTranscriptEffort.mockReset()
+  mockRuntimeForSession.mockReset()
   mockFindJsonlPath.mockResolvedValue(null)
   mockReadTranscriptEffort.mockResolvedValue(null)
+  mockRuntimeForSession.mockReturnValue(null)
   const use: UseFn = (_path, middleware) => {
     handler = middleware
   }
@@ -129,6 +133,19 @@ describe("session-config routes", () => {
       model: "claude-opus-4-7",
       permissionMode: "bypassPermissions",
     })
+  })
+
+  it("propagates a stored permission mode change to a live runtime holding the session", async () => {
+    const setPermissionMode = vi.fn(async () => true)
+    mockRuntimeForSession.mockReturnValue({ setPermissionMode })
+
+    const put = await invoke("PUT", "/live-123.jsonl", JSON.stringify({
+      permissionMode: "bypassPermissions",
+    }))
+
+    expect(put.statusCode).toBe(200)
+    expect(mockRuntimeForSession).toHaveBeenCalledWith("live-123")
+    expect(setPermissionMode).toHaveBeenCalledWith("live-123", "bypassPermissions")
   })
 
   it("merges partial PUTs so independent writers keep their fields", async () => {

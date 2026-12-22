@@ -5,7 +5,13 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { createAcpRuntime } from "../../agents/acpRuntime"
 import { createAntigravityStore } from "../../agents/acpStore"
-import { antigravityProfile, antigravityToolUse, antigravityTurnSettings } from "../../agents/antigravityRuntime"
+import {
+  antigravityProfile,
+  antigravityToolUse,
+  antigravityTurboProfile,
+  antigravityTurnSettings,
+  createAntigravityRuntime,
+} from "../../agents/antigravityRuntime"
 import type { AgentRuntime } from "../../agents/runtimeTypes"
 import { ANTIGRAVITY_TRANSCRIPTS_DIR, descriptorFor } from "../../../shared/session/agent-descriptors"
 import { formatFor, formatForText } from "../../../shared/session/agents"
@@ -260,6 +266,99 @@ describe("Antigravity runtime", () => {
   it("refuses a CLI older than the first one with a native ACP server", async () => {
     const agent = runtime("--version", "1.4.5")
     await expect(start(agent)).rejects.toThrow("Antigravity CLI 1.5 or newer is required (found 1.4.5). Run: agy update")
+  })
+
+  it("resolves pending tool approvals immediately when switching to full access mid-turn", async () => {
+    const agent = runtime()
+    const started = await start(agent, "permission", { permissions: { mode: "default" } })
+    await until(() => agent.listPendingApprovals(started.sessionId).length === 1)
+    expect(await agent.setPermissionMode?.(started.sessionId, "bypassPermissions")).toBe(true)
+    expect(agent.listPendingApprovals(started.sessionId)).toEqual([])
+    await finished(agent, started.sessionId)
+    expect(await readFile(started.filePath, "utf8")).toContain('\\"optionId\\":\\"allow-2\\"')
+  })
+
+  it("keeps pending user questions open when switching to full access mid-turn", async () => {
+    const agent = runtime()
+    const started = await start(agent, "question", { permissions: { mode: "default" } })
+    await until(() => agent.listPendingQuestions(started.sessionId).length === 1)
+    expect(await agent.setPermissionMode?.(started.sessionId, "bypassPermissions")).toBe(true)
+    const [question] = agent.listPendingQuestions(started.sessionId)
+    expect(question).toBeDefined()
+    expect(await agent.answerQuestion(started.sessionId, question!.toolUseId, "Postgres")).toEqual({ message: null })
+    await finished(agent, started.sessionId)
+    expect(await readFile(started.filePath, "utf8")).toContain('\\"optionId\\":\\"pg\\"')
+  })
+})
+
+describe("Antigravity Turbo runtime routing", () => {
+  async function requestsIn(file: string, method: string): Promise<Record<string, unknown>[]> {
+    const raw = await readFile(file, "utf8").catch(() => "")
+    if (!raw.trim()) return []
+    return raw.trim().split("\n")
+      .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
+      .filter((line) => line.method === method)
+      .map((line) => line.params)
+  }
+
+  function dualRuntime() {
+    const standardLog = join(home, "standard.jsonl")
+    const turboLog = join(home, "turbo.jsonl")
+    const store = createAntigravityStore(home)
+    const created = createAntigravityRuntime(
+      { ...antigravityProfile, store, launch: () => ({ command: "bun", args: [fixture, "--log", standardLog], env: process.env }) },
+      { ...antigravityTurboProfile, store, launch: () => ({ command: "bun", args: [fixture, "--log", turboLog], env: process.env }) },
+    )
+    runtimes.push(created)
+    return { agent: created, standardLog, turboLog }
+  }
+
+  it("launches the Turbo profile with --dangerously-skip-permissions and keeps standard on plain acp", () => {
+    const prev = process.env.COGPIT_PROVIDER_EXECUTABLE
+    process.env.COGPIT_PROVIDER_EXECUTABLE = "/usr/local/bin/agy"
+    try {
+      expect(antigravityProfile.launch()).toMatchObject({ command: "/usr/local/bin/agy", args: ["acp"] })
+      expect(antigravityTurboProfile.launch()).toMatchObject({ command: "/usr/local/bin/agy", args: ["acp", "--dangerously-skip-permissions"] })
+    } finally {
+      if (prev === undefined) delete process.env.COGPIT_PROVIDER_EXECUTABLE
+      else process.env.COGPIT_PROVIDER_EXECUTABLE = prev
+    }
+  })
+
+  it("routes full-access sessions to the Turbo runtime and seamlessly resumes across mode switches", async () => {
+    const { agent, standardLog, turboLog } = dualRuntime()
+
+    const started = await start(agent, "hello", { permissions: { mode: "default" } })
+    await finished(agent, started.sessionId)
+    expect(await requestsIn(standardLog, "session/new")).toHaveLength(1)
+    expect(await requestsIn(turboLog, "session/new")).toHaveLength(0)
+
+    const toTurbo = await agent.send(started.sessionId, {
+      message: "run in turbo",
+      filePath: started.filePath,
+      permissions: { mode: "bypassPermissions" },
+    })
+    expect(toTurbo.delivery).toBe("started")
+    await toTurbo.completion
+    expect(await requestsIn(turboLog, "session/resume")).toEqual([{ sessionId: started.sessionId, cwd: home, mcpServers: [] }])
+
+    const backToStandard = await agent.send(started.sessionId, {
+      message: "back to supervised",
+      filePath: started.filePath,
+      permissions: { mode: "default" },
+    })
+    expect(backToStandard.delivery).toBe("started")
+    await backToStandard.completion
+    expect(await requestsIn(standardLog, "session/resume")).toEqual([{ sessionId: started.sessionId, cwd: home, mcpServers: [] }])
+  })
+
+  it("starts a full-access session directly on the Turbo runtime without starting the standard process", async () => {
+    const { agent, standardLog, turboLog } = dualRuntime()
+
+    const started = await start(agent, "hello", { permissions: { mode: "bypassPermissions" } })
+    await finished(agent, started.sessionId)
+    expect(await requestsIn(turboLog, "session/new")).toHaveLength(1)
+    expect(await requestsIn(standardLog, "initialize")).toHaveLength(0)
   })
 })
 

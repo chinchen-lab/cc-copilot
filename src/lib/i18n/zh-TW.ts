@@ -1340,6 +1340,7 @@ export const zhTW: Readonly<Record<string, string>> = {
   "Connect any Agent Client Protocol (ACP) CLI such as Antigravity (agy) and pick it when starting a new session.": "連接支援 ACP 的命令列代理（例如 Antigravity），即可在新對話中選擇代理與模型。",
   "Add ACP agent": "新增 ACP 代理",
   "Preset: agy (Antigravity)": "套用 Antigravity 預設",
+  "Preset: agy Turbo": "套用 agy Turbo 預設",
   "Display name": "顯示名稱",
   "Executable": "執行檔",
   "Arguments": "參數",

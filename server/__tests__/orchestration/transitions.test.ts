@@ -10,7 +10,7 @@ import { __resetEditionForTest, PERSONAL_EDITION } from "../../edition"
 import { installFakeEdition } from "../edition/fakeEdition"
 import { descriptorFor } from "../../../shared/session/agent-descriptors"
 import { dirs } from "../../dirs"
-import { readSessionConfig } from "../../lib/sessionConfigStore"
+import { readSessionConfig, updateSessionConfig } from "../../lib/sessionConfigStore"
 let previousConfigDir: string
 const mocks = vi.hoisted(() => ({ start: vi.fn(), running: false, missingShortcut: false, paths: new Map<string, string>() }))
 vi.mock("../../agents/runtimes", () => ({
@@ -38,6 +38,20 @@ describe("provider transition recovery", () => {
     expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6-sol", effort: "xhigh" }))
     expect(mocks.start.mock.calls[0][0].message).toContain("Current request: Review the changes")
     expect(await readSessionConfig("recovered.jsonl")).toMatchObject({ model: "gpt-6-sol", effort: "xhigh" })
+  })
+  it("carries the source session's stored permission mode into the handoff turn and destination config", async () => {
+    await updateSessionConfig("source.jsonl", () => ({ permissionMode: "bypassPermissions" }))
+    await transitionConversation(request(), { ...input(), model: "gpt-6-sol", effort: "high" })
+    expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({
+      model: "gpt-6-sol",
+      effort: "high",
+      permissions: { mode: "bypassPermissions" },
+    }))
+    expect(await readSessionConfig("recovered.jsonl")).toMatchObject({
+      model: "gpt-6-sol",
+      effort: "high",
+      permissionMode: "bypassPermissions",
+    })
   })
   it("stores provider defaults so the source composer's choices do not leak into the next send", async () => {
     await transitionConversation(request(), input())

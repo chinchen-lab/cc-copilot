@@ -19,7 +19,7 @@ const runtime = runtimeFor(kind)
 const startups = new Map<number, AbortController>()
 const readiness = new Map<number, { resolve: () => void; reject: (error: Error) => void }>()
 const answers = new Map<string, () => void>()
-const methods = new Set(["start", "send", "interrupt", "stop", "stopAll", "deleteSession", "respondToApproval", "respondToAllApprovals", "respondToPlan", "answerQuestion", "describeRuntime", "listModels", "liveUsageRecords", "fork", "shutdown", "snapshot", "commitAnswer"])
+const methods = new Set(["start", "send", "setPermissionMode", "interrupt", "stop", "stopAll", "deleteSession", "respondToApproval", "respondToAllApprovals", "respondToPlan", "answerQuestion", "describeRuntime", "listModels", "liveUsageRecords", "fork", "shutdown", "snapshot", "commitAnswer"])
 function send(message: unknown) { if (process.connected) process.send?.(message) }
 let skillRequestId = 0
 const skillRequests = new Map<number, { resolve: (value: string) => void; timer: ReturnType<typeof setTimeout> }>()
@@ -86,8 +86,12 @@ process.on("message", (message: unknown) => {
     }
     if (typeof args[0] === "string") watch(args[0])
     const operation = runtime[method as keyof typeof runtime]
-    if (typeof operation !== "function") throw new Error("Unsupported runtime operation")
+    if (typeof operation !== "function") {
+      if (method === "setPermissionMode") return false
+      throw new Error("Unsupported runtime operation")
+    }
     const result: unknown = await Reflect.apply(operation, runtime, args)
+    if (method === "setPermissionMode" && result) publishSnapshot()
     if (method === "deleteSession" || method === "stop") unwatch(String(args[0]))
     if (method === "stopAll" || method === "shutdown") for (const id of watched) unwatch(id)
     if (method === "answerQuestion" && isRecord(result)) {

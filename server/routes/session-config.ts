@@ -5,6 +5,7 @@ import { sendJson } from "../helpers"
 import { RouteError, sendError, ErrorCodes } from "../lib/routeError"
 import { isStoreFile } from "../lib/sessionConfigDir"
 import { readSessionConfig } from "../lib/sessionConfigStore"
+import { runtimeForSession } from "../agents/runtimes"
 import { sessionEffort, writeSessionConfig } from "../lib/sessionSettings"
 import { HttpBodyError, readJsonBody, type UseFn } from "../http"
 
@@ -124,7 +125,15 @@ export function registerSessionConfigRoutes(use: UseFn) {
         // Shallow merge; a field explicitly set to null is removed. `?fill`
         // sets only the fields nothing is stored for, as a client seeding a
         // session does, so a mode the server stored first stays.
-        return sendJson(res, 200, await writeSessionConfig(req, key, target === "project" ? null : target.sessionId, patch, { fill: url.searchParams.has("fill") }))
+        const updated = await writeSessionConfig(req, key, target === "project" ? null : target.sessionId, patch, { fill: url.searchParams.has("fill") })
+        if (target !== "project" && typeof patch.permissionMode === "string" && typeof updated.permissionMode === "string") {
+          try {
+            await runtimeForSession(target.sessionId)?.setPermissionMode?.(target.sessionId, updated.permissionMode)
+          } catch {
+            // Live permission sync is best-effort; the stored mode still applies on the next turn.
+          }
+        }
+        return sendJson(res, 200, updated)
       }
 
       next()

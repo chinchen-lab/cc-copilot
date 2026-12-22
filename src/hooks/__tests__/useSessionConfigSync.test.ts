@@ -381,15 +381,51 @@ describe("useSessionConfigSync", () => {
     rerender({ sessionKey: "b.jsonl", access: "view" })
     await waitFor(() => expect(onHydrate).toHaveBeenCalledWith({ model: "b-model" }))
 
-    mockFetch.mockResolvedValue({ model: "owner-model" })
+    mockFetch.mockResolvedValue({ model: "owner-model", permissionMode: "default" })
     rerender({ sessionKey: "a.jsonl", access: "view" })
-    await waitFor(() => expect(onHydrate).toHaveBeenCalledWith({ model: "owner-model" }))
+    await waitFor(() => expect(onHydrate).toHaveBeenCalledWith({ model: "owner-model", permissionMode: "default" }))
 
     rerender({ sessionKey: "a.jsonl", access: "own" })
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(4))
     await settle()
     expect(mockSave).not.toHaveBeenCalled()
     expect(mockSeed).not.toHaveBeenCalled()
+  })
+
+  it("seeds a missing permission mode when the owner opens a partial config", async () => {
+    mockFetch.mockResolvedValue({ model: "gemini-4-neon", effort: "high" })
+
+    const { result } = renderSync({ sessionKey: "partial.jsonl", access: "own" })
+
+    await waitFor(() => expect(mockSeed).toHaveBeenCalledWith("partial.jsonl", { permissionMode: "bypassPermissions" }))
+    await settle()
+    expect(result.current.values).toMatchObject({ model: "gemini-4-neon", effort: "high", permissionMode: "bypassPermissions" })
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it("re-reads when seeding a missing permission mode finds one the server stored first", async () => {
+    mockFetch.mockResolvedValueOnce({ model: "gemini-4-neon", effort: "high" })
+    mockSeed.mockResolvedValueOnce({ model: "gemini-4-neon", effort: "high", permissionMode: "default" })
+    mockFetch.mockResolvedValueOnce({ model: "gemini-4-neon", effort: "high", permissionMode: "default" })
+
+    const { result } = renderSync({ sessionKey: "partial-raced.jsonl", access: "own" })
+
+    await waitFor(() => expect(result.current.values.permissionMode).toBe("default"))
+    expect(mockSeed).toHaveBeenCalledWith("partial-raced.jsonl", { permissionMode: "bypassPermissions" })
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    await settle()
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it("does not seed a missing permission mode when a non-owner opens a partial config", async () => {
+    mockFetch.mockResolvedValue({ model: "gemini-4-neon", effort: "high" })
+
+    renderSync({ sessionKey: "partial-theirs.jsonl", access: "interact" })
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("partial-theirs.jsonl"))
+    await settle()
+    expect(mockSeed).not.toHaveBeenCalled()
+    expect(mockSave).not.toHaveBeenCalled()
   })
 
   it("re-hydrates when switching sessions, with one read per switch", async () => {

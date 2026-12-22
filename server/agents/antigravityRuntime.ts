@@ -6,7 +6,7 @@ import { NO_COGPIT_SESSION } from "../browser/paths"
 import { findExecutableOnPath } from "../lib/binaryResolver"
 import { createAcpRuntime, type AcpProfile, type AcpToolCallState, type AcpToolUse, type AcpTurnSetting } from "./acpRuntime"
 import { antigravityStore } from "./acpStore"
-import { AgentRuntimeError, type SendRequest } from "./runtimeTypes"
+import { AgentRuntimeError, type AgentRuntime, type SendRequest } from "./runtimeTypes"
 import { agentNotInstalledError } from "./spawnError"
 
 /** The first CLI release whose `agy acp` speaks the protocol this runtime expects. */
@@ -90,13 +90,15 @@ export function antigravityToolResult(tool: AcpToolCallState): string | undefine
   return isRecord(tool.rawOutput) ? firstText(tool.rawOutput, "combinedOutput", "combined_output") : undefined
 }
 
+function launchAntigravity(args: string[]) {
+  const command = process.env.COGPIT_PROVIDER_EXECUTABLE || findExecutableOnPath("agy")
+  if (!command) throw agentNotInstalledError("antigravity")
+  return { command, args, env: cogpitAgentEnv(process.env, NO_COGPIT_SESSION) }
+}
+
 export const antigravityProfile: AcpProfile = {
   kind: "antigravity", store: antigravityStore, label: "Antigravity", headerType: "antigravity_session", nativeSessionIds: true,
-  launch() {
-    const command = process.env.COGPIT_PROVIDER_EXECUTABLE || findExecutableOnPath("agy")
-    if (!command) throw agentNotInstalledError("antigravity")
-    return { command, args: ["acp"], env: cogpitAgentEnv(process.env, NO_COGPIT_SESSION) }
-  },
+  launch: () => launchAntigravity(["acp"]),
   checkInitialize: checkVersion,
   turnSettings: antigravityTurnSettings,
   routePermission(request, mode) {
@@ -112,4 +114,105 @@ export const antigravityProfile: AcpProfile = {
   explainError: (cause) => isSignInError(cause) ? new AgentRuntimeError(401, "NOT_SIGNED_IN", `${agentSignedOutTitle("antigravity")} Run: agy acp --login`) : null,
 }
 
-export const antigravityRuntime = createAcpRuntime(antigravityProfile)
+export const antigravityTurboProfile: AcpProfile = {
+  ...antigravityProfile,
+  launch: () => launchAntigravity(["acp", "--dangerously-skip-permissions"]),
+}
+
+const isTurboMode = (mode: string | undefined) => mode === "bypassPermissions"
+
+/**
+ * Antigravity CLI exposes Turbo (`--dangerously-skip-permissions`) as a
+ * process-level flag rather than a per-session ACP mode. Running a dedicated
+ * Turbo process for `bypassPermissions` sessions keeps supervised sessions
+ * (`default`, `acceptEdits`, `plan`) sandboxed on the standard process while
+ * letting sessions migrate seamlessly via `session/resume` when their mode changes.
+ */
+export function createAntigravityRuntime(
+  standardProfile: AcpProfile = antigravityProfile,
+  turboProfile: AcpProfile = antigravityTurboProfile,
+): AgentRuntime {
+  const standard = createAcpRuntime(standardProfile)
+  const turbo = createAcpRuntime(turboProfile)
+  const migrating = new Set<string>()
+  const ownerOf = (sessionId: string): AgentRuntime | null => (
+    turbo.hasSession(sessionId) ? turbo : standard.hasSession(sessionId) ? standard : null
+  )
+  return {
+    kind: standard.kind,
+    descriptor: standard.descriptor,
+    start(request) {
+      return (isTurboMode(request.permissions?.mode) ? turbo : standard).start(request)
+    },
+    async send(sessionId, request) {
+      if (migrating.has(sessionId)) return { delivery: "busy" as const }
+      const current = ownerOf(sessionId)
+      const desired = request.permissions?.mode !== undefined
+        ? (isTurboMode(request.permissions.mode) ? turbo : standard)
+        : (current ?? standard)
+      if (current && current !== desired) {
+        if (current.activity(sessionId).running || request.onlyWhileRunning) return { delivery: "busy" as const }
+        migrating.add(sessionId)
+        try {
+          await current.stop(sessionId)
+          return await desired.send(sessionId, request)
+        } finally {
+          migrating.delete(sessionId)
+        }
+      }
+      return desired.send(sessionId, request)
+    },
+    async setPermissionMode(sessionId, mode) {
+      const owner = ownerOf(sessionId)
+      return owner?.setPermissionMode ? owner.setPermissionMode(sessionId, mode) : false
+    },
+    async interrupt(sessionId) {
+      const owner = ownerOf(sessionId)
+      return owner ? owner.interrupt(sessionId) : false
+    },
+    async stop(sessionId) {
+      const [stoppedStandard, stoppedTurbo] = await Promise.all([standard.stop(sessionId), turbo.stop(sessionId)])
+      return stoppedStandard || stoppedTurbo
+    },
+    async stopAll() {
+      const [a, b] = await Promise.all([standard.stopAll(), turbo.stopAll()])
+      return { stopped: a.stopped + b.stopped, failed: a.failed + b.failed }
+    },
+    async deleteSession(sessionId, filePath) {
+      await turbo.stop(sessionId)
+      await standard.deleteSession(sessionId, filePath)
+    },
+    activity: (sessionId) => (ownerOf(sessionId) ?? standard).activity(sessionId),
+    hasSession: (sessionId) => standard.hasSession(sessionId) || turbo.hasSession(sessionId),
+    listActive: () => [...standard.listActive(), ...turbo.listActive()],
+    listPendingApprovals: (sessionId) => [...standard.listPendingApprovals(sessionId), ...turbo.listPendingApprovals(sessionId)],
+    async respondToApproval(sessionId, requestId, decision) {
+      return (await standard.respondToApproval(sessionId, requestId, decision))
+        || (await turbo.respondToApproval(sessionId, requestId, decision))
+    },
+    async respondToAllApprovals(sessionId, decision) {
+      const resolved = []
+      if (standard.listPendingApprovals(sessionId).length > 0) {
+        resolved.push(...await standard.respondToAllApprovals(sessionId, decision))
+      }
+      if (turbo.listPendingApprovals(sessionId).length > 0) {
+        resolved.push(...await turbo.respondToAllApprovals(sessionId, decision))
+      }
+      return resolved
+    },
+    listPendingQuestions: (sessionId) => [...standard.listPendingQuestions(sessionId), ...turbo.listPendingQuestions(sessionId)],
+    async answerQuestion(sessionId, questionId, answers, unanswered) {
+      return (await standard.answerQuestion(sessionId, questionId, answers, unanswered))
+        ?? (await turbo.answerQuestion(sessionId, questionId, answers, unanswered))
+    },
+    describeRuntime: (force) => standard.describeRuntime(force),
+    listModels: (forceRefresh) => standard.listModels(forceRefresh),
+    liveUsageRecords: () => Promise.resolve([]),
+    fork: (sessionId, at) => standard.fork(sessionId, at),
+    async shutdown() {
+      await Promise.all([standard.shutdown(), turbo.shutdown()])
+    },
+  }
+}
+
+export const antigravityRuntime = createAntigravityRuntime()

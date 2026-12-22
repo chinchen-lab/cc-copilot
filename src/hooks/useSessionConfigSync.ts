@@ -87,8 +87,9 @@ export interface SessionConfigSync {
  * the user changed that the server has not been sent yet. While the user may
  * write, each change they make is saved back, field by field. A session with
  * nothing stored yet is seeded with the current values once it is writable;
- * the permission mode only by its owner. A seed fills only the fields the
- * server still holds nothing for, and what it holds instead is read back.
+ * the permission mode only by its owner (including when a partial config was
+ * stored without one). A seed fills only the fields the server still holds
+ * nothing for, and what it holds instead is read back.
  */
 export function useSessionConfigSync({
   sessionKey,
@@ -160,9 +161,23 @@ export function useSessionConfigSync({
       const next = { ...stored, ...fieldsOf(current, kept) }
       if (!saved || changedFields(current, next).length > 0) {
         onHydrateRef.current({ ...config, ...fieldsOf(current, kept) })
+        // Keep the ref aligned with the state queued by onHydrate so an
+        // immediate follow-up read (e.g. after seeding) does not treat the
+        // pre-hydration values as a user edit.
+        valuesRef.current = next
       }
       savedRef.current = { key, values: stored }
       setConfirmed({ key, values: stored })
+      if (
+        config.permissionMode === undefined
+        && !kept.includes("permissionMode")
+        && accessRef.current === "own"
+        && stored.permissionMode
+      ) {
+        void seedSessionConfig(key, { permissionMode: stored.permissionMode }).then((seededConfig) => {
+          if (seededConfig && reading === readsRef.current && seededConfig.permissionMode !== stored.permissionMode) read(key)
+        })
+      }
       save(key, next)
     })
   }, [save])

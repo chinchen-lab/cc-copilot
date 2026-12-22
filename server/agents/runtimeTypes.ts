@@ -238,6 +238,8 @@ export interface AgentRuntime {
   start(req: StartSessionRequest): Promise<StartedSession>
   /** Deliver a message, resuming the session first when it is not live. */
   send(sessionId: string, req: SendRequest): Promise<SendOutcome>
+  /** Update a live session's permission mode mid-turn and re-evaluate pending approvals, if supported. */
+  setPermissionMode?(sessionId: string, mode: string): Promise<boolean>
   waitForCompletion?(sessionId: string, turnId: string): Promise<TurnResult>
   /** Stop the turn in flight, keeping the session. False when none was. */
   interrupt(sessionId: string): Promise<boolean>

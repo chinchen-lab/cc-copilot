@@ -523,6 +523,47 @@ describe("ConfigDialog categories", () => {
     })
     expect(await screen.findByText("Antigravity (agy)")).toBeInTheDocument()
   })
+
+  it("creates an ACP agent instance from the agy Turbo preset", async () => {
+    mocks.authFetch.mockClear()
+    const user = userEvent.setup()
+    let instances: Array<Record<string, unknown>> = []
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent-accounts/claude") return Promise.resolve({ ok: true, json: async () => ({ status: "missing" }) })
+      if (url === "/api/config") return Promise.resolve({ ok: true, json: async () => SAVED_CONFIG })
+      if (url === "/api/shares") return Promise.resolve({ ok: true, json: async () => [] })
+      if (url === "/api/slack") return Promise.resolve({ ok: true, json: async () => ({ available: false, bots: [], links: [] }) })
+      if (url === "/api/agent-check") return Promise.resolve({ ok: true, json: async () => ({ agents: [], checkedAt: "2026-11-04T00:00:00.000Z" }) })
+      if (url === "/api/agent-executable/claude") return Promise.resolve({ ok: true, json: async () => EXECUTABLE_REPORT })
+      if (url === "/api/provider-instances" && init?.method === "POST") {
+        const body = JSON.parse(init.body as string) as Record<string, unknown>
+        const created = { id: "agy-turbo", agent: body.agent, label: body.label, executable: body.executable, args: body.args, inheritHome: body.inheritHome, homeDir: "/tmp/p", createdAt: 1 }
+        instances = [created]
+        return Promise.resolve({ ok: true, json: async () => ({ instance: created }) })
+      }
+      if (url === "/api/provider-instances") return Promise.resolve({ ok: true, json: async () => ({ instances, administer: true }) })
+      throw new Error(`Unexpected request: ${url}`)
+    })
+
+    renderDialog()
+    await user.click(screen.getByRole("tab", { name: "ACP agents" }))
+    await user.click(screen.getByRole("button", { name: "Preset: agy Turbo" }))
+    await user.click(screen.getByRole("button", { name: "Add ACP agent" }))
+
+    await waitFor(() => {
+      const post = mocks.authFetch.mock.calls.find((call) => call[0] === "/api/provider-instances" && call[1]?.method === "POST")
+      expect(post).toBeTruthy()
+      expect(JSON.parse(post?.[1]?.body as string)).toEqual({
+        action: "create",
+        agent: "acp",
+        label: "Antigravity Turbo (agy)",
+        executable: "agy",
+        args: ["acp", "--dangerously-skip-permissions"],
+        inheritHome: true,
+      })
+    })
+    expect(await screen.findByText("Antigravity Turbo (agy)")).toBeInTheDocument()
+  })
 })
 
 describe("ConfigDialog agents section", () => {

@@ -76,10 +76,10 @@ export function ProviderInstancesSection({ disabled }: ProviderInstancesSectionP
     ? t("None configured")
     : t("{0} configured", { "0": String(instances.length) })
 
-  function applyAntigravityPreset() {
-    setLabel("Antigravity (agy)")
+  function applyAgyPreset(turbo = false) {
+    setLabel(turbo ? "Antigravity Turbo (agy)" : "Antigravity (agy)")
     setExecutable("agy")
-    setArgsText("acp")
+    setArgsText(turbo ? "acp --dangerously-skip-permissions" : "acp")
     setInheritHome(true)
     setError(null)
   }
@@ -276,11 +276,16 @@ export function ProviderInstancesSection({ disabled }: ProviderInstancesSectionP
 
         {canEdit && (
           <div className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">{t("Add ACP agent")}</span>
-              <Button type="button" size="xs" variant="secondary" onClick={applyAntigravityPreset}>
-                {t("Preset: agy (Antigravity)")}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="xs" variant="secondary" onClick={() => applyAgyPreset(false)}>
+                  {t("Preset: agy (Antigravity)")}
+                </Button>
+                <Button type="button" size="xs" variant="secondary" onClick={() => applyAgyPreset(true)}>
+                  {t("Preset: agy Turbo")}
+                </Button>
+              </div>
             </div>
 
             <Field>
