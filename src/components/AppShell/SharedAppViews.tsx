@@ -1,8 +1,9 @@
 import { useTranslation } from "@/hooks/useTranslation"
-import { lazy, Suspense, useState, type MutableRefObject } from "react"
+import { Suspense, useState, type MutableRefObject } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dashboard } from "@/components/Dashboard"
+import { MissionHome } from "@/components/home/MissionHome"
 import { SessionBrowser } from "@/components/session-browser"
 import { Spinner } from "@/components/ui/Spinner"
 import { useAppContext } from "@/contexts/AppContext"
@@ -12,8 +13,6 @@ import type { EditionMainView } from "@/edition/contract"
 import type { PendingSessionInfo, StartInStartFolder } from "@/components/session-browser/types"
 import type { useAppHandlers } from "@/hooks/useAppHandlers"
 import type { useSessionActions } from "@/hooks/useSessionActions"
-
-const MissionHome = lazy(() => import("@/components/home/MissionHome").then((module) => ({ default: module.MissionHome })))
 
 export function LazyViewFallback({ label }: { label: string }) {
   return (
@@ -116,28 +115,26 @@ export function MissionControlView({ navigation, showProjectHistory = false }: {
   const { state, config } = useAppContext()
   const [browsing, setBrowsing] = useState(false)
   return (
-    <Suspense fallback={<LazyViewFallback label={t("Loading Mission Control…")} />}>
-      <div className="motion-session-enter flex min-h-0 flex-1 flex-col">
-        {browsing || (showProjectHistory && state.dashboardProject) ? (
-          <>
-            <div className="px-4 pt-3">
-              <Button variant="ghost" size="sm" onClick={() => { navigation.onSelectProject(null); setBrowsing(false) }}>
-                <ArrowLeft data-icon="inline-start" /> {t(" Mission Control")}
-              </Button>
-            </div>
-            <ProjectDashboard navigation={navigation} />
-          </>
-        ) : (
-          <MissionHome
-            onOpenSession={navigation.actions.handleDashboardSelect}
-            onBrowseProjects={() => setBrowsing(true)}
-            onSelectProject={(dirName) => { navigation.onSelectProject(dirName); setBrowsing(true) }}
-            start={{ defaultAgentKind: config.defaultAgentKind, model: navigation.newSessionModel, onStart: navigation.onStartNewSessionWith }}
-            freshInstall={config.freshInstall}
-          />
-        )}
-      </div>
-    </Suspense>
+    <div className="motion-session-enter flex min-h-0 flex-1 flex-col">
+      {browsing || (showProjectHistory && state.dashboardProject) ? (
+        <>
+          <div className="px-4 pt-3">
+            <Button variant="ghost" size="sm" onClick={() => { navigation.onSelectProject(null); setBrowsing(false) }}>
+              <ArrowLeft data-icon="inline-start" /> {t(" Mission Control")}
+            </Button>
+          </div>
+          <ProjectDashboard navigation={navigation} />
+        </>
+      ) : (
+        <MissionHome
+          onOpenSession={navigation.actions.handleDashboardSelect}
+          onBrowseProjects={() => setBrowsing(true)}
+          onSelectProject={(dirName) => { navigation.onSelectProject(dirName); setBrowsing(true) }}
+          start={{ defaultAgentKind: config.defaultAgentKind, model: navigation.newSessionModel, onStart: navigation.onStartNewSessionWith }}
+          freshInstall={config.freshInstall}
+        />
+      )}
+    </div>
   )
 }
 

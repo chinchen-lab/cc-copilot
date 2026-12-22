@@ -239,6 +239,8 @@ function DesktopMainView({
     )
   }
 
+  if (view === "opening") return <LazyViewFallback label={t("Opening session…")} />
+
   return <MissionControlView navigation={navigation} showProjectHistory />
 }
 
@@ -297,6 +299,7 @@ export function DesktopWorkspace({
     mainView: state.mainView,
     hasSession: sessionId !== null,
     pendingDirName: state.pendingDirName,
+    openingFromUrl: sessionView.openingFromUrl,
     extensionViewAvailable: extensionView !== null,
   })
 
