@@ -181,7 +181,7 @@ function codexMonthlyUsage(raw: Record<string, unknown> | undefined): MonthlyUsa
   return { unit, used, limit, unlimited, utilization, resetsAt: codexResetTime(raw.resetsAt) }
 }
 
-/** Plan ids as Codex 0.167's `/status` names them; an id missing here is shown as it is. */
+/** Plan ids as Codex 0.179's `/status` names them; an id missing here is shown as it is. */
 const CODEX_PLAN_NAMES: Record<string, string> = {
   free: "Free",
   go: "Go",
@@ -194,6 +194,9 @@ const CODEX_PLAN_NAMES: Record<string, string> = {
   self_serve_business_prolite: "Business Premium",
   business: "Enterprise",
   ent26: "Enterprise",
+  hc_consumption: "Enterprise",
+  law: "Enterprise",
+  finserv: "Enterprise",
   enterprise: "Enterprise",
   enterprise_cbp_automation: "Enterprise (Automation)",
   enterprise_cbp_usage_based: "Enterprise",

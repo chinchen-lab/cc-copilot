@@ -80,6 +80,7 @@ function summarizeRequest(
     ...(request.description && { description: request.description }),
     ...(request.availableDecisions && { availableDecisions: request.availableDecisions }),
     ...(request.defaultToNo && { defaultToNo: true }),
+    ...(request.autoModeUnchecked && { autoModeUnchecked: true }),
     timestamp: request.timestamp,
   }
 }

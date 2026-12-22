@@ -76,7 +76,7 @@ export function PermissionRequestBar({ requests, responding, onRespond, onRespon
   const canAllowAlways = answerable && supportsDecision(current, "allow_always")
   const canDeny = answerable && supportsDecision(current, "deny")
   const canAllowAll = Boolean(onRespondAll) && remaining > 1
-    && requests.every((request) => !request.defaultToNo && supportsDecision(request, "allow"))
+    && requests.every((request) => !request.defaultToNo && !request.autoModeUnchecked && supportsDecision(request, "allow"))
   const approvalShortcuts = !current?.defaultToNo
 
   // Keyboard shortcuts:
@@ -122,6 +122,9 @@ export function PermissionRequestBar({ requests, responding, onRespond, onRespon
 
   return (
     <div className="motion-slide-down-in flex max-h-[min(24rem,50dvh)] min-w-0 flex-col border-b border-warning/20 bg-warning/5">
+      {current.autoModeUnchecked && (
+        <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">Auto mode couldn't check this one.</p>
+      )}
       <div className="min-h-0 overflow-y-auto overscroll-contain px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 items-start gap-2">
           <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning">
