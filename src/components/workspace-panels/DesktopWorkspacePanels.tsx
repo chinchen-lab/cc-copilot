@@ -218,18 +218,28 @@ export function DesktopWorkspacePanels({
   const group = useRef<GroupImperativeHandle | null>(null)
   const previousLayout = useRef<Record<string, number> | null>(null)
   const wasExpanded = useRef(expanded)
+  const pendingRestore = useRef(false)
   // Keep the split pane registered after its first use, so its host can retain visited tools.
   const [lastPanel, setLastPanel] = useState(activePanel)
   if (activePanel && activePanel !== lastPanel) setLastPanel(activePanel)
   const layoutPanel = activePanel ?? lastPanel
+  const hasActivePanel = activePanel !== null
 
   useLayoutEffect(() => {
     const previouslyExpanded = wasExpanded.current
     wasExpanded.current = expanded
-    if (previouslyExpanded && !expanded && previousLayout.current) {
-      group.current?.setLayout(previousLayout.current)
+    if (expanded) {
+      pendingRestore.current = false
+      return
     }
-  }, [expanded])
+    if (previouslyExpanded) {
+      pendingRestore.current = previousLayout.current !== null
+    }
+    if (pendingRestore.current && hasActivePanel) {
+      pendingRestore.current = false
+      if (previousLayout.current) group.current?.setLayout(previousLayout.current)
+    }
+  }, [expanded, hasActivePanel])
 
   return (
     <ResizablePanelGroup
@@ -237,7 +247,15 @@ export function DesktopWorkspacePanels({
       disabled={expanded || !activePanel}
       orientation="horizontal"
       onLayoutChanged={(layout) => {
-        if (!expanded && !wasExpanded.current && activePanel) previousLayout.current = layout
+        if (
+          !expanded
+          && !wasExpanded.current
+          && !pendingRestore.current
+          && activePanel
+          && (layout["workspace-main"] ?? 0) > 0
+        ) {
+          previousLayout.current = layout
+        }
       }}
       className={cn("min-h-0 min-w-0 w-auto flex-1", !activePanel && "[&>#workspace-main]:grow!")}
     >

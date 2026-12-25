@@ -167,6 +167,10 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   private placement: "top" | "bottom" | null = null
   private lastScrollTop = 0
   private ownScrollTop: number | null = null
+  /** Set while the scroller has no visible layout box (`hidden` / `display: none` or 0-width pane). */
+  private hidden = false
+  /** Pre-hide `scrollTop` kept across `display: none`, which resets the browser's `scrollTop` to 0. */
+  private savedScrollTop: number | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   /** Runs out when needed history has not arrived in time; see `historyLate`. */
   private lateTimer: ReturnType<typeof setTimeout> | null = null
@@ -193,7 +197,11 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     this.detachScroller = null
     this.scroller = el
     this.scrollerRef.current = el
-    if (!el) return
+    if (!el) {
+      this.hidden = false
+      this.savedScrollTop = null
+      return
+    }
     this.lastScrollTop = el.scrollTop
     this.ensureObserver()?.observe(el)
     this.detachScroller = this.listen(el)
@@ -312,6 +320,9 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
       const selection = document.getSelection()
       this.setPins("selection", selection && selection.rangeCount > 0 ? this.rowKeysOf([selection.anchorNode, selection.focusNode]) : [])
     }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && this.hidden && this.input) this.layoutPass(false)
+    }
 
     el.addEventListener("scroll", onScroll, { passive: true })
     el.addEventListener("wheel", onWheel, { passive: true })
@@ -326,6 +337,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     document.addEventListener("pointerup", onPointerUp)
     document.addEventListener("pointercancel", onPointerUp)
     document.addEventListener("selectionchange", onSelectionChange)
+    document.addEventListener("visibilitychange", onVisibilityChange)
     return () => {
       el.removeEventListener("scroll", onScroll)
       el.removeEventListener("wheel", onWheel)
@@ -340,6 +352,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
       document.removeEventListener("pointerup", onPointerUp)
       document.removeEventListener("pointercancel", onPointerUp)
       document.removeEventListener("selectionchange", onSelectionChange)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
       this.observer?.unobserve(el)
       if (this.idleTimer) clearTimeout(this.idleTimer)
       this.idleTimer = null
@@ -350,6 +363,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   private detachList(): void {
     this.endNavigation(false)
     this.anchor = null
+    this.savedScrollTop = null
     this.renderedTops = new Map()
     this.pins.clear()
     this.range = null
@@ -418,6 +432,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     this.topOnNextSession = false
     this.endNavigation(false)
     this.anchor = null
+    this.savedScrollTop = null
     this.liveHeights.clear()
     for (const key of this.rowRefs.keys()) if (!this.rowEls.has(key)) this.rowRefs.delete(key)
     this.renderedTops = new Map()
@@ -438,6 +453,32 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
 
   // ── Layout pass ────────────────────────────────────────────────────────────
 
+  /** True while the scroller has no visible layout box (`hidden` / `display: none` or a 0-width split pane). */
+  private isHidden(): boolean {
+    const scroller = this.scroller
+    if (!scroller) return false
+    if (scroller.clientHeight <= 0) return true
+    return scroller.clientWidth <= 0 && scroller.getBoundingClientRect().height > 0
+  }
+
+  /**
+   * Freezes measurements and scroll writes while hidden so zeroed rects never
+   * poison the height caches, wipe the anchor or blow up spacers.
+   */
+  private suspendHidden(): boolean {
+    if (!this.isHidden()) return false
+    if (!this.hidden) {
+      this.hidden = true
+      this.savedScrollTop = this.lastScrollTop
+    }
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+    this.resetHistoryClock()
+    return true
+  }
+
   /**
    * Runs after every commit and resize: measure, keep the anchor (or the
    * bottom) in place, then re-plan the range. A resize re-plans at once only
@@ -447,6 +488,13 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   private layoutPass(fromCommit: boolean): void {
     const scroller = this.scroller
     if (!scroller || !this.input) return
+    if (this.suspendHidden()) return
+    const recovering = this.hidden
+    const savedScrollTop = this.savedScrollTop
+    if (recovering) {
+      this.hidden = false
+      this.savedScrollTop = null
+    }
     // Only a commit has the plan's rows in the DOM; a pass before React renders them must leave the flag for it.
     const newPlan = fromCommit && this.appliedPlanVersion !== this.planVersion
     if (fromCommit) this.appliedPlanVersion = this.planVersion
@@ -460,16 +508,20 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
       this.pinToBottom()
     } else {
       const navigating = this.navigation !== null
-      if (navigating) this.landNavigation()
-      else if (!this.keepAnchor() && newPlan) this.placeFirstRow()
+      if (navigating) {
+        this.landNavigation()
+      } else {
+        if (recovering && savedScrollTop !== null) this.writeScrollTop(savedScrollTop)
+        if (!this.keepAnchor() && newPlan) this.placeFirstRow()
+      }
       this.measureRows()
     }
 
     this.trimExcessNearView()
-    if (fromCommit || this.replanPending || !this.viewportCovered()) this.replan()
+    if (fromCommit || recovering || this.replanPending || !this.viewportCovered()) this.replan()
     else this.replanPending = true
     this.recordAnchor()
-    this.updateWindows(fromCommit)
+    this.updateWindows(fromCommit || recovering)
     this.updateIndicators()
     this.maybeLoadOlder()
     this.notifyViewport()
@@ -479,7 +531,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     const scroller = this.scroller!
     const list = this.list
     const expandAll = this.input?.expandAll ?? false
-    if (list) {
+    if (list && list.clientWidth > 0) {
       const bucket = widthBucket(list.clientWidth)
       if (bucket !== this.bucket) {
         this.bucket = bucket
@@ -668,7 +720,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
       navigation.framesLeft--
       navigation.retry ??= requestAnimationFrame(() => {
         navigation.retry = null
-        if (this.navigation === navigation && this.scroller) this.landNavigation()
+        if (this.navigation === navigation && this.scroller && !this.suspendHidden()) this.landNavigation()
       })
       return
     }
@@ -772,7 +824,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   private replan(): void {
     this.replanPending = false
     const scroller = this.scroller
-    if (!scroller) return
+    if (!scroller || this.suspendHidden()) return
     const n = this.keys.length
     if (n === 0) {
       this.range = null
@@ -850,7 +902,14 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
 
   private onScroll(): void {
     const scroller = this.scroller
-    if (!scroller) return
+    if (!scroller || this.suspendHidden()) return
+    // When `display: none` lifts, browsers can deliver a scroll event at 0
+    // before ResizeObserver fires; recover layout first so that reset-to-0 is
+    // not mistaken for the reader scrolling up.
+    if (this.hidden) {
+      this.layoutPass(false)
+      return
+    }
     const current = scroller.scrollTop
     const own = this.ownScrollTop !== null && Math.abs(current - this.ownScrollTop) < 1
     this.ownScrollTop = null
@@ -885,7 +944,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     } else if (!previous.following && this.follow.following) {
       this.anchor = null
       this.setPins("activation", [])
-      if (this.scroller && this.input) {
+      if (this.scroller && this.input && !this.suspendHidden()) {
         this.pinToBottom()
         this.replan()
       }
@@ -931,6 +990,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   /** Puts the slack back to its estimate where nobody can see it move. */
   private onIdle(): void {
     const scroller = this.scroller
+    if (scroller && this.suspendHidden()) return
     this.dispatch({
       type: "idle",
       distanceToBottom: scroller ? this.distanceToBottom() : Infinity,
@@ -1042,7 +1102,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
 
   attachWindow = (blockWindow: BlockWindow): (() => void) => {
     this.windows.add(blockWindow)
-    if (this.scroller && this.input) blockWindow.update(this.windowViewport(), true)
+    if (this.scroller && this.input && !this.suspendHidden()) blockWindow.update(this.windowViewport(), true)
     return () => this.windows.delete(blockWindow)
   }
 
@@ -1057,7 +1117,10 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
     return this.scroller.scrollTop - this.geometry()[index]
   }
 
-  viewportHeight = (): number => this.scroller?.clientHeight ?? window.innerHeight
+  viewportHeight = (): number => {
+    const height = this.scroller?.clientHeight
+    return height && height > 0 ? height : window.innerHeight
+  }
 
   layoutKey = (): string => `${this.bucket}|${this.input?.expandAll ? 1 : 0}`
 
@@ -1096,7 +1159,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
       this.placement = null
       this.navigation = { key: turnKey, align: opts.align ?? "start", target: opts.target, resolve, framesLeft: TARGET_RETRY_FRAMES, retry: null }
       this.setPins("navigation", [turnKey])
-      if (this.rowEls.has(turnKey)) {
+      if (this.rowEls.has(turnKey) && !this.suspendHidden()) {
         this.landNavigation()
         this.measureRows()
         this.replan()
@@ -1109,7 +1172,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   scrollToBottom = (): void => {
     this.clearUserAnchors()
     this.dispatch({ type: "resume" })
-    if (this.scroller && this.input) this.pinToBottom()
+    if (this.scroller && this.input && !this.suspendHidden()) this.pinToBottom()
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -1120,6 +1183,7 @@ export class TimelineScrollController implements TimelineHandle, BlockWindowHost
   getViewport = (): TimelineViewport => {
     const scroller = this.scroller
     if (!scroller) return { firstVisibleKey: null, atBottom: true }
+    if (this.hidden || this.isHidden()) return { firstVisibleKey: null, atBottom: this.follow.following }
     const line = scroller.scrollTop + this.viewTopOffset()
     let firstVisibleKey: string | null = null
     if (this.keys.length > 0) {

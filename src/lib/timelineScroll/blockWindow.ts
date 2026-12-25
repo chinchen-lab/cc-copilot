@@ -201,7 +201,7 @@ export class BlockWindow {
    */
   update(viewport: WindowViewport, measure: boolean): void {
     const container = this.container
-    if (!container || this.keys.length === 0) return
+    if (!container || this.keys.length === 0 || viewport.height <= 0) return
     if (!measure && this.coversBand(viewport)) return
     if (this.syncLayout()) this.rebuildHeights()
     const containerTop = container.getBoundingClientRect().top

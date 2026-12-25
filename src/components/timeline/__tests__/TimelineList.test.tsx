@@ -43,10 +43,13 @@ const blockHeights = new Map<string, number>()
 let blockSize = BLOCK
 let rawScrollTop = 0
 let scroller: HTMLElement | null = null
+let scrollerHidden = false
+let scrollerZeroWidth = false
 const writes: number[] = []
 let resizeCallback: ResizeObserverCallback | null = null
 
 function heightOf(el: Element): number {
+  if (scrollerHidden) return 0
   if (!(el instanceof HTMLElement)) return 0
   if (el.dataset.block) return blockHeights.get(el.dataset.block) ?? blockSize
   if (el.classList.contains("absolute")) return 0
@@ -57,6 +60,7 @@ function heightOf(el: Element): number {
 }
 
 function offsetIn(el: Element, ancestor: Element): number {
+  if (scrollerHidden) return 0
   let offset = 0
   let node: Element = el
   while (node !== ancestor && node.parentElement) {
@@ -67,8 +71,8 @@ function offsetIn(el: Element, ancestor: Element): number {
 }
 
 const isScroller = (el: Element) => el === scroller
-const maxScroll = () => Math.max(0, heightOf(scroller!) - VIEWPORT)
-const scrollTop = () => Math.min(rawScrollTop, maxScroll())
+const maxScroll = () => (scrollerHidden ? 0 : Math.max(0, heightOf(scroller!) - VIEWPORT))
+const scrollTop = () => (scrollerHidden ? 0 : Math.min(rawScrollTop, maxScroll()))
 
 const originals = new Map<string, PropertyDescriptor | undefined>()
 function patch(name: string, descriptor: PropertyDescriptor) {
@@ -80,6 +84,8 @@ beforeEach(() => {
   blockHeights.clear()
   blockSize = BLOCK
   rawScrollTop = 0
+  scrollerHidden = false
+  scrollerZeroWidth = false
   writes.length = 0
   selection.activeTurnIndex = null
   selection.activeToolCallId = null
@@ -90,17 +96,21 @@ beforeEach(() => {
     set(this: Element, value: number) {
       if (!isScroller(this)) return
       writes.push(value)
-      rawScrollTop = Math.max(0, value)
+      rawScrollTop = scrollerHidden ? 0 : Math.max(0, value)
     },
   })
   patch("scrollHeight", { get(this: Element) { return isScroller(this) ? heightOf(this) : 0 } })
-  patch("clientHeight", { get(this: Element) { return isScroller(this) ? VIEWPORT : heightOf(this) } })
-  patch("clientWidth", { get() { return 800 } })
+  patch("clientHeight", { get(this: Element) { return scrollerHidden ? 0 : isScroller(this) ? VIEWPORT : heightOf(this) } })
+  patch("clientWidth", { get() { return scrollerHidden || scrollerZeroWidth ? 0 : 800 } })
   patch("getBoundingClientRect", {
     value(this: Element) {
+      if (scrollerHidden) {
+        return { top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON() {} }
+      }
+      const width = scrollerZeroWidth ? 0 : 800
       const top = isScroller(this) ? 0 : scroller && scroller.contains(this) ? offsetIn(this, scroller) - scrollTop() : 0
       const height = isScroller(this) ? VIEWPORT : heightOf(this)
-      return { top, bottom: top + height, height, left: 0, right: 800, width: 800, x: 0, y: top, toJSON() {} }
+      return { top, bottom: top + height, height, left: 0, right: width, width, x: 0, y: top, toJSON() {} }
     },
   })
   vi.stubGlobal("ResizeObserver", class {
@@ -154,6 +164,7 @@ function Harness({ controller, turns, hasMore = false, onLoadMore, sessionChange
     <div ref={scrollerRef}>
       <div>
         {!hideList && <TimelineList
+          key={sessionChangeKey}
           rows={rows}
           turnCount={turns.length}
           controller={controller}
@@ -722,5 +733,119 @@ describe("TimelineList with the scroll engine", () => {
     userScrollTo(1000)
     expect(renderedKeys()).toContain("t195")
     expect(document.activeElement).toBe(row)
+  })
+
+  describe("hidden / collapsed scroller recovery (expanded workspace panel)", () => {
+    function hideScroller() {
+      scrollerHidden = true
+      // Browsers reset scrollTop to 0 when `hidden` (`display: none`) destroys the layout box.
+      rawScrollTop = 0
+      reported = 0
+      act(() => { resizeCallback?.([], {} as ResizeObserver) })
+    }
+
+    function showScroller(opts: { scrollBeforeResize?: boolean } = {}) {
+      scrollerHidden = false
+      if (opts.scrollBeforeResize) {
+        act(() => { scroller!.dispatchEvent(new Event("scroll")) })
+      }
+      act(() => { resizeCallback?.([], {} as ResizeObserver) })
+      flushScroll()
+    }
+
+    const visibleKeys = () => [...scroller!.querySelectorAll<HTMLElement>("[data-row-key]")]
+      .filter((row) => {
+        const rect = row.getBoundingClientRect()
+        return rect.bottom > 0 && rect.top < VIEWPORT
+      })
+      .map((row) => row.dataset.rowKey)
+
+    it("keeps following and never poisons heights when live turns arrive while hidden", () => {
+      vi.useFakeTimers()
+      const { rerender, controller } = mount({ turns: makeTurns(ids(0, 80)), sessionKey: "hidden-follow" })
+      expect(scrollTop()).toBe(maxScroll())
+      expect(visibleKeys()).toContain("t79")
+
+      hideScroller()
+      // Simulate a long stay while the agent streams multiple turns and idle timers elapse.
+      for (let count = 81; count <= 90; count++) {
+        rerender({ turns: makeTurns(ids(0, count)), sessionKey: "hidden-follow" })
+        act(() => { vi.advanceTimersByTime(500) })
+      }
+
+      showScroller()
+      expect(scrollTop()).toBe(maxScroll())
+      expect(visibleKeys()).toContain("t89")
+      expect(renderedKeys().length).toBeLessThan(30)
+      expect(controller.getIndicators()).toEqual({ canScrollDown: false })
+    })
+
+    it("ignores a reset-to-zero scroll event delivered before ResizeObserver on unhide", () => {
+      const { controller } = mount({ turns: makeTurns(ids(0, 80)), sessionKey: "hidden-scroll-first" })
+      expect(scrollTop()).toBe(maxScroll())
+
+      hideScroller()
+      showScroller({ scrollBeforeResize: true })
+
+      expect(scrollTop()).toBe(maxScroll())
+      expect(visibleKeys()).toContain("t79")
+      expect(controller.getIndicators()).toEqual({ canScrollDown: false })
+    })
+
+    it("preserves the reader's anchor and avoids bottomSlack blowup when hidden while scrolled up", () => {
+      vi.useFakeTimers()
+      const { rerender } = mount({ turns: makeTurns(ids(0, 80)), sessionKey: "hidden-scrolled-up" })
+      userScrollTo(scrollTop() - 3000)
+      const anchor = readFrom(`${renderedKeys()[6]}:a`, 15)
+      const beforeTop = viewportTopOf(anchor)
+      const beforeScroll = scrollTop()
+
+      hideScroller()
+      rerender({ turns: makeTurns(ids(0, 85)), sessionKey: "hidden-scrolled-up" })
+      act(() => { vi.advanceTimersByTime(500) })
+
+      showScroller()
+      expect(viewportTopOf(anchor)).toBeCloseTo(beforeTop)
+      expect(scrollTop()).toBeCloseTo(beforeScroll)
+      expect(visibleKeys().length).toBeGreaterThan(0)
+      const bottomSlackEl = scroller!.lastElementChild as HTMLElement
+      expect(parseFloat(bottomSlackEl.style.height) || 0).toBe(0)
+    })
+
+    it("recovers non-blank rows after a full session reload (remount) happens while hidden", () => {
+      const { rerender } = mount({ turns: makeTurns(ids(0, 80)), sessionKey: "hidden-reload", sessionChangeKey: 1 })
+      expect(visibleKeys()).toContain("t79")
+
+      hideScroller()
+      // SSE reset -> RELOAD_SESSION_CONTENT bumps sessionChangeKey, unmounting & remounting TimelineList while hidden.
+      rerender({ turns: makeTurns(ids(0, 82)), sessionKey: "hidden-reload", sessionChangeKey: 2 })
+
+      showScroller()
+      expect(scrollTop()).toBe(maxScroll())
+      expect(visibleKeys()).toContain("t81")
+      expect(renderedKeys().length).toBeLessThan(30)
+    })
+
+    it("stays suspended across an intermediate zero-width split-pane frame before width restores", () => {
+      const { rerender } = mount({ turns: makeTurns(ids(0, 60)), sessionKey: "hidden-zero-width" })
+
+      hideScroller()
+      // Frame 1 on un-expand: `hidden` lifts while the resizable panel is still at 0px width.
+      scrollerHidden = false
+      scrollerZeroWidth = true
+      act(() => { resizeCallback?.([], {} as ResizeObserver) })
+      rerender({ turns: makeTurns(ids(0, 62)), sessionKey: "hidden-zero-width" })
+
+      // Frame 2: split pane restores full width.
+      scrollerZeroWidth = false
+      act(() => { resizeCallback?.([], {} as ResizeObserver) })
+      flushScroll()
+
+      expect(scrollTop()).toBe(maxScroll())
+      // Unmeasured rows kept the measured 100px average (~5700px maxScroll) rather than being poisoned to 0px.
+      expect(scrollTop()).toBeGreaterThan(5000)
+      expect(visibleKeys()).toContain("t61")
+      expect(renderedKeys().length).toBeLessThan(30)
+    })
   })
 })

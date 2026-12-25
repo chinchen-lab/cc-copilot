@@ -263,4 +263,20 @@ describe("BlockWindow", () => {
     expect(windowCommitted).toHaveBeenCalledTimes(1)
   })
 
+  it("ignores updates while the viewport is hidden (height 0) so cached block heights and the plan are never poisoned", () => {
+    const { blockWindow, els, setBlockHeight } = mountedWindow()
+    const planBefore = blockWindow.getPlan()
+    const listener = vi.fn()
+    blockWindow.subscribe(listener)
+    for (const el of els) {
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(rect(0, 0))
+    }
+
+    blockWindow.update({ top: 0, height: 0 }, true)
+
+    expect(setBlockHeight).not.toHaveBeenCalled()
+    expect(listener).not.toHaveBeenCalled()
+    expect(blockWindow.getPlan()).toBe(planBefore)
+  })
+
 })

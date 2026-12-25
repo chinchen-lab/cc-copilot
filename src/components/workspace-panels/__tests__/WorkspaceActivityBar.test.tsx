@@ -508,6 +508,46 @@ describe("WorkspaceActivityBar", () => {
     expect(screen.getByRole("button", { name: "Count 1" })).toBeVisible()
   })
 
+  it("restores the pre-expand split layout even after closing an expanded panel and reopening it later", () => {
+    resizableMock.setLayout.mockClear()
+    function Layout() {
+      const [active, setActive] = useState<RegisteredWorkspacePanel | null>(panels[0])
+      const [expanded, setExpanded] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setActive(panels[0])}>Reopen panel</button>
+          <DesktopWorkspacePanels
+            panels={panels}
+            context={context}
+            activePanel={active}
+            expanded={expanded}
+            onToggleExpanded={() => setExpanded((value) => !value)}
+            services={{
+              projectFilesRoot: "/repo", projectFilesRequest: null, projectFilesNavigationRef: { current: null }, backgroundAgents: [],
+              searchInputRef: { current: null }, addProjectContext: vi.fn(), addComposerContext: vi.fn(), jumpToTurn: vi.fn(),
+              toggleServer: vi.fn(), serversChanged: vi.fn(), loadSession: vi.fn(),
+              worktrees: { worktrees: [], loading: false, refetch: vi.fn() },
+              worktreeDirName: "test", openWorktreeSession: vi.fn(),
+            }}
+            onClosePanel={() => {
+              setExpanded(false)
+              setActive(null)
+            }}
+          >
+            <main>Main</main>
+          </DesktopWorkspacePanels>
+        </>
+      )
+    }
+    render(<Layout />)
+    fireEvent.click(screen.getByRole("button", { name: "Expand panel" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }))
+    expect(resizableMock.setLayout).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen panel" }))
+    expect(resizableMock.setLayout).toHaveBeenLastCalledWith({ "workspace-main": 55, "workspace-panel": 45 })
+  })
+
   it("offers no expand button when there is no active panel", () => {
     render(
       <DesktopWorkspacePanels
