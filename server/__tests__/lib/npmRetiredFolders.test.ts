@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, normalize, resolve } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import {
@@ -19,7 +19,9 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe("npmRetiredPath", () => {
   it("names the folder the way npm's arborist does", () => {
     // Value computed with @npmcli/arborist/lib/retire-path.js.
-    expect(npmRetiredPath("/usr/lib/node_modules/@openai/codex")).toBe("/usr/lib/node_modules/@openai/.codex-XCNbUSl9")
+    expect(npmRetiredPath("/usr/lib/node_modules/@openai/codex")).toBe(
+      resolve("/usr/lib/node_modules/@openai/.codex-XCNbUSl9"),
+    )
   })
 })
 
@@ -35,17 +37,17 @@ describe("npmPackageDirsForBinary", () => {
     expect(npmPackageDirsForBinary(
       ["/usr/bin/codex", "/usr/lib/node_modules/@openai/codex/bin/codex.js"],
       "@openai/codex",
-    )).toContain("/usr/lib/node_modules/@openai/codex")
+    )).toContain(normalize("/usr/lib/node_modules/@openai/codex"))
 
     expect(npmPackageDirsForBinary(
       ["/opt/node/bin/codex"],
       "@openai/codex",
-    )).toContain("/opt/node/lib/node_modules/@openai/codex")
+    )).toContain(normalize("/opt/node/lib/node_modules/@openai/codex"))
   })
 
   it("does not match a package whose name only starts the same", () => {
     expect(npmPackageDirsForBinary(["/usr/lib/node_modules/@openai/codex-sdk/x.js"], "@openai/codex"))
-      .not.toContain("/usr/lib/node_modules/@openai/codex")
+      .not.toContain(normalize("/usr/lib/node_modules/@openai/codex"))
   })
 
   it("rejects empty or traversal package names", () => {

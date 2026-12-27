@@ -948,22 +948,6 @@ html[data-festive="new-year"] [data-festive-batch-progress] span[data-segment-do
   .festive-fw-streak,
   .festive-fw-flash,
   .festive-fw-bloom,
-  .festive-dial-ring,
-  .festive-dial-sweep,
-  .festive-charge-bar-1,
-  .festive-charge-bar-2,
-  .festive-charge-bar-3,
-  .festive-ignition-spark-1,
-  .festive-ignition-spark-2,
-  .festive-ignition-spark-3,
-  .festive-pulse-ring,
-  .festive-vernier-sweep {
-    will-change: auto;
-  }
-
-  .festive-fw-streak,
-  .festive-fw-flash,
-  .festive-fw-bloom,
   .festive-countdown-pulse,
   .festive-dial-ring,
   .festive-dial-sweep,
@@ -983,6 +967,7 @@ html[data-festive="new-year"] [data-festive-batch-progress] span[data-segment-do
   .festive-monogram-in,
   html[data-festive="new-year"] [data-festive-composer="default"]::before,
   html[data-festive="new-year"] [data-festive-batch-progress] span {
+    will-change: auto;
     animation: none !important;
     transform: none !important;
   }

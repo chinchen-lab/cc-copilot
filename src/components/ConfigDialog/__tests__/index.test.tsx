@@ -443,7 +443,8 @@ describe("ConfigDialog categories", () => {
     expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({
       editorApp: "my-editor", agentExecutable: { source: "bundled" }, networkAccess: true, networkPassword: "secret",
     })
-  })
+    // Eight sequential userEvent interactions across three tabs can exceed 5s under CI coverage.
+  }, 15_000)
 
   it("translates category tabs and retains the selected category during language changes", async () => {
     mockConfig()

@@ -22,7 +22,8 @@ import {
 } from "./BuiltInPanelServices"
 import { PanelChromeProvider, type PanelCloseGuard } from "./PanelChromeContext"
 import { availableWorkspacePanels, WorkspacePanelHost } from "./WorkspaceActivityBar"
-import { orderWorkspaceStripPanels, panelShortcutLabel } from "./workspacePanelMeta"
+import { orderWorkspaceStripPanels } from "./workspacePanelMeta"
+import { WorkspacePanelTooltipContent, resolveWorkspacePanelDisplay } from "./WorkspacePanelTooltipContent"
 
 interface DesktopWorkspacePanelsProps {
   children: ReactNode
@@ -100,10 +101,7 @@ function WorkspacePanelStrip({
       >
         {ordered.map((panel) => {
           const selected = panel.id === activePanel.id
-          const Indicator = panel.indicator
-          const badge = panel.badge?.(context)
-          const shortcut = panelShortcutLabel(panel.id)
-          const label = t(panel.title)
+          const { Indicator, badge, shortcut, label } = resolveWorkspacePanelDisplay(panel, context, t)
           return (
             <Tooltip key={panel.id}>
               <TooltipTrigger
@@ -146,15 +144,7 @@ function WorkspacePanelStrip({
                   )
                 )}
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="flex items-center gap-1.5">
-                <span>{label}</span>
-                {badge !== null && badge !== undefined && (
-                  <span className="tabular-nums text-muted-foreground">({badge})</span>
-                )}
-                {shortcut && (
-                  <span className="font-mono text-[11px] text-muted-foreground">{shortcut}</span>
-                )}
-              </TooltipContent>
+              <WorkspacePanelTooltipContent label={label} badge={badge} shortcut={shortcut} />
             </Tooltip>
           )
         })}
