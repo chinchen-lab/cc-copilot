@@ -5,7 +5,7 @@
 @import "tw-animate-css";
 
 @import "../packages/plugin-ui/theme.css";
-@import "./styles/christmasTheme.css";
+@import "./styles/newYearTheme.css";
 
 :root {
   --chat-width: 56rem;

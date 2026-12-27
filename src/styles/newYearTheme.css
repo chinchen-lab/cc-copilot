@@ -1,0 +1,1008 @@
+/*
+ * Obsidian & Champagne Gold 2027 edition activated via `html[data-festive="new-year"]`.
+ * Pure monochrome black-gold (dark) & ivory-gold (light) architectural aesthetic:
+ * precision chronometer ruler ticks, 4-corner L-brackets (┌ ┐ └ ┘), live 2027 countdown
+ * dial, sparse outer-gutter ascending firework launch trails, compact countdown-charge
+ * status gauge, and in-place geometric firework bloom on completion. Zero text occlusion,
+ * instant 100% revert when toggled off.
+ */
+
+html[data-festive="new-year"],
+html.dark[data-festive="new-year"] .theme-scope:not(.dark),
+html.dark[data-festive="new-year"] .color-scheme-inverse:not(.theme-scope *),
+html[data-festive="new-year"] .theme-scope.dark .color-scheme-inverse {
+  --festive-gold-deep: #8c5e08;
+  --festive-gold: #b88416;
+  --festive-gold-bright: #daa426;
+  --festive-gold-soft: color-mix(in oklab, #c9941e 11%, transparent);
+  --festive-gold-border: color-mix(in oklab, #b88416 40%, var(--border));
+  --festive-gold-border-strong: color-mix(in oklab, #b88416 68%, var(--border));
+  --festive-glow-gold: rgba(196, 144, 28, 0.34);
+  --festive-glow-ambient: rgba(218, 164, 38, 0.11);
+  --festive-hairline: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(184, 132, 22, 0.55) 18%,
+    #daa426 50%,
+    rgba(184, 132, 22, 0.55) 82%,
+    transparent 100%
+  );
+  --festive-scan-beam: linear-gradient(
+    90deg,
+    rgba(184, 132, 22, 0.32) 0%,
+    rgba(184, 132, 22, 0.52) 32%,
+    #e8b83c 50%,
+    rgba(184, 132, 22, 0.52) 68%,
+    rgba(184, 132, 22, 0.32) 100%
+  );
+  --festive-table-rail: linear-gradient(
+    90deg,
+    #b88416 0%,
+    #e2b238 50%,
+    #b88416 100%
+  );
+  --festive-table-head-solid: color-mix(in oklab, #c9941e 8.5%, var(--canvas));
+  --festive-table-head-bg: linear-gradient(
+    180deg,
+    color-mix(in oklab, #c9941e 10%, var(--canvas)) 0%,
+    color-mix(in oklab, #c9941e 5.5%, var(--canvas)) 100%
+  );
+  --festive-table-odd-bg: var(--canvas);
+  --festive-table-zebra-bg: color-mix(in oklab, #c9941e 3.2%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #daa426 10%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #b88416 16%, var(--border));
+  --festive-code-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #c9941e 7%, var(--muted)) 0%,
+    var(--muted) 72%
+  );
+  --festive-bubble-border: rgba(184, 132, 22, 0.52);
+  --festive-top-wash: linear-gradient(
+    180deg,
+    rgba(218, 164, 38, 0.085) 0%,
+    transparent 100%
+  );
+  --festive-sidebar-wash: linear-gradient(
+    180deg,
+    rgba(184, 132, 22, 0.065) 0%,
+    transparent 180px
+  );
+  --festive-gauge-bg: linear-gradient(
+    90deg,
+    rgba(184, 132, 22, 0.08) 0%,
+    rgba(218, 164, 38, 0.13) 50%,
+    rgba(184, 132, 22, 0.08) 100%
+  );
+  /* Crisp architectural diamond index for first table column */
+  --festive-diamond-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M6 1L11 6L6 11L1 6Z' stroke='%23b88416' stroke-width='1.2'/%3E%3Cpath d='M6 3.5L8.5 6L6 8.5L3.5 6Z' fill='%23b88416'/%3E%3C/svg%3E");
+  /* Precision architectural corner bracket for last table column & code headers */
+  --festive-corner-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3 2H12V11' stroke='%23b88416' stroke-opacity='0.82' stroke-width='1.3' stroke-linecap='square'/%3E%3Ccircle cx='9' cy='5' r='1' fill='%23daa426'/%3E%3C/svg%3E");
+  --festive-code-notch-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2 10V2H10' stroke='%23b88416' stroke-width='1.4' stroke-linecap='square'/%3E%3C/svg%3E");
+  /* Precision chronometer diamond reticle for horizontal rules */
+  --festive-hr-reticle-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 16' fill='none'%3E%3Cline x1='3' y1='8' x2='10' y2='8' stroke='%23b88416' stroke-width='1.1'/%3E%3Cline x1='26' y1='8' x2='33' y2='8' stroke='%23b88416' stroke-width='1.1'/%3E%3Cpath d='M18 2.5L23.5 8L18 13.5L12.5 8Z' stroke='%23b88416' stroke-width='1.2'/%3E%3Ccircle cx='18' cy='8' r='1.7' fill='%23daa426'/%3E%3C/svg%3E");
+}
+
+html.dark[data-festive="new-year"],
+html[data-festive="new-year"] .theme-scope.dark,
+html[data-festive="new-year"]:not(.dark) .color-scheme-inverse:not(.theme-scope *),
+html[data-festive="new-year"] .theme-scope:not(.dark) .color-scheme-inverse {
+  --festive-gold-deep: #f2cf78;
+  --festive-gold: #d9ac47;
+  --festive-gold-bright: #fce49c;
+  --festive-gold-soft: color-mix(in oklab, #e8bf5e 14%, transparent);
+  --festive-gold-border: color-mix(in oklab, #d9ac47 38%, var(--border));
+  --festive-gold-border-strong: color-mix(in oklab, #fce49c 62%, var(--border));
+  --festive-glow-gold: rgba(252, 228, 156, 0.48);
+  --festive-glow-ambient: rgba(232, 191, 94, 0.14);
+  --festive-hairline: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 172, 71, 0.48) 18%,
+    #fce49c 50%,
+    rgba(217, 172, 71, 0.48) 82%,
+    transparent 100%
+  );
+  --festive-scan-beam: linear-gradient(
+    90deg,
+    rgba(217, 172, 71, 0.25) 0%,
+    rgba(217, 172, 71, 0.58) 34%,
+    #fff0be 50%,
+    rgba(217, 172, 71, 0.58) 66%,
+    rgba(217, 172, 71, 0.25) 100%
+  );
+  --festive-table-rail: linear-gradient(
+    90deg,
+    #b98a2c 0%,
+    #fce49c 50%,
+    #b98a2c 100%
+  );
+  --festive-table-head-solid: color-mix(in oklab, #d9ac47 13%, var(--canvas));
+  --festive-table-head-bg: linear-gradient(
+    180deg,
+    color-mix(in oklab, #d9ac47 15%, var(--canvas)) 0%,
+    color-mix(in oklab, #d9ac47 7.5%, var(--canvas)) 100%
+  );
+  --festive-table-odd-bg: var(--canvas);
+  --festive-table-zebra-bg: color-mix(in oklab, #d9ac47 4.8%, var(--canvas));
+  --festive-table-hover-bg: color-mix(in oklab, #fce49c 10%, var(--canvas));
+  --festive-table-divider: color-mix(in oklab, #d9ac47 18%, var(--border));
+  --festive-code-head-bg: linear-gradient(
+    90deg,
+    color-mix(in oklab, #d9ac47 10%, var(--muted)) 0%,
+    var(--muted) 72%
+  );
+  --festive-bubble-border: rgba(242, 207, 120, 0.44);
+  --festive-top-wash: linear-gradient(
+    180deg,
+    rgba(242, 207, 120, 0.1) 0%,
+    transparent 100%
+  );
+  --festive-sidebar-wash: linear-gradient(
+    180deg,
+    rgba(242, 207, 120, 0.08) 0%,
+    transparent 180px
+  );
+  --festive-gauge-bg: linear-gradient(
+    90deg,
+    rgba(217, 172, 71, 0.1) 0%,
+    rgba(252, 228, 156, 0.16) 50%,
+    rgba(217, 172, 71, 0.1) 100%
+  );
+  --festive-diamond-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M6 1L11 6L6 11L1 6Z' stroke='%23fce49c' stroke-width='1.2'/%3E%3Cpath d='M6 3.5L8.5 6L6 8.5L3.5 6Z' fill='%23fce49c'/%3E%3C/svg%3E");
+  --festive-corner-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3 2H12V11' stroke='%23fce49c' stroke-opacity='0.86' stroke-width='1.3' stroke-linecap='square'/%3E%3Ccircle cx='9' cy='5' r='1' fill='%23fce49c'/%3E%3C/svg%3E");
+  --festive-code-notch-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2 10V2H10' stroke='%23fce49c' stroke-width='1.4' stroke-linecap='square'/%3E%3C/svg%3E");
+  --festive-hr-reticle-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 16' fill='none'%3E%3Cline x1='3' y1='8' x2='10' y2='8' stroke='%23d9ac47' stroke-width='1.1'/%3E%3Cline x1='26' y1='8' x2='33' y2='8' stroke='%23d9ac47' stroke-width='1.1'/%3E%3Cpath d='M18 2.5L23.5 8L18 13.5L12.5 8Z' stroke='%23fce49c' stroke-width='1.2'/%3E%3Ccircle cx='18' cy='8' r='1.7' fill='%23fce49c'/%3E%3C/svg%3E");
+}
+
+/* ── App shell: precision chronometer top rail, clean black-gold workspace ── */
+
+html[data-festive="new-year"] [data-festive-topbar] {
+  border-bottom-color: var(--festive-gold-border);
+  background-image: var(--festive-top-wash);
+  box-shadow: 0 1px 12px -9px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-festive-topbar]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-hairline);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Precision watch-dial millimeter ticks tucked cleanly along topbar bottom edge */
+html[data-festive="new-year"] [data-festive-topbar]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 4px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--festive-gold-border) 0 1px,
+    transparent 1px 18px
+  );
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 10;
+}
+
+html[data-festive="new-year"] [data-festive-sidebar] {
+  border-right-color: var(--festive-gold-border);
+}
+
+html[data-festive="new-year"] [data-festive-sidebar-surface] {
+  background-image: var(--festive-sidebar-wash);
+  background-repeat: no-repeat;
+  background-position: top center;
+}
+
+html[data-festive="new-year"] [data-festive-workspace] {
+  background-image: radial-gradient(
+    58% 170px at 50% 0%,
+    var(--festive-glow-ambient),
+    transparent 78%
+  );
+}
+
+/* ── Outer-gutter vertical ascending firework launch trails ──────────────── */
+
+.festive-backdrop-root {
+  container-type: inline-size;
+}
+
+.festive-fireworks-layer {
+  /*
+   * Only show vertical firework trails when the workspace container itself is
+   * wide enough (`>= 70rem`, guaranteeing `>= 112px` true outer gutters around
+   * the `56rem` chat column even when sidebar or workspace panels are open).
+   */
+  display: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 13%, transparent 19%, transparent 81%, #000 87%, #000 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 13%, transparent 19%, transparent 81%, #000 87%, #000 100%);
+}
+
+@container (min-width: 70rem) {
+  .festive-fireworks-layer {
+    display: block;
+  }
+}
+
+.festive-fw-streak {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.5px;
+  height: 62px;
+  margin-left: -0.75px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    var(--festive-gold-bright) 0%,
+    var(--festive-gold) 36%,
+    transparent 100%
+  );
+  box-shadow: 0 0 8px 1px var(--festive-glow-gold);
+  transform-origin: top center;
+  will-change: transform, opacity;
+  animation: festive-fw-launch var(--fw-duration, 11s) cubic-bezier(0.22, 0.78, 0.36, 1) var(--fw-delay, 0s) infinite;
+}
+
+.festive-fw-streak::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -1.5px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: var(--festive-gold-bright);
+  box-shadow: 0 0 6px 1.5px var(--festive-glow-gold);
+}
+
+.festive-fw-flash {
+  position: absolute;
+  inset: 16%;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--festive-glow-gold) 0%, transparent 70%);
+  will-change: transform, opacity;
+  animation: festive-fw-flash var(--fw-duration, 11s) ease-out var(--fw-delay, 0s) infinite;
+}
+
+.festive-fw-bloom {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+  animation: festive-fw-bloom var(--fw-duration, 11s) cubic-bezier(0.16, 0.84, 0.32, 1) var(--fw-delay, 0s) infinite;
+}
+
+/* ── Live Hero countdown instrument ──────────────────────────────────────── */
+
+.festive-countdown-card {
+  position: relative;
+  border: 1px solid var(--festive-gold-border, rgba(184, 132, 22, 0.42));
+  background: linear-gradient(180deg, var(--festive-gold-soft, rgba(201, 148, 30, 0.11)) 0%, transparent 100%);
+  box-shadow: 0 4px 20px -14px var(--festive-glow-gold, rgba(196, 144, 28, 0.34));
+}
+
+.festive-countdown-card::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) left top / 8px 1px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) left top / 1px 8px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) right top / 8px 1px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) right top / 1px 8px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) left bottom / 8px 1px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) left bottom / 1px 8px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) right bottom / 8px 1px no-repeat,
+    linear-gradient(var(--festive-gold-bright, #daa426), var(--festive-gold-bright, #daa426)) right bottom / 1px 8px no-repeat;
+  opacity: 0.85;
+}
+
+.festive-countdown-pulse {
+  animation: festive-countdown-pulse 2s ease-in-out infinite;
+}
+
+/* ── Markdown tables (inline & expanded dialog): pure architectural gold ─── */
+
+html[data-festive="new-year"] [data-festive-table-viewport] {
+  border-radius: 8px;
+  border-color: var(--festive-gold-border);
+  border-top-width: 2px;
+  border-top-color: transparent;
+  background-image:
+    linear-gradient(var(--festive-table-odd-bg, var(--canvas)), var(--festive-table-odd-bg, var(--canvas))),
+    var(--festive-table-rail);
+  background-size: 100% 100%, 100% 2px;
+  background-position: 0 0, 0 0;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 6px 22px -16px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] thead th {
+  background-color: var(--festive-table-head-solid);
+  background-image: var(--festive-table-head-bg);
+  color: var(--festive-gold-deep);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--festive-gold-border);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] thead th:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.45rem;
+  vertical-align: -0.05rem;
+  background: var(--festive-diamond-svg) center / contain no-repeat;
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] thead th:last-child {
+  padding-right: 1.9rem;
+  background-image: var(--festive-corner-svg), var(--festive-table-head-bg);
+  background-size: 0.78rem 0.78rem, 100% 100%;
+  background-position: right 0.5rem top 0.42rem, 0 0;
+  background-repeat: no-repeat, no-repeat;
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] tbody td {
+  border-bottom-color: var(--festive-table-divider);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] tbody tr:last-child td {
+  border-bottom-width: 0;
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] tbody tr:nth-child(even) {
+  background-color: var(--festive-table-zebra-bg);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] tbody tr:hover {
+  background-color: var(--festive-table-hover-bg);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] table[data-pinned-column="first"] tr > *:first-child {
+  border-inline-end-color: var(--festive-table-divider);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody td:first-child {
+  background-color: var(--festive-table-odd-bg);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody tr:nth-child(even) > td:first-child {
+  background-color: var(--festive-table-zebra-bg);
+}
+
+html[data-festive="new-year"] [data-festive-table-viewport] table[data-pinned-column="first"] tbody tr:hover > td:first-child {
+  background-color: var(--festive-table-hover-bg);
+}
+
+/* ── Assistant Markdown typography & blocks ──────────────────────────────── */
+
+html[data-festive="new-year"] [data-festive-markdown] h1 {
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-image: linear-gradient(90deg, var(--festive-gold-bright), var(--festive-gold-border) 50%, transparent 90%) 1;
+}
+
+html[data-festive="new-year"] [data-festive-markdown] h2 {
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-image: linear-gradient(90deg, var(--festive-gold-border), transparent 82%) 1;
+}
+
+html[data-festive="new-year"] [data-festive-markdown] blockquote {
+  border-left: 2px solid var(--festive-gold);
+  background-image: linear-gradient(90deg, var(--festive-gold-soft), transparent 84%);
+}
+
+html[data-festive="new-year"] [data-festive-markdown] ul > li::marker,
+html[data-festive="new-year"] [data-festive-markdown] ol > li::marker {
+  color: var(--festive-gold-deep);
+}
+
+html[data-festive="new-year"] [data-festive-markdown] input[type="checkbox"] {
+  accent-color: var(--festive-gold);
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-slot="separator"][data-orientation="horizontal"] {
+  position: relative;
+  overflow: visible;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--festive-gold) 18%,
+    var(--festive-gold-bright) calc(50% - 1.25rem),
+    transparent calc(50% - 1.25rem),
+    transparent calc(50% + 1.25rem),
+    var(--festive-gold-bright) calc(50% + 1.25rem),
+    var(--festive-gold) 82%,
+    transparent 100%
+  );
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-slot="separator"][data-orientation="horizontal"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2.4rem;
+  height: 1.05rem;
+  transform: translate(-50%, -50%);
+  background-image: var(--festive-hr-reticle-svg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 2.2rem 1rem;
+  pointer-events: none;
+}
+
+/* ── Code blocks & inline code (obsidian-gold hairline & corner notch) ───── */
+
+html[data-festive="new-year"] [data-festive-markdown] [data-festive-codeblock] {
+  border-radius: 8px;
+  border-color: var(--festive-gold-border);
+  box-shadow: 0 4px 16px -14px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-festive-codeblock-header] {
+  position: relative;
+  border-bottom-color: var(--festive-gold-border);
+  background-image: var(--festive-code-head-bg);
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-festive-codeblock-header]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-table-rail);
+  pointer-events: none;
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-festive-codeblock-header] > div:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 0.68rem;
+  height: 0.68rem;
+  flex-shrink: 0;
+  background: var(--festive-code-notch-svg) center / contain no-repeat;
+}
+
+html[data-festive="new-year"] [data-festive-markdown] [data-festive-inline-code] {
+  border-color: var(--festive-gold-border);
+  background-color: color-mix(in oklab, var(--festive-gold) 6%, var(--muted));
+}
+
+/* ── Reader prompt bubble (crisp champagne hairline) ─────────────────────── */
+
+html[data-festive="new-year"] [data-reader-prompt] {
+  border: 1px solid var(--festive-bubble-border);
+  box-shadow: 0 4px 18px -14px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-reader-prompt] [data-festive-table-viewport] {
+  --festive-table-odd-bg: var(--background);
+  --festive-table-head-solid: color-mix(in oklab, var(--festive-gold) 12%, var(--background));
+  --festive-table-head-bg: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--festive-gold) 14%, var(--background)),
+    color-mix(in oklab, var(--festive-gold) 7%, var(--background))
+  );
+  --festive-table-zebra-bg: color-mix(in oklab, var(--festive-gold) 5%, var(--background));
+  --festive-table-hover-bg: color-mix(in oklab, var(--festive-gold) 11%, var(--background));
+}
+
+/* ── Composer card: architectural 4-corner L-brackets (┌ ┐ └ ┘) + gold scan ── */
+
+/* Keep consistent architectural radius across both default and alert states (no corner snap). */
+html[data-festive="new-year"] [data-festive-composer] {
+  border-radius: 12px;
+}
+
+html[data-festive="new-year"] [data-festive-composer="default"] {
+  border-color: var(--festive-gold-border);
+  box-shadow: 0 10px 28px -18px var(--festive-glow-gold);
+}
+
+/* Top gold scanning beam */
+html[data-festive="new-year"] [data-festive-composer="default"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: var(--festive-scan-beam);
+  background-size: 200% 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Precision architectural corner L-brackets inset cleanly inside the card */
+html[data-festive="new-year"] [data-festive-composer="default"]::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(var(--festive-gold), var(--festive-gold)) left top / 11px 1.25px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) left top / 1.25px 11px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) right top / 11px 1.25px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) right top / 1.25px 11px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) left bottom / 11px 1.25px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) left bottom / 1.25px 11px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) right bottom / 11px 1.25px no-repeat,
+    linear-gradient(var(--festive-gold), var(--festive-gold)) right bottom / 1.25px 11px no-repeat;
+  opacity: 0.65;
+  transition: opacity 180ms ease;
+}
+
+html[data-festive="new-year"] [data-festive-composer="default"][data-festive-running="true"] {
+  border-color: var(--festive-gold-border-strong);
+  box-shadow: 0 10px 30px -14px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-festive-composer="default"]:focus-within {
+  border-color: var(--festive-gold-border-strong);
+  box-shadow:
+    0 0 0 2.5px var(--festive-gold-soft),
+    0 10px 30px -14px var(--festive-glow-gold);
+}
+
+html[data-festive="new-year"] [data-festive-composer="default"]:focus-within::after,
+html[data-festive="new-year"] [data-festive-composer="default"][data-festive-running="true"]::after {
+  opacity: 1;
+}
+
+html[data-festive="new-year"] [data-festive-composer="default"]:focus-within::before,
+html[data-festive="new-year"] [data-festive-composer="default"][data-festive-running="true"]::before {
+  animation: festive-scan-slide 3.4s linear infinite;
+}
+
+html[data-festive="new-year"] [data-festive-send="ready"] {
+  box-shadow:
+    0 0 0 1.25px var(--festive-gold-border-strong),
+    0 0 12px -2px var(--festive-glow-gold);
+}
+
+/* ── Running countdown-halo charge gauge & in-place firework completion ──── */
+
+.festive-status-gauge {
+  border: 1px solid var(--festive-gold-border, rgba(184, 132, 22, 0.42));
+  background-image: var(--festive-gauge-bg, linear-gradient(90deg, rgba(184, 132, 22, 0.08), rgba(218, 164, 38, 0.13), rgba(184, 132, 22, 0.08)));
+}
+
+.festive-dial-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: festive-dial-rotate 12s linear infinite;
+}
+
+.festive-dial-sweep {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: festive-dial-rotate 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.festive-charge-arc {
+  stroke-dasharray: 50.27;
+  stroke-dashoffset: 50.27;
+  animation: festive-charge-fill 3.2s cubic-bezier(0.32, 0, 0.24, 1) infinite;
+}
+
+.festive-charge-bar-1,
+.festive-charge-bar-2,
+.festive-charge-bar-3 {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+}
+
+.festive-charge-bar-1 {
+  animation: festive-bar-climb 1.5s ease-in-out 0s infinite;
+}
+
+.festive-charge-bar-2 {
+  animation: festive-bar-climb 1.5s ease-in-out 0.26s infinite;
+}
+
+.festive-charge-bar-3 {
+  animation: festive-bar-climb 1.5s ease-in-out 0.52s infinite;
+}
+
+.festive-ignition-spark-1,
+.festive-ignition-spark-2,
+.festive-ignition-spark-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.festive-ignition-spark-1 {
+  animation: festive-micro-launch 1.35s cubic-bezier(0.2, 0.8, 0.35, 1) 0s infinite;
+}
+
+.festive-ignition-spark-2 {
+  animation: festive-micro-launch 1.35s cubic-bezier(0.2, 0.8, 0.35, 1) 0.45s infinite;
+}
+
+.festive-ignition-spark-3 {
+  animation: festive-micro-launch 1.35s cubic-bezier(0.2, 0.8, 0.35, 1) 0.9s infinite;
+}
+
+.festive-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: festive-halo-pulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.festive-vernier-sweep {
+  will-change: transform;
+  animation: festive-vernier-sweep 2.2s ease-in-out infinite alternate;
+}
+
+.festive-check-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: festive-check-draw 400ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+}
+
+.festive-star-bloom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-star-bloom 580ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) 80ms backwards;
+}
+
+.festive-bloom-rays {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-inplace-bloom 780ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.festive-bloom-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-inplace-ring 840ms cubic-bezier(0.16, 1, 0.3, 1) 60ms backwards;
+}
+
+.festive-burst-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: festive-burst-spark 860ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.festive-monogram-in {
+  animation: festive-monogram-in 480ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) 110ms backwards;
+}
+
+/* Pure champagne-gold precision progress bar for background agents */
+html[data-festive="new-year"] [data-festive-batch-progress] span {
+  background-image: linear-gradient(
+    90deg,
+    var(--festive-gold-soft) 0%,
+    var(--festive-gold-border) 50%,
+    var(--festive-gold-soft) 100%
+  );
+  background-size: 200% 100%;
+  animation: festive-scan-slide 2s linear infinite;
+}
+
+html[data-festive="new-year"] [data-festive-batch-progress] span[data-segment-done] {
+  background-image: var(--festive-table-rail);
+  background-size: 100% 100%;
+  animation: none;
+  box-shadow: 0 0 8px -2px var(--festive-glow-gold);
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────────────── */
+
+@keyframes festive-scan-slide {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes festive-fw-launch {
+  0% {
+    transform: translate3d(0, 44vh, 0) scaleY(0.45);
+    opacity: 0;
+  }
+  4% {
+    opacity: 0.9;
+  }
+  19% {
+    transform: translate3d(0, 0, 0) scaleY(1.05);
+    opacity: 0.92;
+  }
+  23% {
+    transform: translate3d(0, -6px, 0) scaleY(0.15);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, -6px, 0) scaleY(0.15);
+    opacity: 0;
+  }
+}
+
+@keyframes festive-fw-flash {
+  0%, 19% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  23% {
+    transform: scale(1.05);
+    opacity: 0.58;
+  }
+  34% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes festive-fw-bloom {
+  0%, 19% {
+    transform: scale(0.08) rotate(-10deg);
+    opacity: 0;
+  }
+  26% {
+    transform: scale(0.72) rotate(0deg);
+    opacity: 0.92;
+  }
+  42% {
+    transform: scale(1.06) translate3d(0, 3px, 0) rotate(6deg);
+    opacity: 0.62;
+  }
+  58% {
+    transform: scale(1.22) translate3d(0, 10px, 0) rotate(10deg);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22) translate3d(0, 10px, 0) rotate(10deg);
+    opacity: 0;
+  }
+}
+
+@keyframes festive-countdown-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes festive-dial-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes festive-charge-fill {
+  0% {
+    stroke-dashoffset: 50.27;
+    opacity: 0.45;
+  }
+  75% {
+    stroke-dashoffset: 4;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.35;
+  }
+}
+
+@keyframes festive-bar-climb {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes festive-micro-launch {
+  0% {
+    transform: translate3d(0, 5px, 0) scaleY(0.5);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  72% {
+    transform: translate3d(0, -4px, 0) scaleY(1.1);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(0, -6px, 0) scaleY(0.3);
+    opacity: 0;
+  }
+}
+
+@keyframes festive-halo-pulse {
+  0% {
+    transform: scale(0.48);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+@keyframes festive-vernier-sweep {
+  0% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  100% {
+    transform: translate3d(5px, 0, 0);
+  }
+}
+
+@keyframes festive-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes festive-star-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-24deg);
+  }
+  64% {
+    opacity: 1;
+    transform: scale(1.18) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes festive-inplace-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.14) rotate(-20deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08) rotate(3deg);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes festive-inplace-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0.35;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes festive-burst-spark {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.35);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(calc(var(--burst-x, 0px) * 0.55), calc(var(--burst-y, 0px) * 0.55), 0) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--burst-x, 0px), var(--burst-y, 0px), 0) scale(0.45);
+  }
+}
+
+@keyframes festive-monogram-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ── Reduced motion accessibility ────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-fw-streak,
+  .festive-fw-flash,
+  .festive-fw-bloom,
+  .festive-dial-ring,
+  .festive-dial-sweep,
+  .festive-charge-bar-1,
+  .festive-charge-bar-2,
+  .festive-charge-bar-3,
+  .festive-ignition-spark-1,
+  .festive-ignition-spark-2,
+  .festive-ignition-spark-3,
+  .festive-pulse-ring,
+  .festive-vernier-sweep {
+    will-change: auto;
+  }
+
+  .festive-fw-streak,
+  .festive-fw-flash,
+  .festive-fw-bloom,
+  .festive-countdown-pulse,
+  .festive-dial-ring,
+  .festive-dial-sweep,
+  .festive-charge-bar-1,
+  .festive-charge-bar-2,
+  .festive-charge-bar-3,
+  .festive-ignition-spark-1,
+  .festive-ignition-spark-2,
+  .festive-ignition-spark-3,
+  .festive-pulse-ring,
+  .festive-vernier-sweep,
+  .festive-check-draw,
+  .festive-star-bloom,
+  .festive-bloom-rays,
+  .festive-bloom-ring,
+  .festive-burst-dot,
+  .festive-monogram-in,
+  html[data-festive="new-year"] [data-festive-composer="default"]::before,
+  html[data-festive="new-year"] [data-festive-batch-progress] span {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  /* Keep `.festive-charge-arc`'s SVG `transform="rotate(-90 11 11)"` intact (12 o'clock origin). */
+  .festive-charge-arc {
+    animation: none !important;
+    stroke-dashoffset: 16;
+    opacity: 0.9;
+  }
+
+  .festive-fireworks-layer {
+    display: none !important;
+  }
+
+  .festive-check-draw {
+    stroke-dashoffset: 0;
+  }
+
+  .festive-burst-dot {
+    opacity: 0;
+  }
+}

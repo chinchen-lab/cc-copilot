@@ -7,13 +7,13 @@ import {
   Check,
   Globe,
   Keyboard,
+  PartyPopper,
   Puzzle,
   Search,
   Settings,
   Skull,
   SlidersHorizontal,
   Sparkle,
-  TreePine,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -33,7 +33,7 @@ import { useCapability } from "@/hooks/useCapability"
 import { useCogpitUpdate } from "@/hooks/useCogpitUpdate"
 import { useCan } from "@/hooks/useCapability"
 import { useTranslation } from "@/hooks/useTranslation"
-import { useChristmasSeason, useChristmasThemeEnabled } from "@/lib/christmasTheme"
+import { useNewYearSeasonYear, useNewYearThemeEnabled } from "@/lib/newYearTheme"
 import { shortcutLabel } from "@/lib/keybindings"
 import { useSimpleView } from "@/lib/simpleView"
 import { copyToClipboard } from "@/lib/utils"
@@ -71,8 +71,8 @@ export function AppMenu({
   const { update } = useCogpitUpdate()
   const [usageOpen, setUsageOpen] = useState(false)
   const [simple, setSimple] = useSimpleView()
-  const christmasSeason = useChristmasSeason()
-  const [christmasTheme, setChristmasTheme] = useChristmasThemeEnabled()
+  const newYearSeasonYear = useNewYearSeasonYear()
+  const [newYearTheme, setNewYearTheme] = useNewYearThemeEnabled()
 
   function handleCopyNetworkUrl(): void {
     if (!networkUrl) return
@@ -122,15 +122,15 @@ export function AppMenu({
               {t("Simple view")}
               {simple && <Check className="ml-auto" />}
             </DropdownMenuItem>
-            {christmasSeason && (
+            {newYearSeasonYear !== null && (
               <DropdownMenuItem
                 role="menuitemcheckbox"
-                aria-checked={christmasTheme}
-                onClick={() => setChristmasTheme(!christmasTheme)}
+                aria-checked={newYearTheme}
+                onClick={() => setNewYearTheme(!newYearTheme)}
               >
-                <TreePine />
-                {t("Christmas theme")}
-                {christmasTheme && <Check className="ml-auto" />}
+                <PartyPopper />
+                {t("{0} New Year theme", { 0: newYearSeasonYear })}
+                {newYearTheme && <Check className="ml-auto" />}
               </DropdownMenuItem>
             )}
             {canViewUsage && (

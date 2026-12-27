@@ -94,7 +94,7 @@ export function MobileSessionInfoBar({
   }
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2">
+    <header data-festive-topbar="" className="relative flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2">
       {isSubAgentView && onBackToMain && (
         <Button
           type="button"

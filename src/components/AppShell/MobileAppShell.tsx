@@ -4,7 +4,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react"
 import { TerminalSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ChatArea } from "@/components/ChatArea"
-import { ChristmasChatBackdrop } from "@/components/ChristmasDecor"
+import { NewYearChatBackdrop } from "@/components/NewYearDecor"
 import { DeviceSwitcher } from "@/components/DeviceSwitcher"
 import { AgentCheckHost } from "@/components/AgentCheck/AgentCheckHost"
 import { FolderBrowserHost } from "@/components/FolderBrowserHost"
@@ -19,7 +19,7 @@ import { useOpenSession, useSessionControls } from "@/contexts/SessionContext"
 import { useEditionUi, useMainView } from "@/edition/hooks"
 import { useSwipeNavigation } from "@/hooks/useSwipeNavigation"
 import { useCan } from "@/hooks/useCapability"
-import { useSyncChristmasDocument } from "@/lib/christmasTheme"
+import { useSyncNewYearDocument } from "@/lib/newYearTheme"
 import { hapticLight } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { MobileAppShellProps } from "./mobileTypes"
@@ -42,7 +42,7 @@ export function MobileAppShell({
   chrome,
 }: MobileAppShellProps) {
   const { state, config } = useAppContext()
-  useSyncChristmasDocument()
+  useSyncNewYearDocument()
   const hasSession = useOpenSession((open) => open !== null)
   const crew = useOpenSessionCrew(useOpenSession((open) => open?.sessionId ?? null))
   const [searchOpen, setSearchOpen] = useState(false)
@@ -209,7 +209,7 @@ function MobileChat({
             />
           </div>
           <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-            {chatActive && <ChristmasChatBackdrop />}
+            {chatActive && <NewYearChatBackdrop />}
             <div className="relative z-10 flex flex-1 min-h-0 flex-col">
               <ChatArea
                 searchInputRef={sessionView.searchInputRef}
@@ -224,7 +224,7 @@ function MobileChat({
         </div>
       ) : state.pendingDirName ? (
         <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-          {chatActive && <ChristmasChatBackdrop />}
+          {chatActive && <NewYearChatBackdrop />}
           <div className="relative z-10 flex flex-1 min-h-0 flex-col">
           {sessionView.pendingTurns.length > 0 ? (
             <div className="flex-1 overflow-y-auto px-1 py-3">
@@ -256,7 +256,7 @@ function MobileChat({
         </div>
       ) : (
         <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-          {chatActive && <ChristmasChatBackdrop />}
+          {chatActive && <NewYearChatBackdrop />}
           <div className="relative z-10 flex flex-1 min-h-0 flex-col">
             <MissionControlView navigation={navigation} />
           </div>

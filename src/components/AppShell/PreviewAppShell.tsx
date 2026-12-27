@@ -12,6 +12,7 @@ import {
 import { useAppContext } from "@/contexts/AppContext"
 import { useOpenSession } from "@/contexts/SessionContext"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useSyncNewYearDocument } from "@/lib/newYearTheme"
 
 interface PreviewAppShellProps {
   sessionId: string
@@ -35,6 +36,7 @@ export function PreviewAppShell({
 }: PreviewAppShellProps) {
   const { t } = useTranslation()
   const { isMobile } = useAppContext()
+  useSyncNewYearDocument()
   const hasSession = useOpenSession((open) => open !== null)
 
   return (

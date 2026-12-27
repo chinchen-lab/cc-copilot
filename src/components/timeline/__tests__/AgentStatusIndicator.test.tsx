@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { InSession } from "@/__tests__/InSession"
 import type { SessionControls } from "@/contexts/SessionContext"
 import { StreamingOverlayProvider } from "@/contexts/StreamingOverlayContext"
-import { CHRISTMAS_THEME_STORAGE_KEY } from "@/lib/christmasTheme"
+import { NEW_YEAR_THEME_STORAGE_KEY } from "@/lib/newYearTheme"
 import { EMPTY_OVERLAY } from "@/lib/streamingOverlay"
 import { AgentStatusIndicator, LiveElapsed } from "../AgentStatusIndicator"
 import { registerSignInRunner } from "@/lib/agents/signIn"
@@ -303,46 +303,46 @@ describe("AgentStatusIndicator failed turns", () => {
   })
 })
 
-describe("AgentStatusIndicator Christmas animations", () => {
-  it("shows the reindeer sleigh while running, the arrival vignette on completion, and the calm star badge once ready", () => {
+describe("AgentStatusIndicator 2027 New Year animations", () => {
+  it("shows the countdown charge gauge while running, the in-place firework bloom on completion, and the calm diamond badge once ready", () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 21, 17, 20, 0))
+    vi.setSystemTime(new Date(2026, 11, 26, 17, 20, 0))
 
     const view = render(indicatorWithContext({ session: thinkingSession() }))
-    expect(screen.getByTestId("christmas-sleigh-track")).toBeInTheDocument()
+    expect(screen.getByTestId("new-year-status-gauge")).toBeInTheDocument()
 
     view.rerender(indicatorWithContext({ session: completedSession() }))
-    expect(screen.queryByTestId("christmas-sleigh-track")).not.toBeInTheDocument()
-    expect(screen.getByTestId("christmas-completed-icon")).toBeInTheDocument()
-    expect(screen.getByTestId("christmas-completion-vignette")).toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-status-gauge")).not.toBeInTheDocument()
+    expect(screen.getByTestId("new-year-completed-icon")).toBeInTheDocument()
+    expect(screen.getByTestId("new-year-completion-vignette")).toBeInTheDocument()
 
     act(() => vi.advanceTimersByTime(2_600))
-    expect(screen.getByTestId("christmas-ready-icon")).toBeInTheDocument()
-    expect(screen.queryByTestId("christmas-completion-vignette")).not.toBeInTheDocument()
+    expect(screen.getByTestId("new-year-ready-icon")).toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-completion-vignette")).not.toBeInTheDocument()
   })
 
-  it("hides all festive status animations when toggled off or outside December", () => {
+  it("hides all festive status animations when toggled off or outside Dec 25 – Jan 10", () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 21, 17, 20, 0))
-    localStorage.setItem(CHRISTMAS_THEME_STORAGE_KEY, "0")
+    vi.setSystemTime(new Date(2026, 11, 26, 17, 20, 0))
+    localStorage.setItem(NEW_YEAR_THEME_STORAGE_KEY, "0")
 
     const view = render(indicatorWithContext({ session: thinkingSession() }))
-    expect(screen.queryByTestId("christmas-sleigh-track")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-status-gauge")).not.toBeInTheDocument()
 
     view.rerender(indicatorWithContext({ session: completedSession() }))
-    expect(screen.queryByTestId("christmas-completed-icon")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("christmas-completion-vignette")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-completed-icon")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-completion-vignette")).not.toBeInTheDocument()
 
     localStorage.clear()
     view.unmount()
-    vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0))
+    vi.setSystemTime(new Date(2027, 0, 11, 0, 0, 0))
     render(indicatorWithContext({ session: thinkingSession() }))
-    expect(screen.queryByTestId("christmas-sleigh-track")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-status-gauge")).not.toBeInTheDocument()
   })
 
   it("omits festive running and completion ornaments for deferred and abnormal terminal states", () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 21, 17, 20, 0))
+    vi.setSystemTime(new Date(2027, 0, 4, 17, 20, 0))
 
     const baseThinking = thinkingSession()
     const deferred = {
@@ -351,7 +351,7 @@ describe("AgentStatusIndicator Christmas animations", () => {
     }
     const view = render(indicatorWithContext({ session: deferred }))
     expect(screen.getByText("Awaiting permission review")).toBeInTheDocument()
-    expect(screen.queryByTestId("christmas-sleigh-track")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-status-gauge")).not.toBeInTheDocument()
 
     const baseCompleted = completedSession()
     const abnormal = {
@@ -362,20 +362,20 @@ describe("AgentStatusIndicator Christmas animations", () => {
       },
     }
     view.rerender(indicatorWithContext({ session: abnormal }))
-    expect(screen.queryByTestId("christmas-completed-icon")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("christmas-completion-vignette")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-completed-icon")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-completion-vignette")).not.toBeInTheDocument()
     act(() => { vi.advanceTimersByTime(2_600) })
-    expect(screen.queryByTestId("christmas-ready-icon")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-ready-icon")).not.toBeInTheDocument()
   })
 
-  it("synchronizes the completion vignette fade duration and gates awaiting-agents sleigh on Christmas mode", () => {
+  it("synchronizes the completion vignette fade duration and gates awaiting-agents gauge on New Year mode", () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 21, 17, 20, 0))
+    vi.setSystemTime(new Date(2026, 11, 26, 17, 20, 0))
 
     const baseThinking = thinkingSession()
     const view = render(indicatorWithContext({ session: baseThinking }))
     view.rerender(indicatorWithContext({ session: completedSession() }))
-    expect(screen.getByTestId("christmas-completion-vignette")).toHaveStyle({ transitionDuration: "600ms" })
+    expect(screen.getByTestId("new-year-completion-vignette")).toHaveStyle({ transitionDuration: "600ms" })
 
     const awaiting = {
       ...baseThinking,
@@ -389,12 +389,12 @@ describe("AgentStatusIndicator Christmas animations", () => {
       },
     }
     view.rerender(indicatorWithContext({ session: awaiting }))
-    expect(screen.getByTestId("christmas-sleigh-track")).toBeInTheDocument()
+    expect(screen.getByTestId("new-year-status-gauge")).toBeInTheDocument()
 
-    localStorage.setItem(CHRISTMAS_THEME_STORAGE_KEY, "0")
+    localStorage.setItem(NEW_YEAR_THEME_STORAGE_KEY, "0")
     act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: CHRISTMAS_THEME_STORAGE_KEY }))
+      window.dispatchEvent(new StorageEvent("storage", { key: NEW_YEAR_THEME_STORAGE_KEY }))
     })
-    expect(screen.queryByTestId("christmas-sleigh-track")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("new-year-status-gauge")).not.toBeInTheDocument()
   })
 })

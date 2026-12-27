@@ -9,6 +9,7 @@ import { SessionInputFooter } from "@/components/AppShell/SessionInputFooter"
 import { ShareScopedProviders } from "@/contexts/ShareScopedProviders"
 import type { ShareViewState } from "@/contexts/ShareScopedProviders"
 import type { SharedSessionInfo } from "@/lib/shareApi"
+import { useSyncNewYearDocument } from "@/lib/newYearTheme"
 
 interface SharedSessionViewProps {
   info: SharedSessionInfo
@@ -23,13 +24,14 @@ interface SharedSessionViewProps {
  */
 export function SharedSessionView({ info }: SharedSessionViewProps) {
   const { t } = useTranslation()
+  useSyncNewYearDocument()
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   return (
     <ShareScopedProviders info={info}>
       {(view: ShareViewState) => (
         <div className="flex h-dvh min-h-0 flex-col bg-canvas">
-          <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+          <header data-festive-topbar="" className="relative flex shrink-0 items-center gap-2 border-b px-4 py-2">
             <Users className="size-4 text-muted-foreground" aria-hidden="true" />
             <h1 className="truncate text-sm font-medium text-foreground">{info.title}</h1>
             <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t("Guest view")}</span>

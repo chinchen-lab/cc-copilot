@@ -11,14 +11,14 @@ import type { SessionStatus, SessionStatusInfo } from "../../../shared/session/s
 import type { BackgroundAgent } from "../../../shared/session/types"
 import { AgentFailureNotice } from "@/components/AgentSetupHelp"
 import {
-  ChristmasCompletedIcon,
-  ChristmasCompletionVignette,
-  ChristmasReadyIcon,
-  ChristmasSleighTrack,
-  type ChristmasParadeScene,
-} from "@/components/ChristmasDecor"
+  NewYearCompletedIcon,
+  NewYearCompletionVignette,
+  NewYearReadyIcon,
+  NewYearStatusGauge,
+  type NewYearGaugeMode,
+} from "@/components/NewYearDecor"
 import { agentKindForDirName } from "@/lib/agents"
-import { useChristmasThemeActive } from "@/lib/christmasTheme"
+import { useNewYearThemeActive } from "@/lib/newYearTheme"
 import { signInTargetFor } from "@/lib/agents/signIn"
 
 function StatusIcon({ status, festive, isWarning }: { status: SessionStatus; festive: boolean; isWarning?: boolean }) {
@@ -33,7 +33,7 @@ function StatusIcon({ status, festive, isWarning }: { status: SessionStatus; fes
       return <ChevronsDownUp className="size-5 shrink-0 text-warning" />
     case "completed":
       return festive && !isWarning
-        ? <ChristmasCompletedIcon />
+        ? <NewYearCompletedIcon />
         : <CheckCircle2 className="size-5 shrink-0 text-success" />
     default:
       return null
@@ -47,12 +47,12 @@ function isRunningStatus(status: SessionStatus): boolean {
     || status === "compacting"
 }
 
-function paradeStartScene(status: SessionStatus): ChristmasParadeScene {
+function statusGaugeMode(status: SessionStatus): NewYearGaugeMode {
   switch (status) {
-    case "tool_use": return "train"
-    case "processing": return "snowman"
-    case "compacting": return "gifts"
-    default: return "sleigh"
+    case "tool_use": return "ignition"
+    case "processing": return "radial"
+    case "compacting": return "alignment"
+    default: return "chronometer"
   }
 }
 
@@ -76,13 +76,12 @@ function AgentStatusLine({
 }) {
   const { t } = useTranslation()
   const isCompleted = status.status === "completed"
-  const showSleigh = festive && isRunningStatus(status.status)
+  const showGauge = festive && isRunningStatus(status.status)
 
   return (
     <div
       className={cn(
         "flex items-center gap-2.5 min-w-0 transition-opacity",
-        showSleigh && "flex-1",
         fading ? "opacity-0" : "opacity-100",
       )}
       style={{ transitionDuration: `${FADE_DURATION}ms` }}
@@ -106,7 +105,7 @@ function AgentStatusLine({
           +{status.pendingQueue} {t(" queued")}
         </span>
       )}
-      {showSleigh && <ChristmasSleighTrack startScene={paradeStartScene(status.status)} className="ml-1" />}
+      {showGauge && <NewYearStatusGauge mode={statusGaugeMode(status.status)} className="ml-1" />}
     </div>
   )
 }
@@ -149,7 +148,7 @@ function AwaitingAgentsStatus({
             ? t("Waiting on {0} of {1} agents", { 0: running, 1: agents.length })
             : running === 1 ? t("Waiting on {0} agent", { 0: running }) : t("Waiting on {0} agents", { 0: running })}
         </span>
-        {festive && running > 0 && <ChristmasSleighTrack compact className="ml-1" />}
+        {festive && running > 0 && <NewYearStatusGauge compact mode="ignition" className="ml-1" />}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {(status.pendingQueue ?? 0) > 0 && (
             <span className="text-xs text-muted-foreground">{t("+{0} queued", { 0: status.pendingQueue })}</span>
@@ -247,7 +246,7 @@ function CompletedAgentStatus({
     return (
       <div className="flex items-center gap-2 py-3 px-4" data-agent-ready>
         {cleanCompletion
-          ? <ChristmasReadyIcon />
+          ? <NewYearReadyIcon />
           : <CheckCircle2 className="size-3.5 shrink-0 text-success" />}
         <span className={cn(
           "text-xs",
@@ -285,7 +284,7 @@ function CompletedAgentStatus({
         </span>
       )}
       {cleanCompletion && (
-        <ChristmasCompletionVignette
+        <NewYearCompletionVignette
           className={cn("transition-opacity", fadePhase === "fading" ? "opacity-0" : "opacity-100")}
           style={{ transitionDuration: `${FADE_DURATION}ms` }}
         />
@@ -296,7 +295,7 @@ function CompletedAgentStatus({
 
 export const AgentStatusIndicator = memo(function AgentStatusIndicator() {
   const { t } = useTranslation()
-  const festive = useChristmasThemeActive()
+  const festive = useNewYearThemeActive()
   const { session, sessionSource, isLive, sseState, isCompacting, pendingInteraction } = useSessionContext()
 
   // Suppress stale "completed" when isLive transitions false→true (new turn starting).

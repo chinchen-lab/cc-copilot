@@ -1,6 +1,6 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { memo } from "react"
-import { ChristmasSidebarTree } from "@/components/ChristmasDecor"
+import { NewYearSidebarEmblem } from "@/components/NewYearDecor"
 import { LiveSessions } from "@/components/LiveSessions"
 import { cn } from "@/lib/utils"
 import type { SessionBrowserProps } from "./types"
@@ -32,7 +32,7 @@ export const SessionBrowser = memo(function SessionBrowser({
       )}
       aria-label={t("Session browser")}
     >
-      <ChristmasSidebarTree />
+      <NewYearSidebarEmblem />
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <LiveSessions
           activeSessionKey={activeSessionKey}

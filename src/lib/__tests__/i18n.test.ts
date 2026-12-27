@@ -105,6 +105,10 @@ describe("interface language", () => {
       .toBe("CC-Copilot v3.7.0 release notes")
     expect(translate("CC-Copilot v{0} release notes", { 0: "3.7.0" }, "zh-TW"))
       .toBe("CC-Copilot v3.7.0 版本說明")
+    expect(translate("{0} New Year theme", { 0: 2027 }, "en"))
+      .toBe("2027 New Year theme")
+    expect(translate("{0} New Year theme", { 0: 2027 }, "zh-TW"))
+      .toBe("2027 新年節慶樣式")
   })
 
   it("translates the full and compact follow-up placeholders in Traditional Chinese", () => {

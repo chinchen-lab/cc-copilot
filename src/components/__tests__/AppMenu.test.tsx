@@ -249,30 +249,30 @@ describe("AppMenu", () => {
     expect(screen.queryByRole("menuitem", { name: /release notes/ })).not.toBeInTheDocument()
   })
 
-  it("offers the Christmas theme toggle only through December 31", async () => {
+  it("offers the 2027 New Year theme toggle across Dec 25 – Jan 10 and hides it starting Jan 11", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      vi.setSystemTime(new Date(2026, 11, 20, 23, 30, 0))
+      vi.setSystemTime(new Date(2026, 11, 26, 23, 30, 0))
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       const view = render(<Menu />)
 
       await openMenu(user)
-      const toggle = screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })
+      const toggle = screen.getByRole("menuitemcheckbox", { name: "2027 New Year theme" })
       expect(toggle).toHaveAttribute("aria-checked", "true")
       await user.click(toggle)
 
       await openMenu(user)
-      expect(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })).toHaveAttribute("aria-checked", "false")
-      await user.click(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" }))
+      expect(screen.getByRole("menuitemcheckbox", { name: "2027 New Year theme" })).toHaveAttribute("aria-checked", "false")
+      await user.click(screen.getByRole("menuitemcheckbox", { name: "2027 New Year theme" }))
 
       await openMenu(user)
-      expect(screen.getByRole("menuitemcheckbox", { name: "Christmas theme" })).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByRole("menuitemcheckbox", { name: "2027 New Year theme" })).toHaveAttribute("aria-checked", "true")
       view.unmount()
 
-      vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0))
+      vi.setSystemTime(new Date(2027, 0, 11, 0, 0, 0))
       render(<Menu />)
       await openMenu(user)
-      expect(screen.queryByRole("menuitemcheckbox", { name: "Christmas theme" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("menuitemcheckbox", { name: "2027 New Year theme" })).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

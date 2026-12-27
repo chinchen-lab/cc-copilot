@@ -1,7 +1,7 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { useState } from "react"
 import { ChevronsUpDown } from "lucide-react"
-import { ChristmasHeroCrest } from "@/components/ChristmasDecor"
+import { NewYearHeroCrest } from "@/components/NewYearDecor"
 import { ProjectFavicon } from "@/components/ProjectFavicon"
 import { ProjectSwitcherList, useProjectList } from "@/components/ProjectSwitcherList"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -34,8 +34,8 @@ export function NewSessionHeadline({
   const name = projectPath ? projectName(projectPath) : null
 
   return (
-    <div data-festive-hero="" className="flex flex-col items-center gap-2 px-4 text-center">
-      <ChristmasHeroCrest />
+    <div className="flex flex-col items-center gap-2 px-4 text-center">
+      <NewYearHeroCrest />
       <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground">
         {name ? (
           <>

@@ -227,26 +227,31 @@ describe("mobile edition main view", () => {
   })
 })
 
-describe("mobile Christmas festive theme", () => {
-  it("applies the whole-app festive attribute through December and turns off on Jan 1", () => {
+describe("mobile 2027 New Year festive theme", () => {
+  it("applies the whole-app festive attribute across Dec 25 – Jan 10 and turns off on Jan 11", () => {
     vi.useFakeTimers()
     try {
-      vi.setSystemTime(new Date(2026, 11, 20, 23, 30, 0))
+      vi.setSystemTime(new Date(2026, 11, 26, 23, 30, 0))
       const { rerender, unmount } = render(<MobileAppShell {...props()} />)
-      expect(document.documentElement.dataset.festive).toBe("christmas")
+      expect(document.documentElement.dataset.festive).toBe("new-year")
 
       mocks.tab = "sessions"
       rerender(<MobileAppShell {...props()} />)
-      expect(document.documentElement.dataset.festive).toBe("christmas")
+      expect(document.documentElement.dataset.festive).toBe("new-year")
 
       unmount()
       expect(document.documentElement.dataset.festive).toBeUndefined()
 
       mocks.tab = "chat"
-      vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 0))
-      const janView = render(<MobileAppShell {...props()} />)
+      vi.setSystemTime(new Date(2027, 0, 5, 12, 0, 0))
+      const janActiveView = render(<MobileAppShell {...props()} />)
+      expect(document.documentElement.dataset.festive).toBe("new-year")
+      janActiveView.unmount()
+
+      vi.setSystemTime(new Date(2027, 0, 11, 0, 0, 0))
+      const janOffView = render(<MobileAppShell {...props()} />)
       expect(document.documentElement.dataset.festive).toBeUndefined()
-      janView.unmount()
+      janOffView.unmount()
     } finally {
       vi.useRealTimers()
     }

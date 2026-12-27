@@ -5,7 +5,7 @@ import type { ReactNode } from "react"
 import { GitBranch, RefreshCw, Settings2, X, Zap } from "lucide-react"
 import { refreshAgentAvailability } from "@/lib/agents/availability"
 import { Switch } from "@/components/ui/switch"
-import { useChristmasSeason, useChristmasThemeEnabled } from "@/lib/christmasTheme"
+import { useNewYearSeasonYear, useNewYearThemeEnabled } from "@/lib/newYearTheme"
 import { useSimpleView } from "@/lib/simpleView"
 import { cn, type ModelOption } from "@/lib/utils"
 import type { PermissionMode } from "@/lib/permissions"
@@ -429,8 +429,8 @@ export function MobileChatInputSettings({
 }: MobileChatInputSettingsProps) {
   const { t } = useTranslation()
   const [simple, setSimple] = useSimpleView()
-  const christmasSeason = useChristmasSeason()
-  const [christmasTheme, setChristmasTheme] = useChristmasThemeEnabled()
+  const newYearSeasonYear = useNewYearSeasonYear()
+  const [newYearTheme, setNewYearTheme] = useNewYearThemeEnabled()
   const permissionOptions = getPermissionModeOptions(agentKind, autoModeAvailable)
   const permissionLabel = permissionOptions.find((option) => option.value === permissionMode)?.label
   const summary = [
@@ -547,10 +547,10 @@ export function MobileChatInputSettings({
               <Switch checked={simple} onCheckedChange={setSimple} />
             </label>
 
-            {christmasSeason && (
+            {newYearSeasonYear !== null && (
               <label className="flex min-h-10 items-center justify-between gap-3 text-sm">
-                {t("Christmas theme")}
-                <Switch checked={christmasTheme} onCheckedChange={setChristmasTheme} />
+                {t("{0} New Year theme", { 0: newYearSeasonYear })}
+                <Switch checked={newYearTheme} onCheckedChange={setNewYearTheme} />
               </label>
             )}
 
