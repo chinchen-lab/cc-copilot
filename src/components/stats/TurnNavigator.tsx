@@ -35,7 +35,7 @@ export function TurnNavigator({ turns, onJumpToTurn, standalone = false, showTur
     const text = getUserMessageText(turn.userMessage)
     const messages = splitMessageBatch(text)
     const first = generatedPromptSummary(messages[0]!, nameOf) ?? messages[0]!
-    const preview = messages.length > 1 ? `${messages.length} messages: ${first}` : first
+    const preview = messages.length > 1 ? t("{0} messages: {1}", { "0": messages.length, "1": first }) : first
     const key = keys[index]
     const isActive = activeKey === key
     return (

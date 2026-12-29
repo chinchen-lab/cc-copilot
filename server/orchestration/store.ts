@@ -313,7 +313,8 @@ export class OrchestrationStore {
       WHERE b.native_key <> c.native_key
         AND EXISTS (
           SELECT 1 FROM operations o
-          WHERE json_extract(o.result, '$.mode') = 'handoff'
+          WHERE o.id LIKE 'transition-%'
+            AND json_extract(o.result, '$.mode') = 'handoff'
             AND json_extract(o.result, '$.conversation.id') = b.conversation_id
             AND (json_extract(o.input, '$.input.sessionId') = json_extract(b.data, '$.sessionId') OR o.input = '{}')
         )

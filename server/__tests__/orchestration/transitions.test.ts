@@ -138,8 +138,10 @@ describe("provider transition recovery", () => {
   })
   it("requires target session access when replaying a completed handoff receipt", async () => {
     await transitionConversation(request(), input())
+    await expect(resolveConversationTransition(request(), { sessionId: "recovered", commandId: input().commandId })).rejects.toMatchObject({ status: 409 })
     installFakeEdition({ access: { ...PERSONAL_EDITION.access, levelOf: async (_req, sessionId) => sessionId === "source" ? "interact" : "view" } })
     await expect(transitionConversation(request(), input())).rejects.toMatchObject({ status: 403 })
+    await expect(resolveConversationTransition(request(), { sessionId: "source", commandId: input().commandId })).rejects.toMatchObject({ status: 403 })
   })
   it("requires current access and refuses a switch during a running turn", async () => {
     mocks.running = true

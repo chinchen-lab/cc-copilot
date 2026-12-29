@@ -74,7 +74,7 @@ export function PermissionPrompt({
       </div>
 
       {request.autoModeUnchecked && (
-        <p className="col-start-2 mt-2 text-xs text-muted-foreground">Auto mode couldn't check this one.</p>
+        <p className="col-start-2 mt-2 text-xs text-muted-foreground">{t("Auto mode couldn't check this one.")}</p>
       )}
 
       {onRespond && (answerable ? (

@@ -123,7 +123,7 @@ export function PermissionRequestBar({ requests, responding, onRespond, onRespon
   return (
     <div className="motion-slide-down-in flex max-h-[min(24rem,50dvh)] min-w-0 flex-col border-b border-warning/20 bg-warning/5">
       {current.autoModeUnchecked && (
-        <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">Auto mode couldn't check this one.</p>
+        <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">{t("Auto mode couldn't check this one.")}</p>
       )}
       <div className="min-h-0 overflow-y-auto overscroll-contain px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 items-start gap-2">

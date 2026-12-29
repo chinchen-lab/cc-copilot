@@ -39,6 +39,10 @@ async function authorized(req: IncomingMessage, sessionId: string) {
   const level = await accessLevelOf(req, sessionId)
   if (!level || !accessAtLeast(level, "interact")) throw new OrchestrationError(403, "Session access is required for this transition")
 }
+async function authorizeResult(req: IncomingMessage, currentSessionId: string, result: unknown) {
+  const resultSessionId = (result as { sessionId?: unknown } | null)?.sessionId
+  if (typeof resultSessionId === "string" && resultSessionId && resultSessionId !== currentSessionId) await authorized(req, resultSessionId)
+}
 export async function transitionConversation(req: IncomingMessage, input: TransitionInput) {
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(input.commandId) || !AGENT_KINDS.includes(input.agent) || !Number.isSafeInteger(input.expectedRevision) || !["resume", "handoff"].includes(input.mode)) throw new OrchestrationError(400, "Choose a transition policy and a stable commandId")
   if ((input.model !== undefined && typeof input.model !== "string") || (input.effort !== undefined && typeof input.effort !== "string")) throw new OrchestrationError(400, "Model and effort must be strings")
@@ -55,8 +59,7 @@ export async function transitionConversation(req: IncomingMessage, input: Transi
     if (old.fingerprint !== fingerprint(input)) throw new OrchestrationError(409, "commandId was reused for a different handoff")
     if (old.result) {
       await authorized(req, conversation.binding.sessionId)
-      const resultSessionId = (old.result as { sessionId?: unknown }).sessionId
-      if (typeof resultSessionId === "string" && resultSessionId && resultSessionId !== conversation.binding.sessionId) await authorized(req, resultSessionId)
+      await authorizeResult(req, conversation.binding.sessionId, old.result)
       return old.result
     }
     throw new OrchestrationError(409, "Handoff delivery is uncertain; inspect native history before resolving it")
@@ -113,8 +116,9 @@ export async function resolveConversationTransition(req: IncomingMessage, resolu
   const operation = store.operation(scope, id)
   if (!operation) throw new OrchestrationError(404, "Handoff receipt not found")
   if (operation.result) {
-    const resultSessionId = (operation.result as { sessionId?: unknown }).sessionId
-    if (typeof resultSessionId === "string" && resultSessionId && resultSessionId !== conversation.binding.sessionId) await authorized(req, resultSessionId)
+    const originalInput = operation.input.input as TransitionInput | undefined
+    if (originalInput && originalInput.sessionId !== resolution.sessionId) throw new OrchestrationError(409, "This handoff does not belong to the current conversation")
+    await authorizeResult(req, conversation.binding.sessionId, operation.result)
     return operation.result
   }
   const input = operation.input.input as TransitionInput

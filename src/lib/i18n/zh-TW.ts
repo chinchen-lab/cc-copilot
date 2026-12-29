@@ -2206,5 +2206,11 @@ export const zhTW: Readonly<Record<string, string>> = {
   "{0} running": "{0} 個執行中",
   "{0} finished, unread": "{0} 個已完成未讀",
   "{0} active": "{0} 個進行中",
-  "Stop the session before archiving it": "封存前請先停止此對話"
+  "Stop the session before archiving it": "封存前請先停止此對話",
+  "Opening session…": "正在開啟對話…",
+  "Auto mode couldn't check this one.": "自動模式無法檢查此項目。",
+  "Send all now": "立即全部送出",
+  "Add these to the current turn": "將這些訊息加入目前回合",
+  "Stop the current turn and send these together now": "停止目前回合並立即一併送出這些訊息",
+  "{0} messages: {1}": "{0} 則訊息：{1}"
 }
