@@ -64,4 +64,23 @@ describe("the indexing process", { timeout: 30_000 }, () => {
     expect(index.store()).toBeNull()
     expect(children).toHaveLength(2)
   })
+
+  it("handles a runtime whose IPC channel object has no unref method (Bun)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cogpit-indexer-bun-channel-"))
+    cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
+    const synced = vi.fn()
+    const index = startIndexerProcess({
+      dir: join(root, "memory"),
+      answers: { listFiles: async () => [], title: async () => "" },
+      onSynced: synced,
+      startDelayMs: 0,
+      spawn: () => {
+        const child = fork(WORKER, [], { execPath: "bun", execArgv: [], env: { ...process.env, COGPIT_LIBRARY_HOME: join(root, "library") }, stdio: ["ignore", "ignore", "inherit", "ipc"] })
+        if (child.channel) Object.defineProperty(child.channel, "unref", { value: undefined, configurable: true })
+        return child
+      },
+    })
+    cleanups.push(() => index.stop())
+    await vi.waitFor(() => expect(synced).toHaveBeenCalled(), { timeout: 20_000 })
+  })
 })
