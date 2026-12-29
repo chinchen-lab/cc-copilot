@@ -612,4 +612,60 @@ describe("durable orchestration", () => {
     expect(deliveries).toBe(1)
     dispatcher.close()
   })
+
+  it("completes a handoff into an independent conversation while keeping the source conversation and its queue intact", () => {
+    const store = open(); const lease = store.acquire("host")!
+    const source = store.ensureConversation(binding)
+    const targetBinding = { ...binding, agent: "codex" as const, sessionId: "native-2" }
+    store.admit("owner", "before-handoff", source.id, { message: "queued" })
+    store.beginTransition("owner", "transition-handoff", "hash", { input: { sessionId: binding.sessionId, agent: "codex" } }, source.id, 1)
+    expect(store.claim("owner", "before-handoff", lease)).toBeNull()
+    expect(() => store.completeHandoff("other", "transition-handoff", source.id, 1, targetBinding, { mode: "handoff" })).toThrow("reservation")
+    expect(() => store.completeHandoff("owner", "transition-handoff", source.id, 1, binding, { mode: "handoff" })).toThrow("different native session")
+
+    const completed = store.completeHandoff("owner", "transition-handoff", source.id, 1, targetBinding, { mode: "handoff", sessionId: "native-2" })
+    const target = store.findConversation(targetBinding)!
+    expect(target.id).not.toBe(source.id)
+    expect(target.binding.sessionId).toBe("native-2")
+    expect(store.findConversation(binding)?.id).toBe(source.id)
+    expect(store.conversation(source.id)?.binding.sessionId).toBe(binding.sessionId)
+    expect(store.pendingTransition(source.id, "owner")).toBeNull()
+    expect(completed).toMatchObject({ mode: "handoff", sessionId: "native-2", conversation: target })
+    expect(store.command("owner", "before-handoff")?.receipt.state).toBe("queued")
+    expect(store.claim("owner", "before-handoff", lease)?.receipt.state).toBe("dispatching")
+  })
+
+  it("detaches legacy handed-off source bindings on reopen while preserving non-handoff transitions", () => {
+    const root = mkdtempSync(join(tmpdir(), "cogpit-legacy-handoff-")); roots.push(root)
+    const path = join(root, "state.sqlite")
+    const original = open(path)
+    const sourceBinding = { ...binding, sessionId: "legacy-source" }
+    const targetBinding = { ...binding, agent: "codex" as const, sessionId: "legacy-target" }
+    const legacy = original.ensureConversation(sourceBinding)
+    original.beginTransition("owner", "transition-legacy", "hash", { input: { sessionId: "legacy-source", mode: "handoff" } }, legacy.id, 1)
+    original.completeTransition("owner", "transition-legacy", legacy.id, 1, targetBinding, { mode: "handoff", sessionId: "legacy-target" })
+
+    const resumedSource = { ...binding, sessionId: "resume-source" }
+    const resumedTarget = { ...binding, sessionId: "resume-target" }
+    const resumed = original.ensureConversation(resumedSource)
+    original.transition(resumed.id, 1, resumedTarget)
+    original.close(); stores.splice(stores.indexOf(original), 1)
+
+    const reopened = open(path)
+    const detachedSource = reopened.findConversation(sourceBinding)!
+    const keptTarget = reopened.findConversation(targetBinding)!
+    expect(detachedSource.binding.sessionId).toBe("legacy-source")
+    expect(keptTarget.id).toBe(legacy.id)
+    expect(keptTarget.binding.sessionId).toBe("legacy-target")
+    expect(detachedSource.id).not.toBe(keptTarget.id)
+    expect(reopened.admit("owner", "source-after-reopen", detachedSource.id, { message: "works again" }).sessionId).toBe("legacy-source")
+    expect(reopened.admit("owner", "target-after-reopen", keptTarget.id, { message: "still works" }).sessionId).toBe("legacy-target")
+    // Non-handoff transitions stay bound to their moved session.
+    expect(reopened.findConversation(resumedSource)?.binding.sessionId).toBe("resume-target")
+
+    reopened.close(); stores.splice(stores.indexOf(reopened), 1)
+    const reopenedAgain = open(path)
+    expect(reopenedAgain.findConversation(sourceBinding)?.id).toBe(detachedSource.id)
+    expect(reopenedAgain.findConversation(targetBinding)?.id).toBe(keptTarget.id)
+  })
 })

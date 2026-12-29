@@ -41,12 +41,13 @@ Click the session’s title above the conversation and choose **Continue with an
 The option is available only for existing conversations you can drive.
 
 Native resume requires a compatible provider and account instance. Cross-provider
-continuation creates a new native session with the last twelve text turns, capped
-at 24,000 characters. Attachments and tool payloads are excluded from that briefing.
-The source history remains accessible. An uncertain creation holds the transition
-until its reported native session is attached, or the user confirms no session was
-created after checking native history. Retrying a resolved transition returns the
-same native session.
+continuation creates an independent conversation on a new native session with the
+last twelve text turns, capped at 24,000 characters. Attachments and tool payloads
+are excluded from that briefing. The original conversation and its history remain
+independently usable. An uncertain creation holds the transition until its reported
+native session is attached, or the user confirms no session was created after
+checking native history. Retrying a resolved transition returns the same native
+session.
 
 ## Delegation and tools
 

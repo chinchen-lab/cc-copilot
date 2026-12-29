@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { orchestrationStore } from "../../orchestration/storage"
 import { resolveConversationTransition, transitionConversation } from "../../lib/conversationTransition"
+import { admitSessionCommand, closeCommandDispatcher } from "../../lib/durableSend"
 import { __resetEditionForTest, PERSONAL_EDITION } from "../../edition"
 import { installFakeEdition } from "../edition/fakeEdition"
 import { descriptorFor } from "../../../shared/session/agent-descriptors"
@@ -30,7 +31,7 @@ beforeEach(async () => {
   }
   mocks.start.mockImplementation(async (input) => { input.onSessionId?.("recovered"); return { sessionId: "recovered", dirName: "codex__project", fileName: "recovered.jsonl", filePath: mocks.paths.get("recovered") } })
 })
-afterEach(() => { __resetEditionForTest(); dirs.SESSION_CONFIG_DIR = previousConfigDir })
+afterEach(() => { closeCommandDispatcher(); __resetEditionForTest(); dirs.SESSION_CONFIG_DIR = previousConfigDir })
 const input = () => ({ sessionId: "source", commandId: "handoff-command-1", expectedRevision: 1, mode: "handoff" as const, agent: "codex" as const })
 describe("provider transition recovery", () => {
   it("runs the next request with the chosen model and effort and keeps them in the destination composer", async () => {
@@ -87,25 +88,58 @@ describe("provider transition recovery", () => {
     expect(await transitionConversation(request(), input())).toMatchObject({ mode: "handoff", sessionId: "recovered" })
     expect(mocks.start.mock.calls[0][0].message).toContain("Previous request")
   })
-  it("hands off text only and returns the same session when its HTTP response was lost", async () => {
+  it("hands off text only, keeps both conversations independently usable, and returns the same session when its HTTP response was lost", async () => {
     const first = await transitionConversation(request(), input())
     expect(mocks.start.mock.calls[0][0].message).toContain("Previous request")
     expect(mocks.start.mock.calls[0][0].message).not.toContain("PRIVATE-IMAGE-DATA")
     expect(await transitionConversation(request(), input())).toEqual(first)
     expect(mocks.start).toHaveBeenCalledOnce()
-    const conversation = orchestrationStore().findConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: "source" })!
-    expect(conversation.binding.sessionId).toBe("recovered")
+    const sourceConversation = orchestrationStore().findConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: "source" })!
+    const targetConversation = orchestrationStore().findConversation({ hostId: "local", agent: "codex", instanceId: "default", sessionId: "recovered" })!
+    expect(sourceConversation.binding.sessionId).toBe("source")
+    expect(targetConversation.binding.sessionId).toBe("recovered")
+    expect(targetConversation.id).not.toBe(sourceConversation.id)
+    expect(first).toMatchObject({ sessionId: "recovered", conversation: targetConversation })
+
+    const sourceReceipt = await admitSessionCommand({ sessionId: "source", commandId: "after-handoff-source", request: { message: "Still works on source" }, req: request() })
+    const targetReceipt = await admitSessionCommand({ sessionId: "recovered", commandId: "after-handoff-target", request: { message: "Also works on target" }, req: request() })
+    expect(sourceReceipt.sessionId).toBe("source")
+    expect(targetReceipt.sessionId).toBe("recovered")
   })
-  it("keeps an uncertain creation fenced until its reported native session is attached", async () => {
+  it("allows another independent handoff from the original conversation after a handoff completes", async () => {
+    const cwd = process.env.COGPIT_ORCHESTRATION_ROOT!
+    const secondPath = join(cwd, "second.jsonl")
+    mocks.paths.set("second", secondPath)
+    await writeFile(secondPath, JSON.stringify({ type: "user", sessionId: "second", cwd, message: { role: "user", content: [{ type: "text", text: "Second handoff" }] } }) + "\n")
+    await transitionConversation(request(), { ...input(), commandId: "handoff-command-1" })
+    mocks.start.mockImplementationOnce(async (reqInput) => { reqInput.onSessionId?.("second"); return { sessionId: "second", dirName: "codex__project", fileName: "second.jsonl", filePath: secondPath } })
+    const second = await transitionConversation(request(), { ...input(), commandId: "handoff-command-2" })
+    expect(second).toMatchObject({ mode: "handoff", sessionId: "second" })
+    expect(orchestrationStore().findConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: "source" })?.binding.sessionId).toBe("source")
+    expect(orchestrationStore().findConversation({ hostId: "local", agent: "codex", instanceId: "default", sessionId: "second" })?.binding.sessionId).toBe("second")
+  })
+  it("keeps an uncertain creation fenced until its reported native session is attached, then leaves both conversations usable", async () => {
     mocks.start.mockImplementation(async (request) => { request.onSessionId?.("recovered"); throw new Error("Transport disconnected") })
     const chosen = { ...input(), model: "gpt-6-sol", effort: "high" }
     await expect(transitionConversation(request(), chosen)).rejects.toThrow("disconnected")
     await expect(transitionConversation(request(), chosen)).rejects.toThrow("uncertain")
+    // Inspecting the recovered session in the UI may create its conversation before reconciliation.
+    orchestrationStore().ensureConversation({ hostId: "local", agent: "codex", instanceId: "default", sessionId: "recovered", filePath: mocks.paths.get("recovered") })
+    await expect(resolveConversationTransition(request(), { sessionId: "source", commandId: input().commandId, targetSessionId: "source" })).rejects.toMatchObject({ status: 409 })
     const resolved = await resolveConversationTransition(request(), { sessionId: "source", commandId: input().commandId })
     expect(resolved).toMatchObject({ sessionId: "recovered", mode: "handoff" })
     expect(mocks.start).toHaveBeenCalledOnce()
     expect(await readSessionConfig("recovered.jsonl")).toMatchObject({ model: "gpt-6-sol", effort: "high" })
     expect(await resolveConversationTransition(request(), { sessionId: "source", commandId: input().commandId })).toEqual(resolved)
+    expect(orchestrationStore().findConversation({ hostId: "local", agent: "claude", instanceId: "default", sessionId: "source" })?.binding.sessionId).toBe("source")
+    expect(orchestrationStore().findConversation({ hostId: "local", agent: "codex", instanceId: "default", sessionId: "recovered" })?.binding.sessionId).toBe("recovered")
+    const sourceReceipt = await admitSessionCommand({ sessionId: "source", commandId: "after-resolve-source", request: { message: "Continue original" }, req: request() })
+    expect(sourceReceipt.sessionId).toBe("source")
+  })
+  it("requires target session access when replaying a completed handoff receipt", async () => {
+    await transitionConversation(request(), input())
+    installFakeEdition({ access: { ...PERSONAL_EDITION.access, levelOf: async (_req, sessionId) => sessionId === "source" ? "interact" : "view" } })
+    await expect(transitionConversation(request(), input())).rejects.toMatchObject({ status: 403 })
   })
   it("requires current access and refuses a switch during a running turn", async () => {
     mocks.running = true

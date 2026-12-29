@@ -53,7 +53,12 @@ export async function transitionConversation(req: IncomingMessage, input: Transi
   const old = store.operation(scope, id)
   if (old) {
     if (old.fingerprint !== fingerprint(input)) throw new OrchestrationError(409, "commandId was reused for a different handoff")
-    if (old.result) { await authorized(req, conversation.binding.sessionId); return old.result }
+    if (old.result) {
+      await authorized(req, conversation.binding.sessionId)
+      const resultSessionId = (old.result as { sessionId?: unknown }).sessionId
+      if (typeof resultSessionId === "string" && resultSessionId && resultSessionId !== conversation.binding.sessionId) await authorized(req, resultSessionId)
+      return old.result
+    }
     throw new OrchestrationError(409, "Handoff delivery is uncertain; inspect native history before resolving it")
   }
   if (conversation.binding.sessionId !== input.sessionId) throw new OrchestrationError(409, "Open the conversation’s current session before changing providers")
@@ -94,7 +99,7 @@ export async function transitionConversation(req: IncomingMessage, input: Transi
     onSessionId: (sessionId) => store.recordOperationIdentity(scope, id, sessionId),
   })
   await storeHandoffSettings(req, started.sessionId, input, permissionMode)
-  return store.completeTransition(scope, id, conversation.id, input.expectedRevision, await nativeBinding(started.sessionId, input.agent, started.filePath, cwd), { mode: input.mode, dirName: started.dirName, fileName: started.fileName, sessionId: started.sessionId })
+  return store.completeHandoff(scope, id, conversation.id, input.expectedRevision, await nativeBinding(started.sessionId, input.agent, started.filePath, cwd), { mode: input.mode, dirName: started.dirName, fileName: started.fileName, sessionId: started.sessionId })
 }
 
 export async function resolveConversationTransition(req: IncomingMessage, resolution: TransitionResolution) {
@@ -107,12 +112,17 @@ export async function resolveConversationTransition(req: IncomingMessage, resolu
   const id = `transition-${resolution.commandId}`
   const operation = store.operation(scope, id)
   if (!operation) throw new OrchestrationError(404, "Handoff receipt not found")
-  if (operation.result) return operation.result
+  if (operation.result) {
+    const resultSessionId = (operation.result as { sessionId?: unknown }).sessionId
+    if (typeof resultSessionId === "string" && resultSessionId && resultSessionId !== conversation.binding.sessionId) await authorized(req, resultSessionId)
+    return operation.result
+  }
   const input = operation.input.input as TransitionInput
   if (input.sessionId !== resolution.sessionId || store.pendingTransition(conversation.id, scope)?.id !== resolution.commandId) throw new OrchestrationError(409, "This handoff does not belong to the current conversation")
   if (resolution.confirmNotCreated === true && !resolution.targetSessionId) return store.abandonTransition(scope, id, conversation.id)
   const targetId = resolution.targetSessionId || String(operation.input.createdSessionId || "")
   if (!targetId) throw new OrchestrationError(400, "Supply the native session you found, or confirm that no session was created after inspecting history")
+  if (targetId === resolution.sessionId) throw new OrchestrationError(409, "The recovered session must be a different native session")
   await authorized(req, targetId)
   const target = await resolveSessionAgent(targetId)
   if (target.kind !== input.agent || (target.instanceId ?? "default") !== (input.instanceId ?? "default")) throw new OrchestrationError(409, "The recovered session must use the chosen provider and account")
@@ -126,5 +136,5 @@ export async function resolveConversationTransition(req: IncomingMessage, resolu
     ? operation.input.permissionMode
     : await sourcePermissionMode(resolution.sessionId, input.agent)
   await storeHandoffSettings(req, targetId, input, storedPermissionMode)
-  return store.completeTransition(scope, id, conversation.id, input.expectedRevision, await nativeBinding(targetId, target.kind, target.filePath, parsed.cwd), { mode: "handoff", sessionId: targetId, dirName: instanceDirName(target.instanceId ?? "default", descriptor.dirName.encode(parsed.cwd || "")), fileName: descriptor.sessionFile.name(splitInstanceSessionId(targetId).nativeId) })
+  return store.completeHandoff(scope, id, conversation.id, input.expectedRevision, await nativeBinding(targetId, target.kind, target.filePath, parsed.cwd), { mode: "handoff", sessionId: targetId, dirName: instanceDirName(target.instanceId ?? "default", descriptor.dirName.encode(parsed.cwd || "")), fileName: descriptor.sessionFile.name(splitInstanceSessionId(targetId).nativeId) })
 }

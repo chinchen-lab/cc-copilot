@@ -144,6 +144,7 @@ export class OrchestrationStore {
           this.db.exec("UPDATE transitions SET scope=(SELECT scope FROM operations WHERE id=transitions.operation_id) WHERE (SELECT COUNT(*) FROM operations WHERE id=transitions.operation_id)=1")
         }
         this.db.exec("UPDATE commands SET state='completed',receipt=json_remove(json_set(receipt,'$.state','completed'),'$.error') WHERE state='unknown'")
+        this.detachLegacyHandoffBindings()
         this.db.exec("PRAGMA user_version=5")
       })
       this.protectFiles()
@@ -272,12 +273,41 @@ export class OrchestrationStore {
   }
   private nativeKey(binding: NativeBinding): string { return JSON.stringify([binding.hostId, binding.agent, binding.instanceId, binding.nativeSessionId ?? binding.sessionId]) }
 
+  private newConversationId(key: string): string {
+    let id = `conversation-${fingerprint(key).slice(0, 32)}`
+    let attempt = 0
+    while (this.conversation(id)) id = `conversation-${fingerprint([key, ++attempt]).slice(0, 32)}`
+    return id
+  }
+  private detachLegacyHandoffBindings(): void {
+    const stale = this.db.prepare(`
+      SELECT b.native_key, b.data
+      FROM bindings b
+      JOIN conversations c ON c.id = b.conversation_id
+      WHERE b.native_key <> c.native_key
+        AND EXISTS (
+          SELECT 1 FROM operations o
+          WHERE json_extract(o.result, '$.mode') = 'handoff'
+            AND json_extract(o.result, '$.conversation.id') = b.conversation_id
+            AND (json_extract(o.input, '$.input.sessionId') = json_extract(b.data, '$.sessionId') OR o.input = '{}')
+        )
+    `).all() as Row[]
+    for (const row of stale) {
+      const key = String(row.native_key)
+      const binding = decode<NativeBinding>(row.data)
+      const id = this.newConversationId(key)
+      const conversation: Conversation = { id, revision: 1, binding, createdAt: this.now(), updatedAt: this.now() }
+      this.db.prepare("INSERT INTO conversations VALUES(?,?,?)").run(id, key, JSON.stringify(conversation))
+      this.db.prepare("UPDATE bindings SET conversation_id=? WHERE native_key=?").run(id, key)
+    }
+  }
+
   ensureConversation(binding: NativeBinding): Conversation {
     return this.transaction(() => {
       const key = this.nativeKey(binding)
       const found = this.db.prepare("SELECT conversation_id FROM bindings WHERE native_key=?").get(key) as Row | undefined
       if (found) return this.conversation(String(found.conversation_id))!
-      const id = `conversation-${fingerprint(key).slice(0, 32)}`
+      const id = this.newConversationId(key)
       const conversation: Conversation = { id, revision: 1, binding, createdAt: this.now(), updatedAt: this.now() }
       this.db.prepare("INSERT INTO conversations VALUES(?,?,?)").run(id, key, JSON.stringify(conversation))
       this.db.prepare("INSERT INTO bindings VALUES(?,?,?)").run(key, id, JSON.stringify(binding))
@@ -336,6 +366,21 @@ export class OrchestrationStore {
       this.assertTransition(scope, conversationId, id)
       const conversation = this.transition(conversationId, revision, binding)
       const completed = { ...result, conversation }
+      this.finishOperation(scope, id, completed)
+      this.releaseTransition(scope, conversationId, id)
+      return completed
+    })
+  }
+  /** Completes a context handoff by giving the target session its own conversation while keeping the source usable. */
+  completeHandoff(scope: string, id: string, conversationId: string, revision: number, targetBinding: NativeBinding, result: Record<string, unknown>): Record<string, unknown> {
+    return this.transaction(() => {
+      this.assertTransition(scope, conversationId, id)
+      const current = this.conversation(conversationId)
+      if (!current) throw new OrchestrationError(404, "Conversation not found")
+      if (current.revision !== revision) throw new OrchestrationError(409, "Conversation changed; refresh before switching")
+      const targetConversation = this.ensureConversation(targetBinding)
+      if (targetConversation.id === conversationId) throw new OrchestrationError(409, "Handoff target must be a different native session")
+      const completed = { ...result, conversation: targetConversation }
       this.finishOperation(scope, id, completed)
       this.releaseTransition(scope, conversationId, id)
       return completed
