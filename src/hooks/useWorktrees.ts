@@ -19,9 +19,19 @@ export function useWorktrees(dirName: string | null) {
     error: null,
   }))
   const requestSequence = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
+  const inFlightRef = useRef(false)
 
-  const fetchWorktrees = useCallback(async () => {
+  const fetchWorktrees = useCallback(async (options?: { background?: boolean }) => {
     if (!dirName) return
+    // Do not stack overlapping background polls when a large repository's
+    // worktree scan takes longer than the poll interval.
+    if (options?.background && inFlightRef.current) return
+
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    inFlightRef.current = true
     const requestId = ++requestSequence.current
     setState((current) => {
       if (current.dirName === dirName && current.loading) return current
@@ -34,12 +44,14 @@ export function useWorktrees(dirName: string | null) {
     })
 
     try {
-      const res = await authFetch(`/api/worktrees/${encodeURIComponent(dirName)}`)
-      if (requestId !== requestSequence.current) return
+      const res = await authFetch(`/api/worktrees/${encodeURIComponent(dirName)}`, {
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted || requestId !== requestSequence.current) return
 
       if (res.ok) {
         const worktrees = await res.json() as WorktreeInfo[]
-        if (requestId !== requestSequence.current) return
+        if (controller.signal.aborted || requestId !== requestSequence.current) return
         setState({ dirName, worktrees, loading: false, error: null })
         return
       }
@@ -48,7 +60,7 @@ export function useWorktrees(dirName: string | null) {
         ? { ...current, loading: false, error: "Failed to fetch worktrees" }
         : current)
     } catch (err) {
-      if (requestId !== requestSequence.current) return
+      if (controller.signal.aborted || requestId !== requestSequence.current) return
       setState((current) => current.dirName === dirName
         ? {
             ...current,
@@ -56,19 +68,32 @@ export function useWorktrees(dirName: string | null) {
             error: err instanceof Error ? err.message : "Unknown error",
           }
         : current)
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        inFlightRef.current = false
+      }
     }
   }, [dirName])
 
+  const refetch = useCallback(() => fetchWorktrees(), [fetchWorktrees])
+
   useEffect(() => {
     if (!dirName) {
+      abortRef.current?.abort()
+      abortRef.current = null
+      inFlightRef.current = false
       requestSequence.current += 1
       return
     }
 
     void fetchWorktrees()
-    const interval = setInterval(() => void fetchWorktrees(), POLL_INTERVAL)
+    const interval = setInterval(() => void fetchWorktrees({ background: true }), POLL_INTERVAL)
     return () => {
       clearInterval(interval)
+      abortRef.current?.abort()
+      abortRef.current = null
+      inFlightRef.current = false
       requestSequence.current += 1
     }
   }, [dirName, fetchWorktrees])
@@ -81,6 +106,6 @@ export function useWorktrees(dirName: string | null) {
     worktrees: visibleState.worktrees,
     loading: visibleState.loading,
     error: visibleState.error,
-    refetch: fetchWorktrees,
+    refetch,
   }
 }

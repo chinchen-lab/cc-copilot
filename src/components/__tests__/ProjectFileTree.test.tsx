@@ -123,4 +123,84 @@ describe("ProjectFileTree lazy loading", () => {
     await waitFor(() => expect(container.querySelector('[style*="480000px"]')).not.toBeNull())
     expect(screen.queryAllByRole("button").length).toBeLessThan(100)
   })
+
+  it("defers loading until enabled and bounds concurrent directory fetches", async () => {
+    let active = 0
+    let maxActive = 0
+    const resolvers = new Map<string, (value: ReturnType<typeof response>) => void>()
+    mocks.authFetch.mockImplementation((url: string) => {
+      const directory = directoryOf(url) ?? ""
+      if (directory === "") {
+        return Promise.resolve(response(["a", "b", "c", "d", "e"].map(folder)))
+      }
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      return new Promise((resolve) => {
+        resolvers.set(directory, (value) => {
+          active -= 1
+          resolve(value)
+        })
+      })
+    })
+
+    const view = render(<ProjectFileTree {...props} enabled={false} />)
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+
+    view.rerender(<ProjectFileTree {...props} enabled />)
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      fireEvent.click(await screen.findByRole("button", { name }))
+    }
+
+    await waitFor(() => expect(resolvers.size).toBe(3))
+    expect(maxActive).toBe(3)
+
+    for (const name of ["a", "b", "c"]) {
+      resolvers.get(name)?.(response([file(`${name}.ts`)]))
+    }
+    await waitFor(() => expect(resolvers.size).toBe(5))
+    expect(maxActive).toBe(3)
+
+    for (const name of ["d", "e"]) {
+      resolvers.get(name)?.(response([file(`${name}.ts`)]))
+    }
+    expect(await screen.findByRole("button", { name: "e.ts" })).toBeInTheDocument()
+  })
+
+  it("reveals an already-selected file when enabled flips from false to true", async () => {
+    mocks.authFetch.mockImplementation(async (url: string) => {
+      const directory = directoryOf(url)
+      return response(directory === "" ? [folder("src")] : [file("App.tsx")])
+    })
+
+    const view = render(<ProjectFileTree {...props} selectedPath="src/App.tsx" enabled={false} />)
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+
+    view.rerender(<ProjectFileTree {...props} selectedPath="src/App.tsx" enabled />)
+    expect(await screen.findByRole("button", { name: "App.tsx" })).toBeInTheDocument()
+    expect(mocks.authFetch.mock.calls.map(([url]) => directoryOf(url))).toEqual(["", "src"])
+  })
+
+  it("keeps draining queued folders after an earlier folder load fails", async () => {
+    const resolvers = new Map<string, (value: ReturnType<typeof response>) => void>()
+    const rejectors = new Map<string, (reason: Error) => void>()
+    mocks.authFetch.mockImplementation((url: string) => {
+      const directory = directoryOf(url) ?? ""
+      if (directory === "") return Promise.resolve(response(["a", "b", "c", "d"].map(folder)))
+      return new Promise((resolve, reject) => {
+        resolvers.set(directory, resolve)
+        rejectors.set(directory, reject)
+      })
+    })
+
+    render(<ProjectFileTree {...props} />)
+    for (const name of ["a", "b", "c", "d"]) {
+      fireEvent.click(await screen.findByRole("button", { name }))
+    }
+
+    await waitFor(() => expect(resolvers.size).toBe(3))
+    rejectors.get("a")?.(new Error("boom"))
+    await waitFor(() => expect(resolvers.has("d")).toBe(true))
+    resolvers.get("d")?.(response([file("d.ts")]))
+    expect(await screen.findByRole("button", { name: "d.ts" })).toBeInTheDocument()
+  })
 })

@@ -76,9 +76,12 @@ function createMockReqRes(method: string, url: string, body?: string) {
   const endHandlers: (() => void)[] = []
   let bodyFired = false
 
+  const reqCloseHandlers: (() => void)[] = []
   const req = {
     method,
     url,
+    complete: body === undefined,
+    destroyed: false,
     on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
       if (event === "data") {
         dataHandlers.push(handler as (chunk: string) => void)
@@ -90,21 +93,53 @@ function createMockReqRes(method: string, url: string, body?: string) {
           bodyFired = true
           Promise.resolve().then(() => {
             if (body) dataHandlers.forEach(h => h(body))
+            req.complete = true
             endHandlers.forEach(h => h())
           })
         }
       }
       return req
     }),
+    once: vi.fn((event: string, handler: () => void) => {
+      if (event === "close") reqCloseHandlers.push(handler)
+      return req
+    }),
+    off: vi.fn((event: string, handler: () => void) => {
+      if (event === "close") {
+        const index = reqCloseHandlers.indexOf(handler)
+        if (index >= 0) reqCloseHandlers.splice(index, 1)
+      }
+      return req
+    }),
     socket: { remoteAddress: "127.0.0.1" },
     headers: {},
   }
+  const resCloseHandlers: (() => void)[] = []
+  let writableFinished = false
   const res = {
     get statusCode() { return statusCode },
     set statusCode(v: number) { statusCode = v },
+    get writableFinished() { return writableFinished },
     setHeader: vi.fn((k: string, v: string) => { headers[k] = v }),
-    end: vi.fn((data?: string) => { endData = data || "" }),
+    end: vi.fn((data?: string) => {
+      endData = data || ""
+      writableFinished = true
+    }),
     getHeader: vi.fn((k: string) => headers[k]),
+    once: vi.fn((event: string, handler: () => void) => {
+      if (event === "close") resCloseHandlers.push(handler)
+      return res
+    }),
+    off: vi.fn((event: string, handler: () => void) => {
+      if (event === "close") {
+        const index = resCloseHandlers.indexOf(handler)
+        if (index >= 0) resCloseHandlers.splice(index, 1)
+      }
+      return res
+    }),
+    _emitClose: () => {
+      for (const handler of [...resCloseHandlers]) handler()
+    },
     _getData: () => endData,
   }
   return { req, res }
@@ -299,6 +334,35 @@ describe("GET /api/worktrees/:dirName", () => {
       expect.any(Object),
       expect.any(Function),
     )
+  })
+
+  it("aborts in-flight git commands when the client disconnects", async () => {
+    mockedIsWithinDir.mockReturnValue(true)
+    mockedReaddir.mockResolvedValue([] as any)
+
+    let observedSignal: AbortSignal | undefined
+    mockedExecFile.mockImplementationOnce(((...callArgs: unknown[]) => {
+      const options = callArgs[2] as { signal?: AbortSignal }
+      const callback = callArgs.at(-1) as ExecCallback
+      observedSignal = options.signal
+      options.signal?.addEventListener("abort", () => {
+        callback(new DOMException("Aborted", "AbortError"), "", "")
+      }, { once: true })
+      return {} as ReturnType<typeof execFile>
+    }) as unknown as typeof execFile)
+
+    const { req, res } = createMockReqRes("GET", "/large-project")
+    const pending = handler(req as any, res as any, vi.fn())
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(observedSignal?.aborted).toBe(false)
+
+    res._emitClose()
+    await pending
+
+    expect(observedSignal?.aborted).toBe(true)
+    expect(res.end).not.toHaveBeenCalled()
+    expect(res.off).toHaveBeenCalledWith("close", expect.any(Function))
+    expect(req.off).toHaveBeenCalledWith("close", expect.any(Function))
   })
 })
 
@@ -704,6 +768,7 @@ describe("worktree I/O bounds", () => {
         env: expect.objectContaining({
           GCM_INTERACTIVE: "Never",
           GH_PROMPT_DISABLED: "1",
+          GIT_OPTIONAL_LOCKS: "0",
           GIT_TERMINAL_PROMPT: "0",
         }),
       }),

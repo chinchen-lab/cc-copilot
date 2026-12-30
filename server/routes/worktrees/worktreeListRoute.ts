@@ -27,16 +27,23 @@ import {
 } from "./worktreeIo"
 
 /** The sessions each branch ran in, as far as `visible` lets the caller see them. */
-async function loadSessionBranches(projectDir: string, visible: VisibilityCheck): Promise<Map<string, string[]>> {
+async function loadSessionBranches(
+  projectDir: string,
+  visible: VisibilityCheck,
+  signal: AbortSignal,
+): Promise<Map<string, string[]>> {
   const sessionBranches = new Map<string, string[]>()
+  if (signal.aborted) return sessionBranches
 
   try {
     const files = await readdir(projectDir)
+    if (signal.aborted) return sessionBranches
     const sessionFiles = files.filter((file: string) => file.endsWith(".jsonl"))
     const links = await mapWithConcurrency(
       sessionFiles,
       SESSION_HEADER_CONCURRENCY,
       async (file) => {
+        if (signal.aborted) return null
         const filePath = join(projectDir, file)
         let branch: unknown
         try {
@@ -44,7 +51,7 @@ async function loadSessionBranches(projectDir: string, visible: VisibilityCheck)
         } catch {
           return null
         }
-        if (typeof branch !== "string" || !branch) return null
+        if (signal.aborted || typeof branch !== "string" || !branch) return null
         const sessionId = file.slice(0, -".jsonl".length)
         const session = await visible(sessionId, lineageFromMeta({ sessionId, parentSessionId: null }, filePath))
         return session === "hidden" ? null : { branch, sessionId }
@@ -69,13 +76,17 @@ async function loadWorktreeSessions(
   dirName: string,
   worktreePath: string,
   visible: VisibilityCheck,
+  signal: AbortSignal,
 ): Promise<WorktreeSessionRef[]> {
+  if (signal.aborted) return []
   const worktreeDirName = descriptorForDirName(dirName).dirName.encode(worktreePath)
   try {
     const files = await storeForDirName(worktreeDirName).listProjectSessionFiles(worktreeDirName) ?? []
+    if (signal.aborted) return []
     const sessions = await Promise.all([...files]
       .sort((a, b) => b.mtimeMs - a.mtimeMs)
       .map(async (file) => {
+        if (signal.aborted) return null
         const sessionId = file.sessionId || file.fileName.replace(/\.jsonl$/, "")
         const access = await visible(sessionId, lineageFromMeta({ sessionId, parentSessionId: null }, file.filePath))
         return access === "hidden" ? null : { dirName: worktreeDirName, sessionId }
@@ -101,46 +112,55 @@ function mergeNumstat(changedFiles: FileChange[], seen: Set<string>, output: str
   }
 }
 
-async function loadChangedFiles(worktreePath: string, defaultBranch: string): Promise<FileChange[]> {
+async function loadChangedFiles(
+  worktreePath: string,
+  defaultBranch: string,
+  signal: AbortSignal,
+): Promise<FileChange[]> {
   const changedFiles: FileChange[] = []
+  if (signal.aborted) return changedFiles
 
   try {
     const committedOutput = await runWorktreeCommand(
       "git",
       ["diff", "--numstat", `${defaultBranch}..HEAD`],
-      { cwd: worktreePath },
+      { cwd: worktreePath, signal },
     )
+    if (signal.aborted) return changedFiles
     const uncommittedOutput = await runWorktreeCommand(
       "git",
       ["diff", "--numstat"],
-      { cwd: worktreePath },
+      { cwd: worktreePath, signal },
     )
 
     const seen = new Set<string>()
     mergeNumstat(changedFiles, seen, committedOutput)
     mergeNumstat(changedFiles, seen, uncommittedOutput)
 
-    try {
-      const added = new Set(
-        (await runWorktreeCommand(
-          "git",
-          ["diff", "--diff-filter=A", "--name-only", `${defaultBranch}..HEAD`],
-          { cwd: worktreePath },
-        )).trim().split("\n").filter(Boolean),
-      )
-      const deleted = new Set(
-        (await runWorktreeCommand(
-          "git",
-          ["diff", "--diff-filter=D", "--name-only", `${defaultBranch}..HEAD`],
-          { cwd: worktreePath },
-        )).trim().split("\n").filter(Boolean),
-      )
-      for (const file of changedFiles) {
-        if (added.has(file.path)) file.status = "A"
-        if (deleted.has(file.path)) file.status = "D"
+    if (committedOutput.trim() && !signal.aborted) {
+      try {
+        const added = new Set(
+          (await runWorktreeCommand(
+            "git",
+            ["diff", "--diff-filter=A", "--name-only", `${defaultBranch}..HEAD`],
+            { cwd: worktreePath, signal },
+          )).trim().split("\n").filter(Boolean),
+        )
+        if (signal.aborted) return changedFiles
+        const deleted = new Set(
+          (await runWorktreeCommand(
+            "git",
+            ["diff", "--diff-filter=D", "--name-only", `${defaultBranch}..HEAD`],
+            { cwd: worktreePath, signal },
+          )).trim().split("\n").filter(Boolean),
+        )
+        for (const file of changedFiles) {
+          if (added.has(file.path)) file.status = "A"
+          if (deleted.has(file.path)) file.status = "D"
+        }
+      } catch {
+        // Preserve numstat data if status classification fails.
       }
-    } catch {
-      // Preserve numstat data if status classification fails.
     }
   } catch {
     // A partially unavailable worktree has no diff summary.
@@ -155,43 +175,54 @@ async function buildWorktreeInfo(
   defaultBranch: string,
   sessionBranches: ReadonlyMap<string, string[]>,
   visible: VisibilityCheck,
+  signal: AbortSignal,
 ): Promise<WorktreeInfo> {
   let isDirty = false
-  try {
-    const status = await runWorktreeCommand("git", ["status", "--porcelain"], {
-      cwd: worktree.path,
-    })
-    isDirty = status.trim().length > 0
-  } catch {
-    // Keep the best-effort default.
+  if (!signal.aborted) {
+    try {
+      const status = await runWorktreeCommand("git", ["status", "--porcelain"], {
+        cwd: worktree.path,
+        signal,
+      })
+      isDirty = status.trim().length > 0
+    } catch {
+      // Keep the best-effort default.
+    }
   }
 
   let commitsAhead = 0
-  try {
-    const count = await runWorktreeCommand(
-      "git",
-      ["rev-list", "--count", `${defaultBranch}..HEAD`],
-      { cwd: worktree.path },
-    )
-    commitsAhead = Number.parseInt(count.trim(), 10) || 0
-  } catch {
-    // Keep the best-effort default.
+  if (!signal.aborted) {
+    try {
+      const count = await runWorktreeCommand(
+        "git",
+        ["rev-list", "--count", `${defaultBranch}..HEAD`],
+        { cwd: worktree.path, signal },
+      )
+      commitsAhead = Number.parseInt(count.trim(), 10) || 0
+    } catch {
+      // Keep the best-effort default.
+    }
   }
 
   let headMessage = ""
-  try {
-    headMessage = (await runWorktreeCommand("git", ["log", "-1", "--format=%s"], {
-      cwd: worktree.path,
-    })).trim()
-  } catch {
-    // Keep the best-effort default.
+  if (!signal.aborted) {
+    try {
+      headMessage = (await runWorktreeCommand("git", ["log", "-1", "--format=%s"], {
+        cwd: worktree.path,
+        signal,
+      })).trim()
+    } catch {
+      // Keep the best-effort default.
+    }
   }
 
   let createdAt = ""
-  try {
-    createdAt = (await stat(worktree.path)).birthtime.toISOString()
-  } catch {
-    // Keep the best-effort default.
+  if (!signal.aborted) {
+    try {
+      createdAt = (await stat(worktree.path)).birthtime.toISOString()
+    } catch {
+      // Keep the best-effort default.
+    }
   }
 
   return {
@@ -202,12 +233,14 @@ async function buildWorktreeInfo(
     headMessage,
     isDirty,
     commitsAhead,
-    linkedSessions: [
-      ...await loadWorktreeSessions(dirName, worktree.path, visible),
-      ...(sessionBranches.get(worktree.branch) ?? []).map((sessionId) => ({ dirName, sessionId })),
-    ],
+    linkedSessions: signal.aborted
+      ? []
+      : [
+        ...await loadWorktreeSessions(dirName, worktree.path, visible, signal),
+        ...(sessionBranches.get(worktree.branch) ?? []).map((sessionId) => ({ dirName, sessionId })),
+      ],
     createdAt,
-    changedFiles: await loadChangedFiles(worktree.path, defaultBranch),
+    changedFiles: await loadChangedFiles(worktree.path, defaultBranch, signal),
   }
 }
 
@@ -225,36 +258,58 @@ export async function handleWorktreeList(
     return
   }
 
-  const projectPath = await resolveProjectCwd(projectDir, dirName)
-  const gitRoot = projectPath ? await getMainWorktreeRoot(projectPath) : null
+  if (res.destroyed || res.writableEnded || (req.destroyed && !req.complete)) return
 
-  if (!gitRoot) {
-    res.setHeader("Content-Type", "application/json")
-    res.end(JSON.stringify([]))
-    return
+  const controller = new AbortController()
+  const abortOnDisconnect = () => {
+    if (!res.writableFinished) controller.abort()
   }
+  const abortOnReqClose = () => {
+    if (!req.complete) abortOnDisconnect()
+  }
+  res.once?.("close", abortOnDisconnect)
+  req.once?.("close", abortOnReqClose)
 
   try {
+    const projectPath = await resolveProjectCwd(projectDir, dirName)
+    if (controller.signal.aborted) return
+    const gitRoot = projectPath ? await getMainWorktreeRoot(projectPath, controller.signal) : null
+    if (controller.signal.aborted) return
+
+    if (!gitRoot) {
+      res.setHeader("Content-Type", "application/json")
+      res.end(JSON.stringify([]))
+      return
+    }
+
     const rawOutput = await runWorktreeCommand("git", ["worktree", "list", "--porcelain"], {
       cwd: gitRoot,
+      signal: controller.signal,
     })
+    if (controller.signal.aborted) return
 
     const rawWorktrees = parseWorktreeList(rawOutput)
     const [defaultBranch, sessionBranches] = await Promise.all([
-      getDefaultBranch(gitRoot),
-      loadSessionBranches(projectDir, visible),
+      getDefaultBranch(gitRoot, controller.signal),
+      loadSessionBranches(projectDir, visible, controller.signal),
     ])
+    if (controller.signal.aborted) return
     const worktrees = await mapWithConcurrency(
       rawWorktrees,
       WORKTREE_SCAN_CONCURRENCY,
-      (worktree) => buildWorktreeInfo(dirName, worktree, defaultBranch, sessionBranches, visible),
+      (worktree) => buildWorktreeInfo(dirName, worktree, defaultBranch, sessionBranches, visible, controller.signal),
     )
+    if (controller.signal.aborted) return
 
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify(worktrees))
   } catch (err) {
+    if (controller.signal.aborted) return
     console.error("[worktrees] failed to list worktrees:", err instanceof Error ? err.message : err)
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify([]))
+  } finally {
+    res.off?.("close", abortOnDisconnect)
+    req.off?.("close", abortOnReqClose)
   }
 }

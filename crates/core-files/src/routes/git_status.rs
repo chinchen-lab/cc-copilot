@@ -1,13 +1,104 @@
 //! `GET git-status?cwd=`: branch, divergence and changed files, with paths
 //! relative to the requested cwd.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use serde::Serialize;
+use tokio::sync::watch;
 
+use crate::FilesState;
 use crate::git::{resolve_git_project, run_git};
 use crate::http::{error, json, query_param};
 use crate::paths::native;
+
+type StatusOutcome = Result<Arc<(BranchInfo, Vec<StatusFile>)>, String>;
+type InFlightStatusRuns = HashMap<String, (u64, Weak<SharedStatusRun>)>;
+
+struct SharedStatusRun {
+    task: tokio::task::JoinHandle<()>,
+    rx: watch::Receiver<Option<StatusOutcome>>,
+}
+
+impl Drop for SharedStatusRun {
+    fn drop(&mut self) {
+        // When the last waiter disconnects, abort the task so the `git status`
+        // subprocess (`kill_on_drop(true)`) is killed immediately.
+        self.task.abort();
+    }
+}
+
+/// Coalesces concurrent `git status` runs for the same repository root while
+/// still letting the command cancel when every caller disconnects.
+#[derive(Default)]
+pub struct GitStatusCoordinator {
+    in_flight: Arc<Mutex<InFlightStatusRuns>>,
+    next_id: AtomicU64,
+}
+
+impl GitStatusCoordinator {
+    async fn read(&self, root: &str, force_fresh: bool) -> StatusOutcome {
+        let run = {
+            let mut in_flight = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            in_flight.retain(|_, (_, weak)| weak.strong_count() > 0);
+            if !force_fresh
+                && let Some((_, existing)) = in_flight.get(root)
+                && let Some(shared) = existing.upgrade()
+            {
+                shared
+            } else {
+                let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+                let (tx, rx) = watch::channel(None);
+                let root_for_task = root.to_owned();
+                let map_for_task = Arc::clone(&self.in_flight);
+                let task = tokio::spawn(async move {
+                    let args = [
+                        "-c",
+                        "color.status=false",
+                        "status",
+                        "--porcelain=v1",
+                        "--branch",
+                        "-z",
+                        "--untracked-files=all",
+                    ];
+                    let outcome = match run_git(&root_for_task, &args).await {
+                        Ok(stdout) => Ok(Arc::new(parse_git_status(&stdout))),
+                        Err(cause) => Err(cause.to_string()),
+                    };
+                    let mut in_flight = map_for_task
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if in_flight
+                        .get(&root_for_task)
+                        .is_some_and(|(current_id, _)| *current_id == id)
+                    {
+                        in_flight.remove(&root_for_task);
+                    }
+                    drop(in_flight);
+                    let _ = tx.send(Some(outcome));
+                });
+                let shared = Arc::new(SharedStatusRun { task, rx });
+                in_flight.insert(root.to_owned(), (id, Arc::downgrade(&shared)));
+                shared
+            }
+        };
+
+        let mut rx = run.rx.clone();
+        if rx.wait_for(Option::is_some).await.is_ok()
+            && let Some(outcome) = rx.borrow().clone()
+        {
+            return outcome;
+        }
+        Err("git status was cancelled".to_owned())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +110,7 @@ pub struct StatusFile {
     pub work_tree_status: String,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchInfo {
     pub branch: Option<String>,
@@ -156,8 +247,10 @@ struct NoRepository {
     files: [(); 0],
 }
 
-pub async fn handler(uri: Uri) -> Response {
-    let cwd = query_param(uri.query(), "cwd").unwrap_or_default();
+pub async fn handler(State(state): State<FilesState>, uri: Uri) -> Response {
+    let query = uri.query();
+    let cwd = query_param(query, "cwd").unwrap_or_default();
+    let force_fresh = query_param(query, "refresh").as_deref() == Some("1");
     let project = match resolve_git_project(&cwd).await {
         Ok(project) => project,
         Err(failure) => return failure.respond(),
@@ -172,30 +265,21 @@ pub async fn handler(uri: Uri) -> Response {
         );
     };
 
-    let args = [
-        "-c",
-        "color.status=false",
-        "status",
-        "--porcelain=v1",
-        "--branch",
-        "-z",
-        "--untracked-files=all",
-    ];
-    let stdout = match run_git(&root, &args).await {
-        Ok(stdout) => stdout,
+    let snapshot = match state.git_status.read(&root, force_fresh).await {
+        Ok(snapshot) => snapshot,
         Err(cause) => {
             tracing::warn!(%cause, %root, "Unable to read git status");
             return error(500, "Unable to read git status");
         }
     };
-    let (branch, files) = parse_git_status(&stdout);
+    let (branch, files) = snapshot.as_ref();
     json(
         StatusCode::OK,
         &RepositoryStatus {
             is_repository: true,
-            files: relativize_to_cwd(files, &root, &project.project_path),
+            files: relativize_to_cwd(files.clone(), &root, &project.project_path),
             root,
-            branch,
+            branch: branch.clone(),
         },
     )
 }
@@ -289,5 +373,64 @@ mod tests {
             ]
         );
         assert_eq!(relativize_to_cwd(files.clone(), &root, &root), files);
+    }
+
+    #[tokio::test]
+    async fn concurrent_status_reads_share_one_in_flight_run_and_clear_afterward() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        std::fs::write(dir.path().join("note.txt"), "hello").unwrap();
+
+        let root = dir.path().to_str().unwrap();
+        let coordinator = GitStatusCoordinator::default();
+        let (first, second) =
+            tokio::join!(coordinator.read(root, false), coordinator.read(root, false));
+        let first = first.unwrap();
+        let second = second.unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(first.1.len(), 1);
+        assert!(
+            coordinator
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_starts_a_new_status_run_and_dropping_sole_waiter_cancels_cleanly() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        std::fs::write(dir.path().join("note.txt"), "hello").unwrap();
+
+        let root = dir.path().to_str().unwrap();
+        let coordinator = GitStatusCoordinator::default();
+
+        // A forced refresh must not share an in-flight snapshot with an earlier caller.
+        let (normal, refreshed) =
+            tokio::join!(coordinator.read(root, false), coordinator.read(root, true));
+        assert!(!Arc::ptr_eq(&normal.unwrap(), &refreshed.unwrap()));
+
+        // Dropping the only caller cancels its run and a subsequent read recovers cleanly.
+        {
+            let mut cancelled = Box::pin(coordinator.read(root, false));
+            tokio::select! {
+                _ = &mut cancelled => {}
+                _ = tokio::task::yield_now() => {}
+            }
+        }
+        let recovered = coordinator.read(root, false).await.unwrap();
+        assert_eq!(recovered.1.len(), 1);
     }
 }

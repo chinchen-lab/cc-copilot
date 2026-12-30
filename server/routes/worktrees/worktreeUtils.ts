@@ -75,10 +75,11 @@ export async function readFirstJsonLine(filePath: string): Promise<Record<string
   }
 }
 
-export async function getMainWorktreeRoot(projectPath: string): Promise<string | null> {
+export async function getMainWorktreeRoot(projectPath: string, signal?: AbortSignal): Promise<string | null> {
   try {
     const commonDir = (await runWorktreeCommand("git", ["rev-parse", "--git-common-dir"], {
       cwd: projectPath,
+      signal,
     })).trim()
     // --git-common-dir returns the path to the shared .git directory.
     // From main repo: ".git" (relative). From worktree: absolute or relative path to main .git.
@@ -89,10 +90,11 @@ export async function getMainWorktreeRoot(projectPath: string): Promise<string |
   }
 }
 
-export async function getDefaultBranch(gitRoot: string): Promise<string> {
+export async function getDefaultBranch(gitRoot: string, signal?: AbortSignal): Promise<string> {
   try {
     const ref = (await runWorktreeCommand("git", ["symbolic-ref", "refs/remotes/origin/HEAD"], {
       cwd: gitRoot,
+      signal,
     })).trim()
     return ref.replace("refs/remotes/origin/", "")
   } catch {

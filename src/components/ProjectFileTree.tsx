@@ -31,6 +31,8 @@ interface ProjectFileTreeProps {
   /** Bumped by the parent to re-read every open directory, bypassing the server cache. */
   reloadToken: number
   includeIgnored?: boolean
+  /** Defer fetching while the panel is mounted hidden (`keepAlive`). */
+  enabled?: boolean
 }
 
 type DirectoryState =
@@ -40,6 +42,9 @@ type DirectoryState =
 
 const INDENT_PX = 12
 const VIRTUALIZE_THRESHOLD = 100
+/** Keep headroom inside the browser's 6 HTTP/1.1 connections for file opens and chat. */
+const MAX_CONCURRENT_DIRECTORY_LOADS = 3
+const DIRECTORY_FETCH_TIMEOUT_MS = 15_000
 const ROW_CLASS = "h-6 w-full justify-start gap-1 rounded-none px-2 text-left font-normal"
 
 /** Rows without a chevron of their own line up past where one would be. */
@@ -63,7 +68,10 @@ async function fetchDirectory(cwd: string, directory: string, refresh: boolean, 
   try {
     const response = await authFetch(
       `/api/project-files/tree?cwd=${encodeURIComponent(cwd)}&dir=${encodeURIComponent(directory)}${refresh ? "&refresh=1" : ""}${includeIgnored ? "&includeIgnored=1" : ""}`,
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(65_000)]) },
+      {
+        priority: "high",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(DIRECTORY_FETCH_TIMEOUT_MS)]),
+      },
     )
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null)
@@ -87,45 +95,70 @@ function ancestorsOf(path: string): string[] {
   return segments.slice(0, -1).map((_, index) => segments.slice(0, index + 1).join("/"))
 }
 
-export function ProjectFileTree({ cwd, selectedPath, onSelect, fileStatus, reloadToken, includeIgnored = false }: ProjectFileTreeProps) {
+export function ProjectFileTree({ cwd, selectedPath, onSelect, fileStatus, reloadToken, includeIgnored = false, enabled = true }: ProjectFileTreeProps) {
   const { t } = useTranslation()
   const [directories, setDirectories] = useState<Map<string, DirectoryState>>(() => new Map())
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const requestsRef = useRef(new Map<string, AbortController>())
+  const queuedRef = useRef(new Map<string, boolean>())
   const generationRef = useRef(0)
   const virtualizerRef = useRef<VirtualizerHandle>(null)
 
-  const loadDirectory = useCallback(async (directory: string, refresh = false) => {
+  const startDirectoryLoad = useCallback((directory: string, refresh: boolean, generation: number) => {
     const requests = requestsRef.current
-    if (requests.has(directory)) return
     const controller = new AbortController()
-    const generation = generationRef.current
     requests.set(directory, controller)
-    setDirectories((current) => new Map(current).set(directory, { status: "loading" }))
-    const result = await fetchDirectory(cwd, directory, refresh, includeIgnored, controller.signal)
-    if (requests.get(directory) === controller) requests.delete(directory)
-    if (controller.signal.aborted || generation !== generationRef.current) return
-    setDirectories((current) => new Map(current).set(directory, result))
+    void fetchDirectory(cwd, directory, refresh, includeIgnored, controller.signal).then((result) => {
+      if (requests.get(directory) === controller) requests.delete(directory)
+      if (!controller.signal.aborted && generation === generationRef.current) {
+        setDirectories((current) => new Map(current).set(directory, result))
+      }
+      if (generation !== generationRef.current) return
+      const next = queuedRef.current.entries().next()
+      if (!next.done) {
+        const [nextDir, nextRefresh] = next.value
+        queuedRef.current.delete(nextDir)
+        startDirectoryLoad(nextDir, nextRefresh, generation)
+      }
+    })
   }, [cwd, includeIgnored])
+
+  const loadDirectory = useCallback((directory: string, refresh = false) => {
+    const requests = requestsRef.current
+    const queued = queuedRef.current
+    if (requests.has(directory) || queued.has(directory)) return
+    setDirectories((current) => new Map(current).set(directory, { status: "loading" }))
+    const generation = generationRef.current
+    if (requests.size >= MAX_CONCURRENT_DIRECTORY_LOADS) {
+      queued.set(directory, refresh)
+      return
+    }
+    startDirectoryLoad(directory, refresh, generation)
+  }, [startDirectoryLoad])
 
   const loadedCwdRef = useRef<string | null>(null)
   useEffect(() => {
+    if (!enabled) return
     const refresh = loadedCwdRef.current === cwd
     loadedCwdRef.current = cwd
     if (!refresh) setExpanded(new Set())
     setDirectories(new Map())
-    void loadDirectory("", refresh)
+    loadDirectory("", refresh)
     const requests = requestsRef.current
+    const queued = queuedRef.current
     return () => {
       generationRef.current += 1
       for (const controller of requests.values()) controller.abort()
       requests.clear()
+      queued.clear()
     }
-  }, [cwd, reloadToken, loadDirectory])
+  }, [cwd, reloadToken, enabled, loadDirectory])
 
-  // Keep the open file visible: expand every directory on its path.
+  // Keep the open file visible: expand every directory on its path once enabled.
+  // Declaring this after the cwd/enabled reset effect ensures a `false -> true`
+  // transition preserves ancestors of an already-selected file.
   useEffect(() => {
-    if (!selectedPath) return
+    if (!enabled || !selectedPath) return
     const ancestors = ancestorsOf(selectedPath)
     if (ancestors.length === 0) return
     setExpanded((current) => {
@@ -134,7 +167,7 @@ export function ProjectFileTree({ cwd, selectedPath, onSelect, fileStatus, reloa
       for (const directory of ancestors) next.add(directory)
       return next
     })
-  }, [selectedPath])
+  }, [selectedPath, enabled, cwd])
 
   const toggle = useCallback((directory: string) => {
     setExpanded((current) => {
@@ -150,10 +183,11 @@ export function ProjectFileTree({ cwd, selectedPath, onSelect, fileStatus, reloa
   // files can reveal ancestors that are currently off screen.
   const rows = useMemo(() => visibleRows(directories, expanded), [directories, expanded])
   useEffect(() => {
+    if (!enabled) return
     for (const row of rows) {
-      if (row.kind === "status" && !directories.has(row.path)) void loadDirectory(row.path)
+      if (row.kind === "status" && !directories.has(row.path)) loadDirectory(row.path)
     }
-  }, [rows, directories, loadDirectory])
+  }, [rows, directories, enabled, loadDirectory])
   const selectedIndex = rows.findIndex((row) => row.kind === "entry" && row.path === selectedPath)
   useEffect(() => {
     if (selectedIndex >= 0) virtualizerRef.current?.scrollToIndex(selectedIndex, { align: "nearest" })

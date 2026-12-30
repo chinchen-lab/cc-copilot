@@ -14,6 +14,9 @@ const NONINTERACTIVE_ENV: NodeJS.ProcessEnv = {
   GCM_INTERACTIVE: "Never",
   GH_PAGER: "cat",
   GH_PROMPT_DISABLED: "1",
+  // Read-only git inspection must not acquire `.git/index.lock` or rewrite
+  // `.git/index` while an agent or project file route is using the repo.
+  GIT_OPTIONAL_LOCKS: "0",
   GIT_PAGER: "cat",
   GIT_TERMINAL_PROMPT: "0",
 }
@@ -21,19 +24,21 @@ const NONINTERACTIVE_ENV: NodeJS.ProcessEnv = {
 interface WorktreeCommandOptions {
   cwd: string
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 /** Run a bounded, non-interactive subprocess without blocking the event loop. */
 export async function runWorktreeCommand(
   file: string,
   args: readonly string[],
-  { cwd, timeoutMs = WORKTREE_COMMAND_TIMEOUT_MS }: WorktreeCommandOptions,
+  { cwd, timeoutMs = WORKTREE_COMMAND_TIMEOUT_MS, signal }: WorktreeCommandOptions,
 ): Promise<string> {
   const result = await execFileAsync(file, [...args], {
     cwd,
     encoding: "utf-8",
     env: NONINTERACTIVE_ENV,
     maxBuffer: WORKTREE_COMMAND_MAX_BUFFER,
+    signal,
     timeout: timeoutMs,
     windowsHide: true,
   })

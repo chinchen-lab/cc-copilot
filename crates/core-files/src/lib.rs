@@ -16,13 +16,16 @@ use std::sync::Arc;
 use axum::Router;
 use axum::routing::get;
 
+use routes::git_status::GitStatusCoordinator;
 use routes::project_files::ListingCache;
 use routes::{file_content, git_diff, git_status, local_file, project_file, project_files};
 
-/// State the routes share: the 30-second project listing cache.
+/// State the routes share: the 30-second project listing cache and in-flight
+/// `git status` coalescer.
 #[derive(Clone, Default)]
 pub struct FilesState {
-    listing: Arc<ListingCache>,
+    pub(crate) listing: Arc<ListingCache>,
+    pub(crate) git_status: Arc<GitStatusCoordinator>,
 }
 
 /// The files and git routes, relative to wherever the core mounts them.
@@ -38,6 +41,6 @@ pub fn router(state: FilesState) -> Router {
         )
         .route("/git-status", get(git_status::handler))
         .route("/git-diff", get(git_diff::handler))
-        .with_state(state.listing)
+        .with_state(state)
         .layer(axum::middleware::from_fn(compress::layer))
 }

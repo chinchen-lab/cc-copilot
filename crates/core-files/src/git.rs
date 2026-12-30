@@ -6,7 +6,7 @@ use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::OnceCell;
 
@@ -17,7 +17,15 @@ use crate::paths::native;
 /// Per-stream output ceiling (`maxBuffer`), in bytes of decoded UTF-8 as
 /// Node counts it.
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// Upper bound on streamed NUL-delimited stdout (`git ls-files -z`) so
+/// malformed output cannot grow unboundedly before reaching `max_entries`.
+const MAX_NUL_STREAM_BYTES: u64 = 16 * 1024 * 1024;
+pub const TIMEOUT: Duration = Duration::from_secs(60);
+/// Ceiling for metadata lookups (`rev-parse`, `xcrun`) that never scan the tree.
+pub const FAST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Ceiling for interactive directory-tree ignore filtering before falling back
+/// to the built-in ignored directory list.
+pub const CHECK_IGNORE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum GitError {
@@ -74,7 +82,7 @@ async fn resolve_git(path: Option<OsString>) -> OsString {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .output();
-        if let Ok(Ok(output)) = tokio::time::timeout(TIMEOUT, found).await
+        if let Ok(Ok(output)) = tokio::time::timeout(FAST_TIMEOUT, found).await
             && output.status.success()
         {
             let git = lossy(output.stdout).trim().to_owned();
@@ -112,33 +120,64 @@ fn git_command(program: &OsStr, cwd: &str, args: &[&str]) -> Command {
 
 /// `git <args>` in `cwd`; stdout, decoded as UTF-8, on success.
 pub async fn run_git(cwd: &str, args: &[&str]) -> Result<String, GitError> {
+    run_git_with_timeout(cwd, args, TIMEOUT).await
+}
+
+/// `git <args>` in `cwd` with a caller-chosen timeout.
+pub async fn run_git_with_timeout(
+    cwd: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, GitError> {
     let git = GIT
         .get_or_init(|| resolve_git(std::env::var_os("PATH")))
         .await;
-    run(git, cwd, args).await
+    run_with_input(git, cwd, args, None, timeout).await
 }
 
-/// Feed NUL-delimited paths without command-line length limits.
-pub async fn run_git_stdin(cwd: &str, args: &[&str], input: &[u8]) -> Result<String, GitError> {
+/// Feed NUL-delimited paths without command-line length limits, bounded by
+/// `timeout`.
+pub async fn run_git_stdin_with_timeout(
+    cwd: &str,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> Result<String, GitError> {
     let git = GIT
         .get_or_init(|| resolve_git(std::env::var_os("PATH")))
         .await;
-    run_with_input(git, cwd, args, Some(input)).await
+    run_with_input(git, cwd, args, Some(input), timeout).await
 }
 
+/// Stream NUL-delimited stdout entries from `git <args>` and stop as soon as
+/// `max_entries` non-empty entries have been read, killing the child early so
+/// huge repositories do not buffer or overflow `MAX_OUTPUT`.
+pub async fn run_git_nul_entries(
+    cwd: &str,
+    args: &[&str],
+    max_entries: usize,
+    timeout: Duration,
+) -> Result<Vec<String>, GitError> {
+    let git = GIT
+        .get_or_init(|| resolve_git(std::env::var_os("PATH")))
+        .await;
+    run_nul_entries(git, cwd, args, max_entries, timeout).await
+}
+
+#[cfg(test)]
 async fn run(git: &OsStr, cwd: &str, args: &[&str]) -> Result<String, GitError> {
-    run_with_input(git, cwd, args, None).await
+    run_with_input(git, cwd, args, None, TIMEOUT).await
 }
 
-async fn run_with_input(
+fn spawn_git(
     git: &OsStr,
     cwd: &str,
     args: &[&str],
-    input: Option<&[u8]>,
-) -> Result<String, GitError> {
+    piped_stdin: bool,
+) -> Result<tokio::process::Child, GitError> {
     let spawn = |program: &OsStr| {
         let mut command = git_command(program, cwd, args);
-        if input.is_some() {
+        if piped_stdin {
             command.stdin(Stdio::piped());
         }
         command.spawn()
@@ -151,10 +190,106 @@ async fn run_with_input(
         }
         spawned => spawned,
     };
-    let mut child = spawned.map_err(|error| match error.kind() {
+    spawned.map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => GitError::NotFound,
         _ => GitError::Other("could not be started"),
-    })?;
+    })
+}
+
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn run_nul_entries(
+    git: &OsStr,
+    cwd: &str,
+    args: &[&str],
+    max_entries: usize,
+    timeout: Duration,
+) -> Result<Vec<String>, GitError> {
+    if max_entries == 0 {
+        return Ok(Vec::new());
+    }
+    let mut child = spawn_git(git, cwd, args, false)?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(GitError::Other("has no stdout"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or(GitError::Other("has no stderr"))?;
+    let run = async {
+        let mut reader = BufReader::with_capacity(64 * 1024, stdout.take(MAX_NUL_STREAM_BYTES + 1));
+        let mut stderr_task = AbortOnDrop(tokio::spawn(read_capped(stderr)));
+        let mut entries = Vec::new();
+        let mut buffer = Vec::new();
+        let mut total_read: u64 = 0;
+        let mut capped = false;
+
+        loop {
+            buffer.clear();
+            let read = reader
+                .read_until(b'\0', &mut buffer)
+                .await
+                .map_err(|_| GitError::Other("output could not be read"))?;
+            if read == 0 {
+                break;
+            }
+            total_read += read as u64;
+            if total_read > MAX_NUL_STREAM_BYTES {
+                return Err(GitError::Other("output is over 16 MiB"));
+            }
+            if buffer.last() == Some(&b'\0') {
+                buffer.pop();
+            }
+            if buffer.is_empty() {
+                continue;
+            }
+            entries.push(lossy(std::mem::take(&mut buffer)));
+            if entries.len() >= max_entries {
+                capped = true;
+                break;
+            }
+        }
+
+        if capped {
+            stderr_task.0.abort();
+            // Kill and reap immediately so early capping leaves no zombies.
+            let _ = child.kill().await;
+            return Ok(entries);
+        }
+
+        let status = child
+            .wait()
+            .await
+            .map_err(|_| GitError::Other("exit status could not be read"))?;
+        let stderr = (&mut stderr_task.0)
+            .await
+            .unwrap_or(Err(GitError::Other("output could not be read")))?;
+        if status.success() {
+            Ok(entries)
+        } else {
+            Err(GitError::Failed(stderr))
+        }
+    };
+    tokio::time::timeout(timeout, run)
+        .await
+        .unwrap_or(Err(GitError::Other("timed out")))
+}
+
+async fn run_with_input(
+    git: &OsStr,
+    cwd: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<String, GitError> {
+    let mut child = spawn_git(git, cwd, args, input.is_some())?;
     let stdout = child
         .stdout
         .take()
@@ -185,7 +320,7 @@ async fn run_with_input(
             Err(GitError::Failed(stderr))
         }
     };
-    tokio::time::timeout(TIMEOUT, run)
+    tokio::time::timeout(timeout, run)
         .await
         .unwrap_or(Err(GitError::Other("timed out")))
 }
@@ -215,7 +350,13 @@ pub async fn resolve_git_project(cwd: &str) -> Result<GitProject, Failure> {
     .await
     .unwrap_or(Err(Failure(404, "Project directory not found")))?;
 
-    match run_git(&project_path, &["rev-parse", "--show-toplevel"]).await {
+    match run_git_with_timeout(
+        &project_path,
+        &["rev-parse", "--show-toplevel"],
+        FAST_TIMEOUT,
+    )
+    .await
+    {
         Ok(stdout) => match blocking(move || realpath(stdout.trim())).await {
             Some(Ok(root)) => Ok(GitProject {
                 project_path,
@@ -242,7 +383,9 @@ pub async fn resolve_git_project(cwd: &str) -> Result<GitProject, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use std::time::Duration;
+
+    use super::{run, run_git_nul_entries};
 
     #[tokio::test]
     async fn a_resolved_git_that_disappeared_falls_back_to_path_lookup() {
@@ -250,6 +393,91 @@ mod tests {
         let missing = dir.join("cogpit-core-no-such-dir").join("git");
         let output = run(missing.as_os_str(), &dir.to_string_lossy(), &["--version"]).await;
         assert!(output.is_ok_and(|text| text.starts_with("git version")));
+    }
+
+    #[tokio::test]
+    async fn nul_entry_stream_stops_at_max_entries_without_reading_everything() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        for index in 0..12 {
+            std::fs::write(dir.path().join(format!("file-{index:02}.txt")), "x").unwrap();
+        }
+        let entries = run_git_nul_entries(
+            dir.path().to_str().unwrap(),
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+            ],
+            5,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(entries.len(), 5);
+
+        let zero = run_git_nul_entries(
+            dir.path().to_str().unwrap(),
+            &["ls-files", "--others", "-z", "--", "."],
+            0,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert!(zero.is_empty());
+    }
+
+    #[tokio::test]
+    async fn nul_entry_stream_handles_empty_repos_and_non_git_directories() {
+        let repo = tempfile::TempDir::new().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let empty = run_git_nul_entries(
+            repo.path().to_str().unwrap(),
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+            ],
+            10,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert!(empty.is_empty());
+
+        let plain = tempfile::TempDir::new().unwrap();
+        let err = run_git_nul_entries(
+            plain.path().to_str().unwrap(),
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+            ],
+            10,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, super::GitError::Failed(_)));
     }
 }
 

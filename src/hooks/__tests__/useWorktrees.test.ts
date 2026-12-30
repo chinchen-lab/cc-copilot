@@ -59,7 +59,10 @@ describe("useWorktrees", () => {
       await Promise.resolve()
     })
 
-    expect(mockedAuthFetch).toHaveBeenCalledWith("/api/worktrees/my-project")
+    expect(mockedAuthFetch).toHaveBeenCalledWith(
+      "/api/worktrees/my-project",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
   })
 
   it("sets error when response is not ok", async () => {
@@ -239,5 +242,81 @@ describe("useWorktrees", () => {
     })
 
     expect(mockedAuthFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("aborts an in-flight fetch on unmount and when dirName changes", () => {
+    const signals: AbortSignal[] = []
+    mockedAuthFetch.mockImplementation((_url: unknown, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal)
+      return new Promise(() => {})
+    })
+
+    const { rerender, unmount } = renderHook(
+      (props: { dirName: string | null }) => useWorktrees(props.dirName),
+      { initialProps: { dirName: "project-a" as string | null } },
+    )
+
+    expect(signals).toHaveLength(1)
+    expect(signals[0].aborted).toBe(false)
+
+    rerender({ dirName: "project-b" })
+    expect(signals).toHaveLength(2)
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1].aborted).toBe(false)
+
+    unmount()
+    expect(signals[1].aborted).toBe(true)
+  })
+
+  it("skips overlapping background polls while a previous request is still in flight", async () => {
+    let resolveFirst!: (response: Response) => void
+    mockedAuthFetch.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveFirst = resolve }))
+    mockedAuthFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([]),
+    } as unknown as Response)
+
+    renderHook(() => useWorktrees("large-project"))
+    expect(mockedAuthFetch).toHaveBeenCalledTimes(1)
+
+    // Two poll intervals pass while the first scan is still running.
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+    })
+    expect(mockedAuthFetch).toHaveBeenCalledTimes(1)
+
+    // Once the first request finishes, the next interval resumes polling.
+    await act(async () => {
+      resolveFirst({ ok: true, json: () => Promise.resolve([]) } as unknown as Response)
+      await Promise.resolve()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+      await Promise.resolve()
+    })
+    expect(mockedAuthFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("lets an explicit refetch abort an in-flight scan and start a fresh one", async () => {
+    const signals: AbortSignal[] = []
+    mockedAuthFetch.mockImplementation((_url: unknown, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal)
+      return signals.length === 1
+        ? new Promise(() => {})
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([{ name: "fresh" }]) } as unknown as Response)
+    })
+
+    const { result } = renderHook(() => useWorktrees("large-project"))
+    expect(signals).toHaveLength(1)
+    expect(signals[0].aborted).toBe(false)
+
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0].aborted).toBe(true)
+    expect(result.current.worktrees).toEqual([{ name: "fresh" }])
   })
 })

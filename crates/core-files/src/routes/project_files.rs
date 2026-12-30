@@ -2,6 +2,8 @@
 //! directory at a time) over a cached, git-aware listing of the project.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,9 +11,11 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use serde::Serialize;
+use tokio::sync::watch;
 
+use crate::FilesState;
 use crate::fsx::{blocking, locale_compare, realpath};
-use crate::git::{run_git, run_git_stdin};
+use crate::git::{CHECK_IGNORE_TIMEOUT, TIMEOUT, run_git_nul_entries, run_git_stdin_with_timeout};
 use crate::http::{Failure, error, is_js_whitespace, js_number, json, query_param};
 use crate::paths::native;
 
@@ -33,12 +37,34 @@ const IGNORED_DIRECTORIES: &[&str] = &[
 
 /// Listings by canonical project root, each kept for 30 s.
 type Listing = Arc<Vec<String>>;
+type InFlightListing = (u64, watch::Receiver<Option<Listing>>);
+
+struct CachedListing {
+    version: u64,
+    expires_at: Instant,
+    files: Listing,
+}
 
 #[derive(Default)]
 pub struct ListingCache {
-    entries: Mutex<HashMap<String, (Instant, Listing)>>,
-    /// One load per root at a time, so concurrent cold requests share it.
-    loads: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    entries: Mutex<HashMap<String, CachedListing>>,
+    /// One background load per cache key at a time, so concurrent requests and
+    /// subsequent keystrokes join the running load instead of killing and
+    /// restarting `git ls-files`.
+    in_flight: Mutex<HashMap<String, InFlightListing>>,
+    next_id: AtomicU64,
+}
+
+struct InFlightGuard {
+    cache: Arc<ListingCache>,
+    key: String,
+    id: u64,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.cache.finish_load(&self.key, self.id);
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -51,26 +77,52 @@ impl ListingCache {
     fn get(&self, root: &str) -> Option<Listing> {
         locked(&self.entries)
             .get(root)
-            .filter(|(expires_at, _)| *expires_at > Instant::now())
-            .map(|(_, files)| Arc::clone(files))
+            .filter(|entry| entry.expires_at > Instant::now())
+            .map(|entry| Arc::clone(&entry.files))
     }
 
-    fn set(&self, root: &str, files: Listing) {
+    fn set(&self, root: &str, version: u64, files: Listing) {
         let now = Instant::now();
         let mut entries = locked(&self.entries);
-        entries.retain(|_, (expires_at, _)| *expires_at > now);
-        entries.insert(root.to_owned(), (now + CACHE_TTL, files));
+        entries.retain(|_, entry| entry.expires_at > now);
+        if entries
+            .get(root)
+            .is_some_and(|existing| existing.version > version)
+        {
+            return;
+        }
+        entries.insert(
+            root.to_owned(),
+            CachedListing {
+                version,
+                expires_at: now + CACHE_TTL,
+                files,
+            },
+        );
     }
 
-    fn load_lock(&self, root: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut loads = locked(&self.loads);
-        loads.retain(|_, lock| Arc::strong_count(lock) > 1);
-        Arc::clone(loads.entry(root.to_owned()).or_default())
+    fn finish_load(&self, key: &str, id: u64) {
+        let mut in_flight = locked(&self.in_flight);
+        if in_flight
+            .get(key)
+            .is_some_and(|(current_id, _)| *current_id == id)
+        {
+            in_flight.remove(key);
+        }
     }
 }
 
 fn sort_paths(files: &mut [String]) {
     files.sort_by(|a, b| locale_compare(a, b));
+}
+
+fn has_git_marker(root: &str) -> bool {
+    if std::env::var_os("GIT_DIR").is_some() {
+        return true;
+    }
+    Path::new(root)
+        .ancestors()
+        .any(|dir| dir.join(".git").exists())
 }
 
 async fn list_git_files(root: &str) -> Option<Vec<String>> {
@@ -83,15 +135,14 @@ async fn list_git_files(root: &str) -> Option<Vec<String>> {
         "--",
         ".",
     ];
-    let stdout = run_git(root, &args).await.ok()?;
-    let mut files: Vec<String> = stdout
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .take(MAX_FILES)
-        .map(str::to_owned)
-        .collect();
-    sort_paths(&mut files);
-    Some(files)
+    let mut files = run_git_nul_entries(root, &args, MAX_FILES, TIMEOUT)
+        .await
+        .ok()?;
+    blocking(move || {
+        sort_paths(&mut files);
+        files
+    })
+    .await
 }
 
 /// Bounded walk for projects outside git: skips symlinks and build output.
@@ -143,7 +194,7 @@ fn walk_files(root: &str, include_ignored: bool) -> Vec<String> {
 
 /// Every project file, relative with `/` separators, sorted.
 pub async fn list_project_files(
-    cache: &ListingCache,
+    cache: &Arc<ListingCache>,
     root: &str,
     skip_cache: bool,
 ) -> Arc<Vec<String>> {
@@ -151,7 +202,7 @@ pub async fn list_project_files(
 }
 
 async fn list_project_files_mode(
-    cache: &ListingCache,
+    cache: &Arc<ListingCache>,
     root: &str,
     skip_cache: bool,
     include_ignored: bool,
@@ -160,27 +211,56 @@ async fn list_project_files_mode(
     if !skip_cache && let Some(files) = cache.get(&key) {
         return files;
     }
-    let lock = cache.load_lock(&key);
-    let _loading = lock.lock().await;
-    if !skip_cache && let Some(files) = cache.get(&key) {
-        return files;
-    }
-    let files = match if include_ignored {
-        None
-    } else {
-        list_git_files(root).await
-    } {
-        Some(files) => files,
-        None => {
+
+    let (load_id, mut rx) = {
+        let mut in_flight = locked(&cache.in_flight);
+        if !skip_cache && let Some(files) = cache.get(&key) {
+            return files;
+        }
+        if !skip_cache && let Some((existing_id, existing)) = in_flight.get(&key) {
+            (*existing_id, existing.clone())
+        } else {
+            let id = cache.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            let (tx, rx) = watch::channel(None);
+            in_flight.insert(key.clone(), (id, rx.clone()));
+            let cache_for_task = Arc::clone(cache);
             let root = root.to_owned();
-            blocking(move || walk_files(&root, include_ignored))
-                .await
-                .unwrap_or_default()
+            let key_for_task = key.clone();
+            tokio::spawn(async move {
+                let _guard = InFlightGuard {
+                    cache: Arc::clone(&cache_for_task),
+                    key: key_for_task.clone(),
+                    id,
+                };
+                let files = match if include_ignored {
+                    None
+                } else {
+                    list_git_files(&root).await
+                } {
+                    Some(files) => files,
+                    None => {
+                        let root_for_walk = root.clone();
+                        blocking(move || walk_files(&root_for_walk, include_ignored))
+                            .await
+                            .unwrap_or_default()
+                    }
+                };
+                let files = Arc::new(files);
+                cache_for_task.set(&key_for_task, id, Arc::clone(&files));
+                drop(_guard);
+                let _ = tx.send(Some(files));
+            });
+            (id, rx)
         }
     };
-    let files = Arc::new(files);
-    cache.set(&key, Arc::clone(&files));
-    files
+
+    if rx.wait_for(Option::is_some).await.is_ok()
+        && let Some(files) = rx.borrow().clone()
+    {
+        return files;
+    }
+    cache.finish_load(&key, load_id);
+    Arc::new(Vec::new())
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -377,7 +457,7 @@ struct TreeResponse {
     scan_limited: bool,
 }
 
-pub async fn list(State(cache): State<Arc<ListingCache>>, uri: Uri) -> Response {
+pub async fn list(State(state): State<FilesState>, uri: Uri) -> Response {
     let query = uri.query();
     let search = query_param(query, "q").unwrap_or_default();
     let limit = result_limit(query_param(query, "limit").as_deref());
@@ -388,7 +468,7 @@ pub async fn list(State(cache): State<Arc<ListingCache>>, uri: Uri) -> Response 
         Err(failure) => return failure.respond(),
     };
     let include_ignored = query_param(query, "includeIgnored").as_deref() == Some("1");
-    let files = list_project_files_mode(&cache, &root, skip_cache, include_ignored).await;
+    let files = list_project_files_mode(&state.listing, &root, skip_cache, include_ignored).await;
     let ranked = rank_project_files(&files, &search, limit);
     json(
         StatusCode::OK,
@@ -408,7 +488,7 @@ async fn read_directory(
 ) -> Result<Vec<TreeEntry>, Failure> {
     let candidate = native::resolve(&[&root, &directory]);
     let root_for_read = root.clone();
-    let children = blocking(move || {
+    let (children, in_git_repo) = blocking(move || {
         let absolute = realpath(&candidate).map_err(|_| Failure(404, "Directory not found"))?;
         if native::relative_inside(&root_for_read, &absolute).is_none() {
             return Err(Failure(403, "Directory is outside the project"));
@@ -429,7 +509,9 @@ async fn read_directory(
                 })
             })
             .collect();
-        Ok(children)
+        let in_git_repo =
+            !include_ignored && !children.is_empty() && has_git_marker(&root_for_read);
+        Ok((children, in_git_repo))
     })
     .await
     .ok_or(Failure(500, "Unable to list directory"))??;
@@ -450,18 +532,25 @@ async fn read_directory(
         .collect();
     let ignored = if include_ignored || paths.is_empty() {
         Some(HashSet::new())
+    } else if !in_git_repo {
+        None
     } else {
         let input = format!("{}\0", paths.join("\0"));
-        run_git_stdin(&root, &["check-ignore", "--stdin", "-z"], input.as_bytes())
-            .await
-            .ok()
-            .map(|output| {
-                output
-                    .split('\0')
-                    .filter(|path| !path.is_empty())
-                    .map(str::to_owned)
-                    .collect::<HashSet<String>>()
-            })
+        run_git_stdin_with_timeout(
+            &root,
+            &["check-ignore", "--stdin", "-z"],
+            input.as_bytes(),
+            CHECK_IGNORE_TIMEOUT,
+        )
+        .await
+        .ok()
+        .map(|output| {
+            output
+                .split('\0')
+                .filter(|path| !path.is_empty())
+                .map(str::to_owned)
+                .collect::<HashSet<String>>()
+        })
     };
     let mut entries: Vec<TreeEntry> = children
         .into_iter()
@@ -476,15 +565,28 @@ async fn read_directory(
             if hidden { None } else { Some(entry) }
         })
         .collect();
-    entries.sort_by(|a, b| {
-        a.kind
-            .cmp(b.kind)
-            .then_with(|| locale_compare(&a.name, &b.name))
-    });
+    if entries.len() > 128 {
+        entries = blocking(move || {
+            entries.sort_by(|a, b| {
+                a.kind
+                    .cmp(b.kind)
+                    .then_with(|| locale_compare(&a.name, &b.name))
+            });
+            entries
+        })
+        .await
+        .ok_or(Failure(500, "Unable to list directory"))?;
+    } else {
+        entries.sort_by(|a, b| {
+            a.kind
+                .cmp(b.kind)
+                .then_with(|| locale_compare(&a.name, &b.name))
+        });
+    }
     Ok(entries)
 }
 
-pub async fn tree(State(_cache): State<Arc<ListingCache>>, uri: Uri) -> Response {
+pub async fn tree(State(_state): State<FilesState>, uri: Uri) -> Response {
     let query = uri.query();
     let directory = query_param(query, "dir").unwrap_or_default();
     let directory = directory.trim_end_matches('/');
@@ -525,13 +627,45 @@ mod tests {
         let expired = Instant::now()
             .checked_sub(Duration::from_secs(1))
             .expect("monotonic clock past one second");
-        locked(&cache.entries).insert("/gone".to_owned(), (expired, Arc::new(owned(&["a"]))));
+        locked(&cache.entries).insert(
+            "/gone".to_owned(),
+            CachedListing {
+                version: 1,
+                expires_at: expired,
+                files: Arc::new(owned(&["a"])),
+            },
+        );
 
-        cache.set("/kept", Arc::new(owned(&["b"])));
+        cache.set("/kept", 2, Arc::new(owned(&["b"])));
 
         let entries = locked(&cache.entries);
         assert_eq!(entries.len(), 1);
         assert!(entries.contains_key("/kept"));
+    }
+
+    #[test]
+    fn older_listing_versions_do_not_overwrite_a_newer_refresh() {
+        let cache = ListingCache::default();
+        cache.set("/repo", 2, Arc::new(owned(&["fresh.ts"])));
+        cache.set("/repo", 1, Arc::new(owned(&["stale.ts"])));
+
+        assert_eq!(*cache.get("/repo").unwrap(), owned(&["fresh.ts"]));
+    }
+
+    #[test]
+    fn git_marker_detects_directories_and_worktree_git_files() {
+        let plain = tempfile::TempDir::new().unwrap();
+        assert!(!has_git_marker(plain.path().to_str().unwrap()));
+
+        let worktree = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            worktree.path().join(".git"),
+            "gitdir: /repo/.git/worktrees/wt\n",
+        )
+        .unwrap();
+        let nested = worktree.path().join("src/nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        assert!(has_git_marker(nested.to_str().unwrap()));
     }
 
     #[tokio::test]
@@ -539,7 +673,7 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         std::fs::write(dir.path().join("one.txt"), "1").unwrap();
         let root = dir.path().to_str().unwrap().to_owned();
-        let cache = ListingCache::default();
+        let cache = Arc::new(ListingCache::default());
 
         let (first, second) = tokio::join!(
             list_project_files(&cache, &root, false),
@@ -548,8 +682,7 @@ mod tests {
 
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(*first, owned(&["one.txt"]));
-        drop(cache.load_lock("/other"));
-        assert_eq!(locked(&cache.loads).len(), 1);
+        assert!(locked(&cache.in_flight).is_empty());
     }
 
     fn entry(name: &str, kind: &'static str) -> TreeEntry {

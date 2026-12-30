@@ -129,6 +129,66 @@ describe("ProjectFilesPanel", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
+  it("defers git status, tree, and openRequest fetches while inactive and aborts git status on unmount", async () => {
+    let statusSignal: AbortSignal | undefined
+    mocks.authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/git-status")) {
+        statusSignal = init?.signal ?? undefined
+        return new Promise(() => {})
+      }
+      if (url.startsWith("/api/project-files/tree")) return Promise.resolve(treeResponse(PROJECT_FILES, url))
+      if (url.startsWith("/api/project-file?")) {
+        return Promise.resolve(jsonResponse({ content: "const value = 1\n", mtimeMs: 10, size: 16 }))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+
+    const view = render(
+      <ProjectFilesPanel
+        cwd="/workspace/huge"
+        active={false}
+        openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+
+    view.rerender(
+      <ProjectFilesPanel
+        cwd="/workspace/huge"
+        active
+        openRequest={{ file: "src/App.tsx", mode: "edit", token: 1 }}
+        onClose={vi.fn()}
+      />,
+    )
+    await screen.findByRole("textbox", { name: "Editing src/App.tsx" })
+    expect(statusSignal).toBeDefined()
+    expect(statusSignal?.aborted).toBe(false)
+
+    view.unmount()
+    expect(statusSignal?.aborted).toBe(true)
+  })
+
+  it("virtualizes large changed-file lists without mounting every row", async () => {
+    const user = userEvent.setup()
+    const manyChanges = Array.from({ length: 500 }, (_, i) => ({
+      path: `src/file-${i}.ts`,
+      indexStatus: " ",
+      workTreeStatus: "M",
+    }))
+    mocks.authFetch.mockImplementation((url: string) => {
+      if (url.startsWith("/api/git-status")) {
+        return Promise.resolve(jsonResponse({ isRepository: true, branch: "main", files: manyChanges }))
+      }
+      if (url.startsWith("/api/project-files/tree")) return Promise.resolve(treeResponse(PROJECT_FILES, url))
+      throw new Error(`Unexpected request: ${url}`)
+    })
+
+    render(<ProjectFilesPanel cwd="/workspace/huge" onClose={vi.fn()} />)
+    await user.click(await screen.findByRole("button", { name: "Changes" }))
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: /file-/ }).length).toBeLessThan(100))
+  })
+
   it("finds literal text in edited source, navigates both directions and wraps", async () => {
     const user = userEvent.setup()
     render(<ProjectFilesPanel cwd="/workspace/cogpit" onClose={vi.fn()}

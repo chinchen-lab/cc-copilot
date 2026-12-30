@@ -1,6 +1,7 @@
 import { useTranslation } from "@/hooks/useTranslation"
 import { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react"
 import { AlertTriangle, ArrowLeft, FileCode2, FolderTree, GitBranch, MessageSquarePlus, RefreshCw, Save, Search, X } from "lucide-react"
+import { Virtualizer } from "virtua"
 import { HtmlFilePreview } from "@/components/HtmlFilePreview"
 import ReactMarkdown from "react-markdown"
 import { Badge } from "@/components/ui/badge"
@@ -192,8 +193,16 @@ export function ProjectFilesPanel({
   const pendingFocusRef = useRef<{ line?: number } | null>(null)
   const fileReadRef = useRef<AbortController | null>(null)
   const diffReadRef = useRef<AbortController | null>(null)
+  const gitStatusReadRef = useRef<AbortController | null>(null)
   const diffTargetRef = useRef<{ path: string; originalPath?: string } | null>(null)
   const selectionRevisionRef = useRef(0)
+  // KeepAlive mounts this panel while hidden on session switches; wait until
+  // it is actually shown before starting git status and directory reads.
+  const [activatedCwd, setActivatedCwd] = useState<string | null>(active ? cwd : null)
+  const activated = active || activatedCwd === cwd
+  useEffect(() => {
+    if (active && activatedCwd !== cwd) setActivatedCwd(cwd)
+  }, [active, activatedCwd, cwd])
   const [searchMatch, setSearchMatch] = useState<{ start: number; end: number } | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -245,32 +254,48 @@ export function ProjectFilesPanel({
     ]),
   ), [gitStatus?.files])
 
-  const loadGitStatus = useCallback(async () => {
+  const loadGitStatus = useCallback(async (refresh = false) => {
+    gitStatusReadRef.current?.abort()
+    const controller = new AbortController()
+    gitStatusReadRef.current = controller
     setGitLoading(true)
     setGitError(null)
     try {
-      const response = await authFetch(`/api/git-status?cwd=${encodeURIComponent(cwd)}`)
+      const response = await authFetch(
+        `/api/git-status?cwd=${encodeURIComponent(cwd)}${refresh ? "&refresh=1" : ""}`,
+        { signal: controller.signal },
+      )
       if (!response.ok) throw new Error(await responseError(response, "Unable to read git status"))
       const data = await response.json() as GitStatusData
+      if (controller.signal.aborted) return
       setGitStatus(data)
       if (!data.isRepository) setFileScope("all")
     } catch (error) {
+      if (controller.signal.aborted) return
       setGitStatus(null)
       setFileScope("all")
       setGitError(error instanceof Error ? error.message : "Unable to read git status")
     } finally {
-      setGitLoading(false)
+      if (gitStatusReadRef.current === controller) {
+        gitStatusReadRef.current = null
+        setGitLoading(false)
+      }
     }
   }, [cwd])
 
   useEffect(() => {
+    if (!activated) return
     void loadGitStatus()
-  }, [loadGitStatus])
+    return () => {
+      gitStatusReadRef.current?.abort()
+      gitStatusReadRef.current = null
+    }
+  }, [activated, loadGitStatus])
 
   const showTree = fileScope === "all" && query.trim() === ""
 
   useEffect(() => {
-    if (showTree) return
+    if (!activated || showTree) return
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       setFilesLoading(true)
@@ -282,7 +307,7 @@ export function ProjectFilesPanel({
       try {
         const response = await authFetch(
           `/api/project-files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}&limit=100${skipCache ? "&refresh=1" : ""}${includeIgnored ? "&includeIgnored=1" : ""}`,
-          { signal: controller.signal },
+          { priority: "high", signal: controller.signal },
         )
         if (!response.ok) throw new Error(await responseError(response, "Unable to list project files"))
         const data: unknown = await response.json()
@@ -306,7 +331,7 @@ export function ProjectFilesPanel({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [cwd, query, reloadToken, showTree, includeIgnored])
+  }, [activated, cwd, query, reloadToken, showTree, includeIgnored])
 
   const appliedRequestRef = useRef(0)
   const cancelFileReads = useCallback(() => {
@@ -332,6 +357,11 @@ export function ProjectFilesPanel({
     setFileLoading(false)
     setDiffLoading(false)
     setSaving(false)
+    setGitStatus(null)
+    setGitLoading(false)
+    setGitError(null)
+    setFiles([])
+    setFilesError(null)
     setPendingDiscard(null)
     return cancelFileReads
   }, [cwd, cancelFileReads])
@@ -385,7 +415,7 @@ export function ProjectFilesPanel({
     try {
       const response = await authFetch(
         `/api/project-file?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`,
-        { signal: controller.signal },
+        { priority: "high", signal: controller.signal },
       )
       if (!response.ok) throw new Error(await responseError(response, "Unable to open file"))
       const data = await response.json() as ProjectFileData
@@ -418,7 +448,7 @@ export function ProjectFilesPanel({
       const renamedFrom = originalPath ? `&originalPath=${encodeURIComponent(originalPath)}` : ""
       const response = await authFetch(
         `/api/git-diff?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}${renamedFrom}`,
-        { signal: controller.signal },
+        { priority: "high", signal: controller.signal },
       )
       if (!response.ok) throw new Error(await responseError(response, "Unable to diff file"))
       const data = await response.json() as GitFileDiff
@@ -493,10 +523,10 @@ export function ProjectFilesPanel({
   // a markdown link, the git diff button). The token guards against re-applying
   // the same request when unrelated state changes.
   useEffect(() => {
-    if (!openRequest || openRequest.token === appliedRequestRef.current) return
+    if (!activated || !openRequest || openRequest.token === appliedRequestRef.current) return
     appliedRequestRef.current = openRequest.token
     requestOpen({ path: openRequest.file, mode: openRequest.mode, line: openRequest.line })
-  }, [openRequest, requestOpen])
+  }, [activated, openRequest, requestOpen])
 
   // A routed diff can start before git status arrives. Use the old path as
   // soon as status identifies a rename, superseding the incomplete diff.
@@ -551,7 +581,7 @@ export function ProjectFilesPanel({
   const refreshAll = useCallback(() => {
     skipListCacheRef.current = true
     setReloadToken((token) => token + 1)
-    void loadGitStatus()
+    void loadGitStatus(true)
     if (viewMode === "diff") reloadSelected()
   }, [loadGitStatus, reloadSelected, viewMode])
 
@@ -575,7 +605,7 @@ export function ProjectFilesPanel({
       setSize(data.size)
       setSavedNotice(true)
       setDiff(null)
-      void loadGitStatus()
+      void loadGitStatus(true)
     } catch (error) {
       if (selectionRevisionRef.current === revision) setFileError(error instanceof Error ? error.message : "Unable to save file")
     } finally {
@@ -676,11 +706,16 @@ export function ProjectFilesPanel({
   const matchedFiles = useMemo(() => {
     if (fileScope === "all") return files
     const normalizedQuery = query.trim().toLowerCase()
-    return (gitStatus?.files ?? [])
-      .map((file) => file.path)
-      .filter((path, index, values) => values.indexOf(path) === index)
-      .filter((path) => !normalizedQuery || path.toLowerCase().includes(normalizedQuery))
-      .sort((a, b) => a.localeCompare(b))
+    const seen = new Set<string>()
+    const unique: string[] = []
+    for (const file of gitStatus?.files ?? []) {
+      if (seen.has(file.path)) continue
+      seen.add(file.path)
+      if (!normalizedQuery || file.path.toLowerCase().includes(normalizedQuery)) {
+        unique.push(file.path)
+      }
+    }
+    return unique.sort((a, b) => a.localeCompare(b))
   }, [fileScope, files, gitStatus?.files, query])
   // The open file is always listed, even when the active filter or the capped
   // first page of results would otherwise leave it out.
@@ -769,7 +804,6 @@ export function ProjectFilesPanel({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                disabled={refreshing}
                 onClick={refreshAll}
                 aria-label={t("Refresh files and git status")}
                 title={t("Refresh files and git status")}
@@ -808,71 +842,93 @@ export function ProjectFilesPanel({
               fileStatus={fileStatusMark}
               reloadToken={reloadToken}
               includeIgnored={includeIgnored}
+              enabled={activated}
             />
           ) : (
-            <ScrollArea className="min-h-0 flex-1">
-              {listLoading ? (
-                <div className="flex items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
-                  <Spinner />
-                  {t("Loading files…")}
-                </div>
-              ) : listError ? (
-                <Empty className="min-h-48 rounded-none p-4">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon"><AlertTriangle /></EmptyMedia>
-                    <EmptyTitle>{t("Could not load files")}</EmptyTitle>
-                    <EmptyDescription>{listError}</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : displayedFiles.length === 0 ? (
-                <Empty className="min-h-48 rounded-none p-4">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon"><FolderTree /></EmptyMedia>
-                    <EmptyTitle>{fileScope === "changes" ? t("No working-tree changes") : t("No matching files")}</EmptyTitle>
-                    <EmptyDescription>
-                      {fileScope === "changes" ? t("This project has no changed files matching the filter.") : t("Try a different path or filename.")}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : (
-                <div className="flex flex-col py-1">
-                  {displayedFiles.map((path) => {
-                    const name = path.split("/").at(-1) ?? path
-                    const directory = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
-                    const status = fileStatusMark(path)
-                    const FileIcon = fileTypeIcon(path)
-                    return (
-                      <Button
-                        key={path}
-                        variant={selectedPath === path ? "secondary" : "ghost"}
-                        size="sm"
-                        className="h-auto w-full justify-start rounded-none px-2 py-1.5 text-left"
-                        onClick={() => selectFile(path)}
-                        title={path}
-                      >
-                        <FileIcon data-icon="inline-start" className="text-muted-foreground" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs">{name}</span>
-                          {directory && <span className="block truncate font-mono text-xs text-muted-foreground">{directory}</span>}
-                        </span>
-                        {status && (
-                          <Badge variant="outline" className={cn("font-mono", status.className)} title={status.label}>
-                            {status.code}
-                          </Badge>
-                        )}
-                      </Button>
-                    )
-                  })}
-                  {fileScope === "all" && (totalMatches > matchedFiles.length || scanLimited) && (
-                    <p className="px-3 py-2 text-xs text-muted-foreground">
-                      {totalMatches > matchedFiles.length
-                        && t("Showing {0} of {1} matches. Type to narrow the list. ", { "0": matchedFiles.length, "1": totalMatches })}
-                      {scanLimited && t("This project is too large to scan completely.")}
-                    </p>
+            (() => {
+              const renderFlatFileRow = (path: string) => {
+                const name = path.split("/").at(-1) ?? path
+                const directory = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
+                const status = fileStatusMark(path)
+                const FileIcon = fileTypeIcon(path)
+                return (
+                  <Button
+                    key={path}
+                    variant={selectedPath === path ? "secondary" : "ghost"}
+                    size="sm"
+                    className="h-auto w-full justify-start rounded-none px-2 py-1.5 text-left"
+                    onClick={() => selectFile(path)}
+                    title={path}
+                  >
+                    <FileIcon data-icon="inline-start" className="text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs">{name}</span>
+                      {directory && <span className="block truncate font-mono text-xs text-muted-foreground">{directory}</span>}
+                    </span>
+                    {status && (
+                      <Badge variant="outline" className={cn("font-mono", status.className)} title={status.label}>
+                        {status.code}
+                      </Badge>
+                    )}
+                  </Button>
+                )
+              }
+              if (!listLoading && !listError && displayedFiles.length > 100) {
+                return (
+                  <div className="min-h-0 flex-1 overflow-auto py-1">
+                    <Virtualizer data={displayedFiles} itemSize={44}>
+                      {renderFlatFileRow}
+                    </Virtualizer>
+                    {fileScope === "all" && (totalMatches > matchedFiles.length || scanLimited) && (
+                      <p className="px-3 py-2 text-xs text-muted-foreground">
+                        {totalMatches > matchedFiles.length
+                          && t("Showing {0} of {1} matches. Type to narrow the list. ", { "0": matchedFiles.length, "1": totalMatches })}
+                        {scanLimited && t("This project is too large to scan completely.")}
+                      </p>
+                    )}
+                  </div>
+                )
+              }
+              return (
+                <ScrollArea className="min-h-0 flex-1">
+                  {listLoading ? (
+                    <div className="flex items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
+                      <Spinner />
+                      {t("Loading files…")}
+                    </div>
+                  ) : listError ? (
+                    <Empty className="min-h-48 rounded-none p-4">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon"><AlertTriangle /></EmptyMedia>
+                        <EmptyTitle>{t("Could not load files")}</EmptyTitle>
+                        <EmptyDescription>{listError}</EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  ) : displayedFiles.length === 0 ? (
+                    <Empty className="min-h-48 rounded-none p-4">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon"><FolderTree /></EmptyMedia>
+                        <EmptyTitle>{fileScope === "changes" ? t("No working-tree changes") : t("No matching files")}</EmptyTitle>
+                        <EmptyDescription>
+                          {fileScope === "changes" ? t("This project has no changed files matching the filter.") : t("Try a different path or filename.")}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  ) : (
+                    <div className="flex flex-col py-1">
+                      {displayedFiles.map(renderFlatFileRow)}
+                      {fileScope === "all" && (totalMatches > matchedFiles.length || scanLimited) && (
+                        <p className="px-3 py-2 text-xs text-muted-foreground">
+                          {totalMatches > matchedFiles.length
+                            && t("Showing {0} of {1} matches. Type to narrow the list. ", { "0": matchedFiles.length, "1": totalMatches })}
+                          {scanLimited && t("This project is too large to scan completely.")}
+                        </p>
+                      )}
+                    </div>
                   )}
-                </div>
-              )}
-            </ScrollArea>
+                </ScrollArea>
+              )
+            })()
           )}
         </section>
 
