@@ -6,7 +6,7 @@ import { RouteError, ErrorCodes } from "../lib/routeError"
 
 const execute = promisify(execFile)
 export async function gitOutput(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
-  const result = await execute("git", args, { cwd, signal, encoding: "utf8", timeout: 15_000, maxBuffer: 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } })
+  const result = await execute("git", args, { cwd, signal, encoding: "utf8", timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } })
   return result.stdout.trim()
 }
 

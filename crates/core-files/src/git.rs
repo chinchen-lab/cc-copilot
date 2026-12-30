@@ -17,7 +17,7 @@ use crate::paths::native;
 /// Per-stream output ceiling (`maxBuffer`), in bytes of decoded UTF-8 as
 /// Node counts it.
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub enum GitError {

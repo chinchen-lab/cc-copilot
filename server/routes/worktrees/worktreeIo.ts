@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
-export const WORKTREE_COMMAND_TIMEOUT_MS = 15_000
-export const WORKTREE_NETWORK_TIMEOUT_MS = 120_000
+export const WORKTREE_COMMAND_TIMEOUT_MS = 60_000
+export const WORKTREE_NETWORK_TIMEOUT_MS = 300_000
 export const WORKTREE_COMMAND_MAX_BUFFER = 4 * 1024 * 1024
 export const WORKTREE_SCAN_CONCURRENCY = 4
 export const SESSION_HEADER_CONCURRENCY = 8

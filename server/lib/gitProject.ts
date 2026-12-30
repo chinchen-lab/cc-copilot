@@ -27,7 +27,7 @@ export function runGit(cwd: string, args: string[], signal?: AbortSignal) {
     env: readOnlyGitEnv(),
     encoding: "utf-8",
     maxBuffer: 8 * 1024 * 1024,
-    timeout: 10_000,
+    timeout: 60_000,
     windowsHide: true,
   })
 }

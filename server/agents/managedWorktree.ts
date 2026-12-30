@@ -17,7 +17,7 @@ export async function prepareManagedWorktree(request: StartSessionRequest): Prom
   await mkdir(parent, { recursive: true })
   const cwd = join(parent, name)
   let output = ""
-  const code = await runManagedCommand({ cwd: request.cwd, file: "git", args: ["worktree", "add", "-b", `worktree-${name}`, cwd, "HEAD"], signal: request.signal ?? new AbortController().signal, timeoutMs: 120_000, output: (text) => { output = (output + text).slice(-8000) } })
+  const code = await runManagedCommand({ cwd: request.cwd, file: "git", args: ["worktree", "add", "-b", `worktree-${name}`, cwd, "HEAD"], signal: request.signal ?? new AbortController().signal, timeoutMs: 300_000, output: (text) => { output = (output + text).slice(-8000) } })
   if (code !== 0) throw new AgentRuntimeError(500, "SPAWN_FAILED", output.trim() || "Could not initialize the managed worktree")
   await validateInitializedDirectory(request.cwd, cwd)
   return { ...request, worktreeName: undefined, cwd, dirName: descriptorFor("codex").dirName.encode(cwd) }

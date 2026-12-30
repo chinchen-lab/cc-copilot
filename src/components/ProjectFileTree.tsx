@@ -63,7 +63,7 @@ async function fetchDirectory(cwd: string, directory: string, refresh: boolean, 
   try {
     const response = await authFetch(
       `/api/project-files/tree?cwd=${encodeURIComponent(cwd)}&dir=${encodeURIComponent(directory)}${refresh ? "&refresh=1" : ""}${includeIgnored ? "&includeIgnored=1" : ""}`,
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) },
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(65_000)]) },
     )
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null)
