@@ -22,8 +22,8 @@ export function createMarpDocument(content: string, cwd: string, filePath: strin
   })
   const { html, css } = marp.render(content)
   return createPreviewDocument(html, cwd, filePath, `
-    html { color-scheme: light; background: #202124; }
-    body { margin: 0; padding: 16px; }
+    html { color-scheme: light; background: #202124; max-width: 100%; overflow-x: hidden; }
+    body { box-sizing: border-box; max-width: 100%; overflow-x: hidden; margin: 0; padding: 16px; }
     .marpit { display: flex; flex-direction: column; gap: 16px; }
     .marpit > svg[data-marpit-svg] { display: block; width: 100%; height: auto; flex: none; }
     /* The parent's Marp helper rewrites pre to marp-pre, but its custom element

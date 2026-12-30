@@ -1,9 +1,17 @@
 import valueParser from "postcss-value-parser"
 import { authUrl } from "@/lib/auth"
+import { applyPreviewFitWidth } from "./previewFit"
 import { resolveMarkdownImage } from "./projectMarkdown"
 
 /** Isolate author styles and resolve assets relative to the previewed file. */
-export function createPreviewDocument(html: string, cwd: string, filePath: string, baseCss: string, css = ""): string {
+export function createPreviewDocument(
+  html: string,
+  cwd: string,
+  filePath: string,
+  baseCss: string,
+  css = "",
+  trailingCss = "",
+): string {
   const resolveAsset = (source: string): string => {
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(source)) return source
     let decoded = source
@@ -39,6 +47,7 @@ export function createPreviewDocument(html: string, cwd: string, filePath: strin
     style.textContent = resolveCss(css)
     document.head.append(style)
   }
+  if (trailingCss) applyPreviewFitWidth(document, trailingCss)
   const policy = document.createElement("meta")
   policy.httpEquiv = "Content-Security-Policy"
   policy.content = "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'"

@@ -89,9 +89,10 @@
   On mobile, use the Workspace tab (which also carries the Crew activity dot).
 - The file workspace reads folders one level at a time, including empty folders.
   Its ignored-files toggle includes ignored files in both the tree and search.
-  Markdown and HTML files open in **Preview** (HTML previews render static
-  content with local CSS and images, never scripts or external requests);
-  **Edit** switches to source.
+  Markdown, HTML and PDF files open in **Preview** (HTML previews render static
+  content with local CSS and images, never scripts or external requests; PDFs
+  render inline fit-to-width with zoom and download controls); **Edit** switches
+  text files to source.
   Each file in the File changes panel shows buttons to expand the session diff,
   open the file and view the Git diff. The browser opens files and Git diffs in
   Project files. On mobile, these actions switch to the workspace tab and close the

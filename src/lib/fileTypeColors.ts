@@ -19,6 +19,7 @@ const EXTENSION_ICONS: Record<string, LucideIcon> = {
   jsonc: FileJson,
   md: FileText,
   mdx: FileText,
+  pdf: FileText,
   txt: FileText,
   png: FileImage,
   jpg: FileImage,

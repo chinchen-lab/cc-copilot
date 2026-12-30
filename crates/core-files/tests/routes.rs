@@ -988,6 +988,55 @@ async fn project_file_refuses_binary_and_non_utf8_text_and_drops_a_bom() {
 }
 
 #[tokio::test]
+async fn project_file_raw_serves_project_pdfs_and_rejects_other_types_or_escapes() {
+    let root = project();
+    let pdf_bytes = b"%PDF-1.4\n%preview-fixture\n%%EOF\n";
+    write(&root.path().join("docs/spec.pdf"), pdf_bytes);
+    write(&root.path().join("docs/notes.txt"), b"plain text");
+    let app = app();
+
+    let ok = get(
+        &app,
+        "/project-file",
+        &[
+            ("cwd", path_str(root.path())),
+            ("path", "docs/spec.pdf"),
+            ("raw", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.header("content-type"), Some("application/pdf"));
+    assert_eq!(ok.header("content-disposition"), Some("inline"));
+    assert_eq!(ok.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(ok.body.as_slice(), pdf_bytes);
+
+    let wrong_type = get(
+        &app,
+        "/project-file",
+        &[
+            ("cwd", path_str(root.path())),
+            ("path", "docs/notes.txt"),
+            ("raw", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(wrong_type.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let escape = get(
+        &app,
+        "/project-file",
+        &[
+            ("cwd", path_str(root.path())),
+            ("path", "../escape.pdf"),
+            ("raw", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(escape.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn project_file_validates_save_bodies_like_the_typescript_route() {
     let root = project();
     let app = app();

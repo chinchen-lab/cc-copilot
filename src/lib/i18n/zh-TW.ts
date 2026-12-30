@@ -2212,5 +2212,13 @@ export const zhTW: Readonly<Record<string, string>> = {
   "Send all now": "立即全部送出",
   "Add these to the current turn": "將這些訊息加入目前回合",
   "Stop the current turn and send these together now": "停止目前回合並立即一併送出這些訊息",
-  "{0} messages: {1}": "{0} 則訊息：{1}"
+  "{0} messages: {1}": "{0} 則訊息：{1}",
+  "{0} pages": "共 {0} 頁",
+  "PDF preview": "PDF 預覽",
+  "PDF page {0}": "PDF 第 {0} 頁",
+  "Fit width": "符合寬度",
+  "Reset zoom to fit width": "重設縮放以符合寬度",
+  "Download PDF": "下載 PDF",
+  "Loading PDF…": "正在載入 PDF…",
+  "Could not preview PDF": "無法預覽 PDF"
 }

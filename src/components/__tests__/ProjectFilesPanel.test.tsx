@@ -454,6 +454,7 @@ describe("ProjectFilesPanel", () => {
       expect(html).toContain("data:image/svg+xml")
       expect(html).toContain("h1 { color: blue }")
       expect(html).toContain("default-src 'none'")
+      expect(html).toContain("data-cogpit-fit")
       expect(html).not.toContain("bad()")
       expect(mocks.authFetch.mock.calls.map(([url]) => decodeURIComponent(url))).toContain("/api/local-file?path=/repo/mark.svg")
       await user.click(screen.getByRole("button", { name: "Edit" }))
@@ -467,6 +468,44 @@ describe("ProjectFilesPanel", () => {
       await user.click(screen.getByRole("button", { name: "Save" }))
       await screen.findByText("Saved")
       expect(JSON.parse(mocks.authFetch.mock.calls.find(([url]) => url === "/api/project-file")![1].body).content).toBe(edited)
+    })
+
+    it("wraps wide HTML tables and injects fit-width styles so previews do not overflow", async () => {
+      const user = userEvent.setup()
+      const wideMarkup = '<div style="width: 1200px"><table><tr><td>Col 1</td><td>Col 2</td></tr></table></div>'
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} openRequest={{ file: "docs/report.html", mode: "edit", line: 1, token: 2 }} />)
+      const editor = await screen.findByRole("textbox", { name: "Editing docs/report.html" })
+      fireEvent.change(editor, { target: { value: wideMarkup } })
+      await user.click(screen.getByRole("button", { name: "Preview" }))
+      const html = (await screen.findByTitle("Preview of docs/report.html")).getAttribute("srcdoc")!
+      expect(html).toContain("data-cogpit-table-wrap")
+      expect(html).toContain("overflow-x: hidden !important")
+    })
+
+    it("opens PDF files directly in preview without fetching text source or showing Edit/Save", async () => {
+      const user = userEvent.setup()
+      const onAddToPrompt = vi.fn()
+      mocks.authFetch.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/git-status")) return jsonResponse({ isRepository: true, files: [] })
+        if (url.startsWith("/api/project-files/tree")) return treeResponse(["docs/manual.pdf"], url)
+        if (url.startsWith("/api/project-file?") && url.includes("raw=1")) {
+          return { ok: false, json: async () => ({ error: "Preview stub" }) }
+        }
+        throw new Error(`Unexpected request: ${url}`)
+      })
+
+      render(<ProjectFilesPanel cwd="/repo" onClose={vi.fn()} onAddToPrompt={onAddToPrompt} />)
+      await user.click(await screen.findByRole("button", { name: "docs" }))
+      await user.click(await screen.findByRole("button", { name: /manual\.pdf/ }))
+
+      expect(await screen.findByLabelText("Preview of docs/manual.pdf")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Find in file" })).not.toBeInTheDocument()
+      expect(mocks.authFetch.mock.calls.some(([url]) => String(url).startsWith("/api/project-file?") && !String(url).includes("raw=1"))).toBe(false)
+
+      await user.click(screen.getByRole("button", { name: "Reference file in prompt" }))
+      expect(onAddToPrompt).toHaveBeenCalledWith({ path: "docs/manual.pdf" })
     })
 
     it("opens line targets in source and ignores external or out-of-project assets", async () => {

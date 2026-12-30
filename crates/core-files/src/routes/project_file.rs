@@ -5,16 +5,20 @@ use std::fs::Metadata;
 use std::io::Write;
 
 use axum::body::{Body, to_bytes};
-use axum::http::{StatusCode, Uri};
-use axum::response::Response;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde_json::Value;
+use tokio_util::io::ReaderStream;
 
 use crate::fsx::{blocking, mtime_ms, realpath};
 use crate::http::{Failure, JsNumber, json, query_param};
 use crate::paths::native;
 
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
+const WHOLE_READ_BYTES: u64 = 1024 * 1024;
+const STREAM_CHUNK: usize = 64 * 1024;
 /// The server-wide request body ceiling (`MAX_REQUEST_BODY_BYTES`).
 const MAX_REQUEST_BODY_BYTES: usize = 5 * 1024 * 1024;
 const CONFLICT: &str = "File changed on disk. Reload it before saving.";
@@ -27,7 +31,12 @@ struct ProjectFile {
 }
 
 /// Blocks.
-fn resolve_project_file(cwd: &str, file_path: &str) -> Result<ProjectFile, Failure> {
+fn resolve_project_file(
+    cwd: &str,
+    file_path: &str,
+    max_bytes: u64,
+    too_large_message: &'static str,
+) -> Result<ProjectFile, Failure> {
     if !native::is_absolute(cwd) {
         return Err(Failure(400, "cwd must be an absolute path"));
     }
@@ -50,8 +59,8 @@ fn resolve_project_file(cwd: &str, file_path: &str) -> Result<ProjectFile, Failu
     if !info.is_file() {
         return Err(Failure(400, "Path must point to a file"));
     }
-    if info.len() > MAX_FILE_BYTES {
-        return Err(Failure(413, "File is larger than 2 MB"));
+    if info.len() > max_bytes {
+        return Err(Failure(413, too_large_message));
     }
     Ok(ProjectFile {
         absolute_path,
@@ -81,11 +90,64 @@ struct ReadResponse {
     size: u64,
 }
 
+fn read_raw_pdf(cwd: &str, path: &str) -> Result<(u64, Body), Failure> {
+    if !native::extname(path).eq_ignore_ascii_case(".pdf") {
+        return Err(Failure(415, "Only PDF files support raw preview"));
+    }
+    let file = resolve_project_file(cwd, path, MAX_PDF_BYTES, "PDF file is larger than 50 MB")?;
+    let size = file.info.len();
+    let body = if size <= WHOLE_READ_BYTES {
+        let bytes =
+            std::fs::read(&file.absolute_path).map_err(|cause| UNEXPECTED.because(cause))?;
+        Body::from(bytes)
+    } else {
+        let opened =
+            std::fs::File::open(&file.absolute_path).map_err(|cause| UNEXPECTED.because(cause))?;
+        Body::from_stream(ReaderStream::with_capacity(
+            tokio::fs::File::from_std(opened),
+            STREAM_CHUNK,
+        ))
+    };
+    Ok((size, body))
+}
+
 pub async fn read(uri: Uri) -> Response {
     let cwd = query_param(uri.query(), "cwd").unwrap_or_default();
     let path = query_param(uri.query(), "path").unwrap_or_default();
+    let raw = query_param(uri.query(), "raw")
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+    if raw {
+        let result = blocking(move || read_raw_pdf(&cwd, &path))
+            .await
+            .unwrap_or(Err(UNEXPECTED));
+        return match result {
+            Ok((size, body)) => {
+                let mut response = (StatusCode::OK, body).into_response();
+                let headers = response.headers_mut();
+                headers.insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/pdf"),
+                );
+                headers.insert(
+                    header::CONTENT_DISPOSITION,
+                    HeaderValue::from_static("inline"),
+                );
+                headers.insert(
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                );
+                headers.insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, no-cache"),
+                );
+                headers.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+                response
+            }
+            Err(failure) => failure.respond(),
+        };
+    }
     let result = blocking(move || {
-        let file = resolve_project_file(&cwd, &path)?;
+        let file = resolve_project_file(&cwd, &path, MAX_FILE_BYTES, "File is larger than 2 MB")?;
         let bytes =
             std::fs::read(&file.absolute_path).map_err(|cause| UNEXPECTED.because(cause))?;
         Ok::<_, Failure>(ReadResponse {
@@ -175,7 +237,7 @@ fn write_project_file(
     content: &str,
     expected_mtime_ms: f64,
 ) -> Result<SaveResponse, Failure> {
-    let file = resolve_project_file(cwd, path)?;
+    let file = resolve_project_file(cwd, path, MAX_FILE_BYTES, "File is larger than 2 MB")?;
     if mtime_ms(&file.info) != expected_mtime_ms {
         return Err(Failure(409, CONFLICT));
     }

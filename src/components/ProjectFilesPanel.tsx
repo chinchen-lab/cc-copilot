@@ -66,6 +66,7 @@ import { diffLineCount } from "../../shared/diff-utils"
 import { needsHtmlMarkdownPreview, isMarpMarkdown, resolveMarkdownImage } from "@/lib/projectMarkdown"
 
 const MarpPreview = lazy(() => import("@/components/MarpPreview"))
+const PdfFilePreview = lazy(() => import("@/components/PdfFilePreview"))
 const StyledMarkdownPreview = lazy(() => import("@/components/StyledMarkdownPreview"))
 
 interface ProjectFilesPanelProps {
@@ -142,6 +143,7 @@ function gitStatusCode(file: GitStatusFile): string {
 function previewKind(path: string | null) {
   if (path && /\.html?$/i.test(path)) return "html"
   if (path && /\.(md|mdx|markdown)$/i.test(path)) return "markdown"
+  if (path && /\.pdf$/i.test(path)) return "pdf"
   return null
 }
 
@@ -208,6 +210,8 @@ export function ProjectFilesPanel({
   const [savedContent, setSavedContent] = useState("")
   const [mtimeMs, setMtimeMs] = useState<number | null>(null)
   const [size, setSize] = useState(0)
+  const [pdfReloadToken, setPdfReloadToken] = useState(0)
+  const [pdfSize, setPdfSize] = useState<number | null>(null)
   const [fileLoading, setFileLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -319,6 +323,7 @@ export function ProjectFilesPanel({
     setContent("")
     setSavedContent("")
     setMtimeMs(null)
+    setPdfSize(null)
     setFileError(null)
     setSelectedExcerpt(null)
     setViewMode("edit")
@@ -436,8 +441,20 @@ export function ProjectFilesPanel({
     setSelectedPath(path)
     setMobileBrowse(false)
     if (mode === "edit") {
+      const kind = previewKind(path)
+      if (kind === "pdf") {
+        setViewMode("preview")
+        setContent("")
+        setSavedContent("")
+        setMtimeMs(null)
+        setPdfSize(null)
+        setFileError(null)
+        setSavedNotice(false)
+        setSelectedExcerpt(null)
+        return
+      }
       // A line target always opens the source.
-      setViewMode(previewKind(path) && !line ? "preview" : "edit")
+      setViewMode(kind && !line ? "preview" : "edit")
       void loadFile(path, line)
       return
     }
@@ -447,6 +464,7 @@ export function ProjectFilesPanel({
     setContent("")
     setSavedContent("")
     setMtimeMs(null)
+    setPdfSize(null)
     setFileError(null)
     setSavedNotice(false)
     setSelectedExcerpt(null)
@@ -500,22 +518,31 @@ export function ProjectFilesPanel({
 
   const showContent = useCallback((mode: "edit" | "preview") => {
     if (!selectedPath || viewMode === mode) return
+    if (previewKind(selectedPath) === "pdf") {
+      if (mode === "preview") setViewMode("preview")
+      return
+    }
     setViewMode(mode)
     if (mtimeMs === null && !fileLoading) void loadFile(selectedPath)
   }, [fileLoading, loadFile, mtimeMs, selectedPath, viewMode])
 
   const openSearch = useCallback(() => {
+    if (!selectedPath || previewKind(selectedPath) === "pdf") return
     showContent("edit")
     setSearchOpen(true)
     const input = panelRef.current?.querySelector<HTMLInputElement>("[data-file-search]")
     input?.focus()
     input?.select()
-  }, [showContent])
+  }, [selectedPath, showContent])
 
   const reloadSelected = useCallback(() => {
     if (!selectedPath) return
     if (viewMode === "diff") {
       void loadDiff(selectedPath, changedFiles.get(selectedPath)?.originalPath)
+      return
+    }
+    if (previewKind(selectedPath) === "pdf") {
+      setPdfReloadToken((token) => token + 1)
       return
     }
     void loadFile(selectedPath)
@@ -624,6 +651,7 @@ export function ProjectFilesPanel({
   const selectedName = useMemo(() => selectedPath?.split("/").at(-1) ?? null, [selectedPath])
   const selectedGitFile = selectedPath ? changedFiles.get(selectedPath) : undefined
   const preview = previewKind(selectedPath)
+  const selectedIsPdf = preview === "pdf"
   const selectedIsMarkdown = preview === "markdown"
   const selectedIsMarp = useMemo(() => selectedIsMarkdown && isMarpMarkdown(content), [selectedIsMarkdown, content])
   const selectedNeedsHtmlPreview = useMemo(() => viewMode === "preview" && selectedIsMarkdown && !selectedIsMarp && needsHtmlMarkdownPreview(content), [viewMode, selectedIsMarkdown, selectedIsMarp, content])
@@ -722,7 +750,7 @@ export function ProjectFilesPanel({
         }} />
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1">
         <section aria-label={t("File browser")} className={cn("min-h-0 shrink-0 flex-col md:flex md:w-56", selectedPath && !mobileBrowse ? "hidden" : "flex w-full")}>
           <div className="flex flex-col gap-2 p-2">
             <div className="flex items-center gap-1">
@@ -861,7 +889,7 @@ export function ProjectFilesPanel({
                   <p className="truncate text-xs font-medium" title={selectedPath}>{selectedName}</p>
                   <p className="truncate font-mono text-xs text-muted-foreground">{selectedPath}</p>
                 </div>
-                {(selectedGitFile || viewMode === "diff" || preview) && (
+                {(selectedGitFile || viewMode === "diff" || (preview && !selectedIsPdf)) && (
                   <ToggleGroup
                     aria-label={t("File view")}
                     value={[viewMode]}
@@ -875,7 +903,7 @@ export function ProjectFilesPanel({
                   >
                     {(selectedGitFile || viewMode === "diff") && <ToggleGroupItem value="diff">{t("Diff")}</ToggleGroupItem>}
                     {preview && <ToggleGroupItem value="preview">{t("Preview")}</ToggleGroupItem>}
-                    <ToggleGroupItem value="edit">{t("Edit")}</ToggleGroupItem>
+                    {!selectedIsPdf && <ToggleGroupItem value="edit">{t("Edit")}</ToggleGroupItem>}
                   </ToggleGroup>
                 )}
                 {viewMode === "diff" && selectedGitFile && (
@@ -886,17 +914,19 @@ export function ProjectFilesPanel({
                 {viewMode === "diff" && diffCounts && <LineCounts add={diffCounts.add} del={diffCounts.del} />}
                 {viewMode !== "diff" && dirty && <Badge variant="outline">{t("Unsaved")}</Badge>}
                 {viewMode !== "diff" && !dirty && savedNotice && <Badge variant="secondary">{t("Saved")}</Badge>}
-                {viewMode !== "diff" && mtimeMs !== null && (
-                  <span className="hidden text-xs text-muted-foreground md:inline">{displayBytes(size)}</span>
+                {viewMode !== "diff" && (selectedIsPdf ? pdfSize !== null : mtimeMs !== null) && (
+                  <span className="hidden text-xs text-muted-foreground md:inline">{displayBytes(selectedIsPdf ? pdfSize! : size)}</span>
                 )}
-                <Button variant="ghost" size="icon-sm" aria-label={t("Find in file")} title={t("Find in file")} onClick={openSearch}>
-                  <Search />
-                </Button>
+                {!selectedIsPdf && (
+                  <Button variant="ghost" size="icon-sm" aria-label={t("Find in file")} title={t("Find in file")} onClick={openSearch}>
+                    <Search />
+                  </Button>
+                )}
                 {onAddToPrompt && (
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={viewMode === "diff" ? diffLoading || diff === null : fileLoading || mtimeMs === null}
+                    disabled={viewMode === "diff" ? diffLoading || diff === null : selectedIsPdf ? false : fileLoading || mtimeMs === null}
                     onClick={() => {
                       if (selectedExcerpt) {
                         setReviewComment("")
@@ -922,7 +952,7 @@ export function ProjectFilesPanel({
                 >
                   <RefreshCw data-icon="inline-start" />
                 </Button>
-                {viewMode !== "diff" && (
+                {viewMode !== "diff" && !selectedIsPdf && (
                   <Button size="sm" disabled={!dirty || fileLoading || saving || mtimeMs === null} onClick={() => void saveFile()}>
                     {saving ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
                     {saving ? t("Saving…") : t("Save")}
@@ -940,7 +970,7 @@ export function ProjectFilesPanel({
                 </div>
               )}
               {viewMode === "diff" ? (
-                <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   {diffLoading ? (
                     <div className="flex size-full items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
                       <Spinner />
@@ -987,12 +1017,23 @@ export function ProjectFilesPanel({
                   )}
                 </div>
               ) : (
-              <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {fileLoading && (
                   <div className="flex size-full items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
                     <Spinner />
                     {t("Opening file…")}
                   </div>
+                )}
+                {viewMode === "preview" && preview === "pdf" && (
+                  <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner />{t("Loading PDF…")}</div>}>
+                    <PdfFilePreview
+                      key={`${cwd}\0${selectedPath}`}
+                      cwd={cwd}
+                      filePath={selectedPath}
+                      reloadToken={pdfReloadToken}
+                      onSize={setPdfSize}
+                    />
+                  </Suspense>
                 )}
                 {!fileLoading && mtimeMs !== null && viewMode === "preview" && preview === "html" && (
                   <HtmlFilePreview key={`${cwd}\0${selectedPath}`} cwd={cwd} file={selectedPath} content={content} />
@@ -1000,7 +1041,12 @@ export function ProjectFilesPanel({
                 {!fileLoading && mtimeMs !== null && viewMode === "preview" && preview === "markdown" && (
                   <div
                     aria-label={t("Preview of {0}", { "0": selectedPath })}
-                    className={cn("min-h-0 flex-1", selectedIsMarp || selectedNeedsHtmlPreview ? "flex flex-col" : "overflow-auto break-words px-6 py-4 text-sm")}
+                    className={cn(
+                      "min-h-0 min-w-0 flex-1",
+                      selectedIsMarp || selectedNeedsHtmlPreview
+                        ? "flex flex-col"
+                        : "overflow-x-hidden overflow-y-auto break-words [overflow-wrap:anywhere] px-6 py-4 text-sm",
+                    )}
                   >
                     {selectedIsMarp ? (
                       <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner />{t("Loading slides…")}</div>}>
@@ -1011,9 +1057,11 @@ export function ProjectFilesPanel({
                         <StyledMarkdownPreview content={content} cwd={cwd} filePath={selectedPath} />
                       </Suspense>
                     ) : (
-                      <MarkdownLinkBaseDirContext.Provider value={previewBaseDir}>
-                        <ReactMarkdown components={previewComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{content}</ReactMarkdown>
-                      </MarkdownLinkBaseDirContext.Provider>
+                      <div className="min-w-0 max-w-full">
+                        <MarkdownLinkBaseDirContext.Provider value={previewBaseDir}>
+                          <ReactMarkdown components={previewComponents} remarkPlugins={markdownPlugins} urlTransform={markdownUrlTransform}>{content}</ReactMarkdown>
+                        </MarkdownLinkBaseDirContext.Provider>
+                      </div>
                     )}
                   </div>
                 )}

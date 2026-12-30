@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify"
 import MarkdownIt from "markdown-it"
 import { createPreviewDocument } from "./previewDocument"
+import { PREVIEW_FIT_WIDTH_CSS } from "./previewFit"
 
 const markdown = new MarkdownIt({ html: true })
 
@@ -21,5 +22,5 @@ export function createStyledMarkdownDocument(content: string, cwd: string, fileP
     :where(table) { border-collapse: collapse; }
     :where(td, th) { border: 1px solid #d0d7de; padding: 6px 12px; }
     :where(blockquote) { margin-left: 0; padding-left: 16px; border-left: 3px solid #d0d7de; }
-  `)
+  `, "", PREVIEW_FIT_WIDTH_CSS)
 }

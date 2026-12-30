@@ -3,6 +3,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { authFetch } from "@/lib/auth"
 import { IMAGE_EXTENSIONS } from "@/components/timeline/localMedia"
 import { Spinner } from "@/components/ui/Spinner"
+import { applyPreviewFitWidth } from "@/lib/previewFit"
 
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
 
@@ -113,6 +114,8 @@ async function previewDocument(cwd: string, file: string, content: string, signa
     }
   }
   await Promise.all(Array.from({ length: 4 }, embedNext))
+
+  applyPreviewFitWidth(doc)
 
   const policy = doc.createElement("meta")
   policy.httpEquiv = "Content-Security-Policy"

@@ -26,8 +26,16 @@ describe("styled Markdown documents", () => {
 
   it("keeps CSS code fences as visible examples", () => {
     const document = render("```html\n<style>h1 { color: red }</style>\n```")
-    expect(document.querySelectorAll("style")).toHaveLength(1)
+    expect(document.querySelectorAll("style:not([data-cogpit-fit])")).toHaveLength(1)
+    expect(document.head.textContent).not.toContain("h1 { color: red }")
     expect(document.querySelector("code")?.textContent).toContain("<style>")
+  })
+
+  it("adds fit-width guardrails and wraps wide tables for local scrolling", () => {
+    const document = render("<style>.sheet { width: 1200px }</style>\n\n| A | B |\n| - | - |\n| 1 | 2 |")
+    const fitStyle = document.querySelector("style[data-cogpit-fit]")
+    expect(fitStyle?.textContent).toContain("max-width: 100%")
+    expect(document.querySelector("[data-cogpit-table-wrap] > table")).not.toBeNull()
   })
 
   it("removes scripts, event handlers, navigation metadata and embedded frames", () => {
